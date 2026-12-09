@@ -23,6 +23,7 @@ Zero-dependency, zero-VDOM DOM construction (`lmn`) and scoped async/reactive st
 Modern browsers already ship the hardest parts of UI engineering as C++ primitives: `<template>` cloning, `DocumentFragment` batching, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, and `queueMicrotask`. Most frameworks re-implement these behind virtual DOMs, custom compilers, synthetic event systems, and proprietary lifecycle registries—adding kilobytes of runtime overhead and indirection.
 
 `lmnop` stays intentionally thin:
+
 - **No VDOM or diffing engine:** Direct DOM creation, `<template>` cloning, and in-place `TextNode.nodeValue` updates keep performance at ~`1.0x` of raw `vanillajs`.
 - **No build step or compiler:** Standard ESM + JSDoc/TypeScript types run directly in browsers, Node, and Workers.
 - **No hidden magic:** Attributes map 1:1 to `setAttribute`/`removeAttribute`, events use native `addEventListener(..., { signal })`, and reactive updates use explicit `bind()` and `track()`.
@@ -30,6 +31,7 @@ Modern browsers already ship the hardest parts of UI engineering as C++ primitiv
 ### Why `lmn` and `op` Are Strictly Separate
 
 DOM manipulation and async/reactive coordination are orthogonal problems:
+
 - **`lmnop/lmn`** is a stateless DOM/SVG/template builder and mutator. It knows nothing about state, signals, or async lanes.
 - **`lmnop/op`** is a DOM-free async concurrency and reactive state coordinator. It runs anywhere `EventTarget` and `AbortSignal` exist (including Node.js and Cloudflare/Web Workers).
 
@@ -57,12 +59,14 @@ import { op } from "lmnop/op";
 ## Features
 
 ### `lmn` (Standalone DOM Builder & Mutator)
+
 - **Universal sources:** HTML tags, SVG tags (including camelCase tags like `linearGradient`, `clipPath`, `foreignObject`), custom elements, `#id` lookups (`<template>`, `<symbol>`, or live `Element`), `DocumentFragment`, cached markup strings (with table-tag recovery for `<tr>`/`<td>`/`<tbody>`/`<col>`), and `Element | Element[]` in-place mutation.
 - **Flat 1:1 attributes + sanity checks:** `false` / `null` / `undefined` removes an attribute; `true` sets `""`. Passing an object/function as an attribute (or an invalid attribute name) logs a clear `console.warn` instead of silently writing `[object Object]` or throwing unhandled errors.
 - **`[data-lmn]` slots & `do(el, slots)`:** Replace `[data-lmn="key"]` placeholders or hydrate live slot references inside `do(el, slots)`. `querySelectorAll("[data-lmn]")` is skipped automatically when `do` takes fewer than 2 arguments.
 - **Cross-realm (`iframe`) safe:** Uses `nodeType` checks, `ownerDocument`, and `importNode` instead of `instanceof Node`/`Element`.
 
 ### `op` (Standalone Async & Reactive Coordinator)
+
 - **Keyed concurrency lanes:** `op({ key: "search" }, fn)` automatically aborts any prior in-flight `op` in the `"search"` lane (opt out with `abort: false`). Stale completions resolve to `undefined` so out-of-order responses never commit.
 - **Native timeouts & signal cascading:** Pass `timeout: 5000` (`AbortSignal.timeout`) and/or a parent `signal` (`AbortSignal.any`). Calling `abort()` inside `op`—or `op({ key })` / `op()` from outside—disposes the scope and detaches all listeners.
 - **Prototype-safe `EventTarget` state:** `state` is a `Proxy` over a native `EventTarget` backed by `Object.create(null)`, supporting `state.addEventListener("change:prop", ...)` and custom `dispatchEvent` pulses.
@@ -111,30 +115,33 @@ await op(
 ```js
 import { lmn, op } from "lmnop";
 
-await op({ key: "catalog", timeout: 8000, state: { ready: 0 } }, ({ state, signal, track, bind }) => {
-  const statusEl = lmn("output");
-  bind(
-    () => `Hydrated: ${state.ready}`,
-    (text) => lmn(statusEl, null, String(text)),
-  );
+await op(
+  { key: "catalog", timeout: 8000, state: { ready: 0 } },
+  ({ state, signal, track, bind }) => {
+    const statusEl = lmn("output");
+    bind(
+      () => `Hydrated: ${state.ready}`,
+      (text) => lmn(statusEl, null, String(text)),
+    );
 
-  const card = lmn("#product-card", {
-    do(el, { title, price }) {
-      track(
-        (async () => {
-          const res = await fetch("/api/item/1", { signal });
-          const item = await res.json();
-          lmn(title, null, item.name);
-          lmn(price, null, item.price);
-          lmn(el, { "data-loading": false });
-          state.ready += 1;
-        })(),
-      );
-    },
-  });
+    const card = lmn("#product-card", {
+      do(el, { title, price }) {
+        track(
+          (async () => {
+            const res = await fetch("/api/item/1", { signal });
+            const item = await res.json();
+            lmn(title, null, item.name);
+            lmn(price, null, item.price);
+            lmn(el, { "data-loading": false });
+            state.ready += 1;
+          })(),
+        );
+      },
+    });
 
-  document.getElementById("app").replaceChildren(statusEl, card);
-});
+    document.getElementById("app").replaceChildren(statusEl, card);
+  },
+);
 ```
 
 ---
@@ -158,11 +165,11 @@ Then open `http://localhost:8080/examples/todo/` or `http://localhost:8080/examp
 
 ## API Reference
 
-| Export | Signature | Behavior |
-| :--- | :--- | :--- |
-| **`lmn`** | `lmn(source, attrs?, childrenOrSlots?)` | Creates or mutates an HTML/SVG/custom element, `#id`, `DocumentFragment`, cached markup string, or `Element[]`. All `attrs` keys except `do(el, slots)` map 1:1 to `setAttribute` / `removeAttribute`. |
-| **`op`** | `op(opts?, ({ state, signal, abort, track, bind }) => T)` | Runs a sync or async callback in lane `opts.key` (default `"*"`), superseding prior scopes unless `opts.abort === false`, and composing `opts.signal` + `opts.timeout`. |
-| **`op` (teardown)** | `op({ key })` / `op()` | Aborts the active scope in `key`, or all active lanes when called with no arguments. |
+| Export              | Signature                                                 | Behavior                                                                                                                                                                                               |
+| :------------------ | :-------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`lmn`**           | `lmn(source, attrs?, childrenOrSlots?)`                   | Creates or mutates an HTML/SVG/custom element, `#id`, `DocumentFragment`, cached markup string, or `Element[]`. All `attrs` keys except `do(el, slots)` map 1:1 to `setAttribute` / `removeAttribute`. |
+| **`op`**            | `op(opts?, ({ state, signal, abort, track, bind }) => T)` | Runs a sync or async callback in lane `opts.key` (default `"*"`), superseding prior scopes unless `opts.abort === false`, and composing `opts.signal` + `opts.timeout`.                                |
+| **`op` (teardown)** | `op({ key })` / `op()`                                    | Aborts the active scope in `key`, or all active lanes when called with no arguments.                                                                                                                   |
 
 ---
 
@@ -172,41 +179,41 @@ Then open `http://localhost:8080/examples/todo/` or `http://localhost:8080/examp
 
 Paired interleaved runs in headless Chromium (`scripts/bench-krausest-cdp.mjs`, median of 3 rounds):
 
-| Operation | `lmnop` (ms) | `vanillajs` (ms) | Ratio (`lmnop` / `vanilla`) |
-| :--- | ---: | ---: | ---: |
-| `create1k` | `35.0` | `29.3` | `1.19x` |
-| `replace1k` | `23.8` | `23.0` | `1.03x` |
-| `partialUpdate` | `3.0` | `3.4` | `0.88x` |
-| `selectRow` | `5.0` | `6.0` | `0.83x` |
-| `swapRows` | `18.6` | `19.0` | `0.98x` |
-| `removeRow` | `18.8` | `18.2` | `1.03x` |
-| `append1k` | `29.7` | `30.4` | `0.98x` |
-| `clear` | `3.5` | `3.2` | `1.09x` |
-| `create10k` | `264.3` | `189.3` | `1.40x` |
-| **Geometric mean** | — | — | **`1.04x`** |
+| Operation          | `lmnop` (ms) | `vanillajs` (ms) | Ratio (`lmnop` / `vanilla`) |
+| :----------------- | -----------: | ---------------: | --------------------------: |
+| `create1k`         |       `35.0` |           `29.3` |                     `1.19x` |
+| `replace1k`        |       `23.8` |           `23.0` |                     `1.03x` |
+| `partialUpdate`    |        `3.0` |            `3.4` |                     `0.88x` |
+| `selectRow`        |        `5.0` |            `6.0` |                     `0.83x` |
+| `swapRows`         |       `18.6` |           `19.0` |                     `0.98x` |
+| `removeRow`        |       `18.8` |           `18.2` |                     `1.03x` |
+| `append1k`         |       `29.7` |           `30.4` |                     `0.98x` |
+| `clear`            |        `3.5` |            `3.2` |                     `1.09x` |
+| `create10k`        |      `264.3` |          `189.3` |                     `1.40x` |
+| **Geometric mean** |            — |                — |                 **`1.04x`** |
 
 ### 2. Standalone `op` Reactivity & Concurrency (`npm run bench:op`)
 
 Pure Node.js, zero DOM (`scripts/bench-op.mjs`):
 
-| Workload | Throughput | Elapsed | Verification |
-| :--- | ---: | ---: | :--- |
-| Wide fan-out (`1 -> 1,000 × 50`) | `5,939,233 upd/s` | `8.4 ms` | `sink=1275000` |
-| Diamond coalescing (`4 -> 1 × 2,000`) | `526,384 ticks/s` | `3.8 ms` | `evals=2000/2000` |
-| Dynamic branch switch (`5,000` ticks) | `1,452,491 ticks/s` | `3.4 ms` | `last=5000` |
-| Scope create / bind / abort (`5,000`) | `181,222 ops/s` | `27.6 ms` | clean teardown |
-| Keyed race storm (`5,000` ops, 4 lanes) | `151,384 ops/s` | `33.0 ms` | `stale=0` |
+| Workload                                |          Throughput |   Elapsed | Verification      |
+| :-------------------------------------- | ------------------: | --------: | :---------------- |
+| Wide fan-out (`1 -> 1,000 × 50`)        |   `5,939,233 upd/s` |  `8.4 ms` | `sink=1275000`    |
+| Diamond coalescing (`4 -> 1 × 2,000`)   |   `526,384 ticks/s` |  `3.8 ms` | `evals=2000/2000` |
+| Dynamic branch switch (`5,000` ticks)   | `1,452,491 ticks/s` |  `3.4 ms` | `last=5000`       |
+| Scope create / bind / abort (`5,000`)   |     `181,222 ops/s` | `27.6 ms` | clean teardown    |
+| Keyed race storm (`5,000` ops, 4 lanes) |     `151,384 ops/s` | `33.0 ms` | `stale=0`         |
 
 ### 3. Headless Chromium CDP & Leak Gate (`npm run bench`)
 
 Measured via raw Chrome DevTools Protocol (`Performance.getMetrics` + `HeapProfiler.collectGarbage`):
 
-| Track | Workload | Throughput | Post-GC Verdict |
-| :--- | :--- | ---: | :--- |
-| Burst prepend | `25,000` `<tr>` rows | `29,353 rows/s` (`851.7 ms`) | `+0` nodes / `+0` listeners |
+| Track                 | Workload                        |                    Throughput | Post-GC Verdict             |
+| :-------------------- | :------------------------------ | ----------------------------: | :-------------------------- |
+| Burst prepend         | `25,000` `<tr>` rows            |  `29,353 rows/s` (`851.7 ms`) | `+0` nodes / `+0` listeners |
 | `async do(el)` stream | `100,000` rows (`window=5,000`) | `750,751 rows/s` (`133.2 ms`) | `+0` nodes / `+0` listeners |
-| State + `do()` click | `10,000` buttons × `10` ticks | `834,725 upd/s` (`119.8 ms`) | `+0` nodes / `+0` listeners |
-| Async race storm | `2,500` keyed `op()` calls | `38,580 ops/s` (`64.8 ms`) | `0` stale commits |
+| State + `do()` click  | `10,000` buttons × `10` ticks   |  `834,725 upd/s` (`119.8 ms`) | `+0` nodes / `+0` listeners |
+| Async race storm      | `2,500` keyed `op()` calls      |    `38,580 ops/s` (`64.8 ms`) | `0` stale commits           |
 
 ---
 
