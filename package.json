@@ -9,12 +9,20 @@
     "url": "https://github.com/gunawanwijaya/lmnop.git"
   },
   "engines": {
-    "node": ">=22.8.0"
+    "node": ">=26.0.0"
   },
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "default": "./src/index.js"
+      "import": "./src/index.js"
+    },
+    "./lmn": {
+      "types": "./src/index.d.ts",
+      "import": "./src/lmn.js"
+    },
+    "./op": {
+      "types": "./src/index.d.ts",
+      "import": "./src/op.js"
     }
   },
   "files": [
@@ -26,15 +34,23 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "node --test tests/*.test.mjs",
-    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=80 tests/*.test.mjs",
+    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.mjs",
     "size": "node scripts/size.mjs",
+    "bench": "node scripts/bench-cdp.mjs",
+    "bench:op": "node scripts/bench-op.mjs",
+    "bench:krausest": "node scripts/bench-krausest-cdp.mjs",
     "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size",
-    "bench": "node scripts/bench-cdp.mjs"
+    "actions:pin": "node scripts/check-actions.mjs --write",
+    "actions:check": "node scripts/check-actions.mjs",
+    "ci": "npm run actions:check && npm run check && npm run bench"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

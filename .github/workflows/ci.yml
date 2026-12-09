@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node 26 via mise (cached)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: true
+
+      - name: Cache npm store & node_modules
+        id: deps-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            node_modules
+          key: ${{ runner.os }}-deps-${{ hashFiles('mise.toml', 'package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-deps-
+
+      - name: Install devDependencies (cache miss only)
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Verify pinned GitHub Actions match remote latest
+        run: npm run actions:check
+
+      - name: Lint, Typecheck, Coverage (>=95%) & Size Budget
+        run: npm run check
+
+      - name: Headless Chromium CDP Benchmark & Leak Gate
+        run: npm run bench
+
+      - name: Upload bundle size & CDP benchmark artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lmnop-artifacts-${{ github.sha }}
+          path: .cache/artifacts/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14

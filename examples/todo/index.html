@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop — Todo</title>
+    <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color-scheme: light dark;
+    }
+
+    body {
+      max-width: 480px;
+      margin: 2.5rem auto;
+      padding: 0 1rem;
+    }
+
+    form {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      padding: 0.5rem 0.75rem;
+      font: inherit;
+    }
+
+    button {
+      padding: 0.45rem 0.8rem;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .filters {
+      display: flex;
+      gap: 0.4rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    .filters button[aria-pressed="true"] {
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .count {
+      margin-left: auto;
+      opacity: 0.75;
+      font-size: 0.9rem;
+    }
+
+    .text {
+      flex: 1;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 0.4rem;
+    }
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.45rem 0.6rem;
+      border: 1px solid #8884;
+      border-radius: 6px;
+    }
+
+    li[data-done] .text {
+      text-decoration: line-through;
+      opacity: 0.55;
+    }
+    </style>
+  </head>
+
+  <body>
+    <h1>lmnop / todo</h1>
+    <div id="app"></div>
+
+    <template id="todo-row">
+      <li>
+        <input type="checkbox" data-lmn="toggle">
+        <span class="text" data-lmn="label"></span>
+        <button type="button" data-lmn="remove" aria-label="Delete">×</button>
+      </li>
+    </template>
+
+    <script type="module">
+    import { lmn, op } from "../../src/index.js";
+
+    let nextId = 3;
+
+    op(
+      {
+        key: "todo-app",
+        state: {
+          filter: "all",
+          items: [
+            { id: 1, text: "Try lmn template slots", done: true },
+            { id: 2, text: "Test op reactive bind", done: false },
+          ],
+        },
+      },
+      ({ state, signal, bind }) => {
+        const input = lmn("input", {
+          type: "text",
+          placeholder: "What needs to be done?",
+          required: true,
+        });
+        const list = lmn("ul");
+        const countEl = lmn("span", { class: "count" });
+
+        const form = lmn(
+          "form",
+          {
+            do(el) {
+              el.addEventListener(
+                "submit",
+                (e) => {
+                  e.preventDefault();
+                  const text = input.value.trim();
+                  if (!text) return;
+                  state.items = [...state.items, { id: nextId++, text, done: false }];
+                  input.value = "";
+                },
+                { signal },
+              );
+            },
+          },
+          [input, lmn("button", { type: "submit" }, "Add")],
+        );
+
+        const filterButtons = ["all", "active", "done"].map((mode) =>
+          lmn(
+            "button",
+            {
+              type: "button",
+              do(el) {
+                bind(
+                  () => state.filter === mode,
+                  (active) => lmn(el, { "aria-pressed": String(active) }),
+                );
+                el.addEventListener(
+                  "click",
+                  () => {
+                    state.filter = mode;
+                  },
+                  { signal },
+                );
+              },
+            },
+            mode[0].toUpperCase() + mode.slice(1),
+          ),
+        );
+
+        const clearBtn = lmn(
+          "button",
+          {
+            type: "button",
+            do(el) {
+              el.addEventListener(
+                "click",
+                () => {
+                  state.items = state.items.filter((it) => !it.done);
+                },
+                { signal },
+              );
+            },
+          },
+          "Clear done",
+        );
+
+        bind(
+          () => state.items.filter((it) => !it.done).length,
+          (left) => lmn(countEl, null, `${left} left`),
+        );
+
+        bind(
+          () => ({ items: state.items, filter: state.filter }),
+          ({ items, filter }) => {
+            const visible = items.filter((it) =>
+              filter === "all" ? true : filter === "done" ? it.done : !it.done,
+            );
+            const frag = document.createDocumentFragment();
+
+            for (const item of visible) {
+              const row = lmn("#todo-row", {
+                "data-done": item.done,
+                do(_el, { toggle, label, remove }) {
+                  const checkbox = /** @type {HTMLInputElement} */ (toggle[0]);
+                  checkbox.checked = item.done;
+                  checkbox.addEventListener(
+                    "change",
+                    () => {
+                      state.items = state.items.map((it) =>
+                        it.id === item.id ? { ...it, done: checkbox.checked } : it,
+                      );
+                    },
+                    { signal },
+                  );
+
+                  lmn(label, null, item.text);
+
+                  remove[0].addEventListener(
+                    "click",
+                    () => {
+                      state.items = state.items.filter((it) => it.id !== item.id);
+                    },
+                    { signal },
+                  );
+                },
+              });
+              frag.appendChild(row);
+            }
+
+            list.replaceChildren(frag);
+          },
+        );
+
+        const root = document.getElementById("app");
+        root.replaceChildren(
+          form,
+          lmn("div", { class: "filters" }, [...filterButtons, clearBtn, countEl]),
+          list,
+        );
+      },
+    );
+    </script>
+  </body>
+</html>

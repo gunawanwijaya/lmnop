@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node 26 via mise (cached)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: true
+
+      - name: Cache npm store & node_modules (shared with ci.yml)
+        id: deps-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            node_modules
+          key: ${{ runner.os }}-deps-${{ hashFiles('mise.toml', 'package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-deps-
+
+      - name: Install devDependencies (cache miss only)
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Verify lint, types, coverage, and size
+        run: npm run check
+
+      - name: Cache minified dist bundles
+        id: dist-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: ${{ runner.os }}-dist-${{ hashFiles('src/**', 'package-lock.json') }}
+
+      - name: Build minified bundles (lmn, op, lmnop)
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p dist
+          ./node_modules/.bin/esbuild src/lmn.js --bundle --minify --format=esm --target=esnext --outfile=dist/lmn.min.js
+          ./node_modules/.bin/esbuild src/op.js --bundle --minify --format=esm --target=esnext --outfile=dist/op.min.js
+          ./node_modules/.bin/esbuild src/index.js --bundle --minify --format=esm --target=esnext --outfile=dist/lmnop.min.js
+          cp src/index.d.ts dist/lmnop.d.ts
+          (cd dist && sha256sum lmn.min.js op.min.js lmnop.min.js lmnop.d.ts > SHA256SUMS.txt)
+          ls -lh dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/lmn.min.js \
+            dist/op.min.js \
+            dist/lmnop.min.js \
+            dist/lmnop.d.ts \
+            dist/SHA256SUMS.txt \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes

@@ -1,107 +1,192 @@
 // @ts-check
 
-import { registerTeardown, runTeardowns, SVG_NS, watchReactive } from "./op.js";
-
-/** @type {Set<string>} */
-const usedIds = new Set();
-
-/** @type {Map<string, number>} */
-const prefixCounters = new Map();
-
 /** @type {Map<string, DocumentFragment | Element>} */
 const markupCache = new Map();
 
-/** @type {WeakSet<Element>} */
-const persistedElements = new WeakSet();
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SVG_TAGS = new Set(
+  "svg path circle rect g line polyline polygon text tspan defs use symbol ellipse lineargradient radialgradient stop clippath mask pattern filter foreignobject image marker title desc".split(
+    " ",
+  ),
+);
 
-const SVG_TAGS = new Set([
-  "svg",
-  "path",
-  "circle",
-  "rect",
-  "g",
-  "line",
-  "polyline",
-  "polygon",
-  "text",
-  "defs",
-  "use",
-  "symbol",
-]);
+/** @type {Record<string, [string, string, number]>} */
+const TABLE_WRAPS = {
+  td: ["<table><tbody><tr>", "</tr></tbody></table>", 3],
+  th: ["<table><tbody><tr>", "</tr></tbody></table>", 3],
+  tr: ["<table><tbody>", "</tbody></table>", 2],
+  col: ["<table><colgroup>", "</colgroup></table>", 2],
+  thead: ["<table>", "</table>", 1],
+  tbody: ["<table>", "</table>", 1],
+  tfoot: ["<table>", "</table>", 1],
+  caption: ["<table>", "</table>", 1],
+  colgroup: ["<table>", "</table>", 1],
+};
 
 /**
- * @param {unknown} v
- * @returns {v is () => unknown}
+ * Cross-realm Node check (works across `iframe` boundaries where `instanceof Node` is `false`).
+ * @param {unknown} val
+ * @returns {val is Node}
  */
-function isReactiveSource(v) {
-  return typeof v === "function";
+function isNode(val) {
+  return Boolean(
+    val &&
+      typeof val === "object" &&
+      typeof (/** @type {{ nodeType?: unknown }} */ (val).nodeType) === "number",
+  );
 }
 
 /**
- * Bind a reactive thunk/signal to a callback and register teardown on the element
- * without allocating an AbortController or AbortSignal listener per binding.
- * @param {Element} ownerEl
- * @param {() => unknown} getter
- * @param {(val: unknown) => void} applyFn
+ * Cross-realm Element check (`nodeType === 1`).
+ * @param {unknown} val
+ * @returns {val is Element}
  */
-function bindReactive(ownerEl, getter, applyFn) {
-  const stop = watchReactive(getter, applyFn);
-  registerTeardown(ownerEl, stop);
+function isElement(val) {
+  return isNode(val) && val.nodeType === 1;
 }
 
 /**
- * Parse an HTML/SVG markup string once into a cached template/element without innerHTML setters.
+ * Cross-realm DocumentFragment check (`nodeType === 11`).
+ * @param {unknown} val
+ * @returns {val is DocumentFragment}
+ */
+function isFragment(val) {
+  return isNode(val) && val.nodeType === 11;
+}
+
+/**
+ * Check whether `val` is a plain `[data-lmn]` slot map rather than a child input.
+ * @param {unknown} val
+ * @returns {val is Record<string, unknown>}
+ */
+function isSlotMap(val) {
+  return Boolean(val && typeof val === "object" && !isNode(val) && !Array.isArray(val));
+}
+
+/**
+ * Swallow standard `AbortError` rejections on standalone `async do(el)` promises.
+ * @param {unknown} err
+ */
+function ignoreAbortError(err) {
+  if (/** @type {{ name?: unknown } | null} */ (err)?.name === "AbortError") return;
+  throw err;
+}
+
+/**
+ * Clone a cached node into `doc` (using `importNode` across realms when available).
+ * @template {Node} T
+ * @param {T} node
+ * @param {Document} doc
+ * @returns {T}
+ */
+function cloneIntoDoc(node, doc) {
+  if (node.ownerDocument && node.ownerDocument !== doc && typeof doc.importNode === "function") {
+    return /** @type {T} */ (doc.importNode(node, true));
+  }
+  return /** @type {T} */ (node.cloneNode(true));
+}
+
+/**
+ * Parse an HTML/SVG/table markup string once into a cached fragment/element without `innerHTML`.
  * @param {string} markup
+ * @param {Document} doc
  * @returns {DocumentFragment | Element}
  */
-function parseMarkupOnce(markup) {
+function parseMarkupOnce(markup, doc) {
   const cached = markupCache.get(markup);
   if (cached) {
-    return /** @type {DocumentFragment | Element} */ (cached.cloneNode(true));
+    return cloneIntoDoc(cached, doc);
   }
 
   const trimmed = markup.trim();
   const isSvg = /^<svg[\s>]/i.test(trimmed);
 
   if (typeof DOMParser !== "undefined") {
-    const mime = isSvg ? "image/svg+xml" : "text/html";
-    const parsed = new DOMParser().parseFromString(trimmed, mime);
+    const parser = new DOMParser();
+    const parsed = parser.parseFromString(trimmed, isSvg ? "image/svg+xml" : "text/html");
     if (isSvg) {
       const svgEl = parsed.documentElement;
       markupCache.set(markup, svgEl);
-      return /** @type {Element} */ (svgEl.cloneNode(true));
+      return cloneIntoDoc(svgEl, doc);
     }
+
+    /** @type {Element | null} */
+    let container = parsed.body;
+    const leadMatch = trimmed.match(/^<([a-z0-9-]+)/i);
+    const leadTag = leadMatch?.[1]?.toLowerCase() ?? "";
+    const wrap = TABLE_WRAPS[leadTag];
+
+    if (wrap && container.firstElementChild?.tagName.toLowerCase() !== leadTag) {
+      const reparsed = parser.parseFromString(`${wrap[0]}${trimmed}${wrap[1]}`, "text/html");
+      /** @type {Element | null} */
+      let cur = reparsed.body;
+      for (let d = 0; d < wrap[2] && cur; d += 1) {
+        cur = cur.firstElementChild;
+      }
+      if (cur) container = cur;
+    }
+
     const frag = document.createDocumentFragment();
-    for (const n of [...parsed.body.childNodes]) {
+    for (const n of [...container.childNodes]) {
       frag.appendChild(n);
     }
     markupCache.set(markup, frag);
-    return /** @type {DocumentFragment} */ (frag.cloneNode(true));
+    return cloneIntoDoc(frag, doc);
   }
 
-  const holder = isSvg ? document.createElementNS(SVG_NS, "svg") : document.createElement("div");
-  const frag = document.createDocumentFragment();
+  const holder = isSvg ? doc.createElementNS(SVG_NS, "svg") : doc.createElement("div");
+  const frag = doc.createDocumentFragment();
   frag.appendChild(holder);
   markupCache.set(markup, frag);
-  return /** @type {DocumentFragment} */ (frag.cloneNode(true));
+  return cloneIntoDoc(frag, doc);
 }
 
 /**
- * Resolve the target element or fragment from string markup, #id, tag name, or Element.
- * @param {string | Element} source
+ * Unwrap a DocumentFragment when it contains a single root Element (ignoring surrounding whitespace).
+ * @param {Element | DocumentFragment} node
  * @returns {Element | DocumentFragment}
  */
-function resolveTarget(source) {
-  if (source instanceof Element) {
+function unwrapSingleRoot(node) {
+  if (isFragment(node)) {
+    const first = node.firstChild;
+    if (node.childNodes.length === 1 && first && first.nodeType === 1) {
+      return /** @type {Element} */ (first);
+    }
+    if (node.childElementCount === 1 && node.firstElementChild) {
+      for (const n of node.childNodes) {
+        if (n.nodeType !== 1 && (n.nodeType !== 3 || n.nodeValue?.trim())) {
+          return node;
+        }
+      }
+      return node.firstElementChild;
+    }
+  }
+  return node;
+}
+
+/**
+ * Resolve the target element or fragment from string markup, #id, tag name, Fragment, or Element.
+ * @param {string | Element | DocumentFragment} source
+ * @param {Document} doc
+ * @returns {Element | DocumentFragment}
+ */
+function resolveTarget(source, doc) {
+  if (isFragment(source)) {
+    return unwrapSingleRoot(source);
+  }
+
+  if (isElement(source)) {
     if (source.tagName === "TEMPLATE" && "content" in source) {
-      return /** @type {DocumentFragment} */ (
-        /** @type {HTMLTemplateElement} */ (source).content.cloneNode(true)
+      return unwrapSingleRoot(
+        /** @type {DocumentFragment} */ (
+          /** @type {HTMLTemplateElement} */ (source).content.cloneNode(true)
+        ),
       );
     }
     if (source.tagName === "SYMBOL") {
-      const svg = document.createElementNS(SVG_NS, "svg");
+      const svg = doc.createElementNS(SVG_NS, "svg");
       svg.setAttribute("aria-hidden", "true");
-      const use = document.createElementNS(SVG_NS, "use");
+      const use = doc.createElementNS(SVG_NS, "use");
       if (source.id) use.setAttribute("href", `#${source.id}`);
       svg.appendChild(use);
       return svg;
@@ -111,392 +196,234 @@ function resolveTarget(source) {
 
   const str = String(source);
   if (str.trim().startsWith("<")) {
-    const parsed = parseMarkupOnce(str);
-    if (
-      parsed instanceof DocumentFragment &&
-      parsed.childElementCount === 1 &&
-      parsed.childNodes.length === 1 &&
-      parsed.firstElementChild
-    ) {
-      return parsed.firstElementChild;
-    }
-    return parsed;
+    return unwrapSingleRoot(parseMarkupOnce(str, doc));
   }
 
   if (str.startsWith("#")) {
-    const found = typeof document !== "undefined" ? document.getElementById(str.slice(1)) : null;
+    const found = typeof doc !== "undefined" ? doc.getElementById(str.slice(1)) : null;
     if (!found) {
       throw new Error(`lmn: element "${str}" not found`);
     }
-    return resolveTarget(found);
+    return resolveTarget(found, found.ownerDocument || doc);
   }
 
-  if (SVG_TAGS.has(str.toLowerCase())) {
-    return document.createElementNS(SVG_NS, str);
-  }
-  return document.createElement(str);
+  return SVG_TAGS.has(str.toLowerCase())
+    ? doc.createElementNS(SVG_NS, str)
+    : doc.createElement(str);
 }
 
 /**
- * Apply `class` attribute (string, array, or `{ add, remove, toggle }`) using standard `class` & `classList`.
- * @param {Element} el
- * @param {unknown} spec
+ * Clone Node instances inside a child/slot input when stamping across multiple targets (`index > 0`).
+ * @param {unknown} rawValue
+ * @param {number} index
+ * @returns {unknown}
  */
-function applyClassSpec(el, spec) {
-  if (spec == null || spec === false) return;
-
-  if (typeof spec === "string") {
-    el.setAttribute("class", spec);
-    return;
+function cloneChildInput(rawValue, index) {
+  if (index === 0) return rawValue;
+  if (Array.isArray(rawValue)) {
+    return rawValue.map((item) => cloneChildInput(item, index));
   }
-
-  if (Array.isArray(spec)) {
-    const tokens = spec.filter(Boolean).map(String);
-    if (tokens.length > 0) el.classList.add(...tokens);
-    return;
-  }
-
-  if (typeof spec === "object") {
-    const obj =
-      /** @type {{ add?: string | string[], remove?: string | string[], toggle?: [any, string] }} */ (
-        spec
-      );
-    if (obj.add) {
-      const adds = (Array.isArray(obj.add) ? obj.add : String(obj.add).split(/\s+/)).filter(
-        Boolean,
-      );
-      if (adds.length > 0) el.classList.add(...adds);
-    }
-    if (obj.remove) {
-      const rems = (
-        Array.isArray(obj.remove) ? obj.remove : String(obj.remove).split(/\s+/)
-      ).filter(Boolean);
-      if (rems.length > 0) el.classList.remove(...rems);
-    }
-    if (Array.isArray(obj.toggle) && obj.toggle.length >= 2) {
-      const [cond, cls] = obj.toggle;
-      if (isReactiveSource(cond)) {
-        bindReactive(el, cond, (v) => {
-          el.classList.toggle(String(cls), Boolean(v));
-        });
-      } else {
-        el.classList.toggle(String(cls), Boolean(cond));
-      }
-    }
-  }
+  return isNode(rawValue) ? rawValue.cloneNode(true) : rawValue;
 }
 
 /**
- * Normalize a child input into a list of DOM Nodes (with reactive support).
- * @param {Element} ownerEl
+ * Normalize a child input into DOM Nodes created in `doc`.
  * @param {unknown} input
+ * @param {Document} doc
  * @returns {Node[]}
  */
-function normalizeChildren(ownerEl, input) {
+function normalizeChildren(input, doc) {
   if (input == null || typeof input === "boolean") return [];
-
-  if (input instanceof Node) {
-    return [input];
-  }
+  if (isNode(input)) return [input];
 
   if (Array.isArray(input)) {
     /** @type {Node[]} */
     const out = [];
     for (const item of input) {
-      out.push(...normalizeChildren(ownerEl, item));
+      out.push(...normalizeChildren(item, doc));
     }
     return out;
   }
 
-  if (isReactiveSource(input)) {
-    const textNode = document.createTextNode("");
-    bindReactive(ownerEl, input, (val) => {
-      textNode.textContent = val == null || typeof val === "boolean" ? "" : String(val);
-    });
-    return [textNode];
-  }
-
-  return [document.createTextNode(String(input))];
+  return [doc.createTextNode(String(input))];
 }
 
 /**
- * Fill `[data-lmn="<key>"]` slots inside `root`.
- * Identical `data-lmn` keys share the same backing slot definition/signal.
- * @param {Element | DocumentFragment} root
- * @param {Element} ownerEl
+ * Replace `[data-lmn="<key>"]` placeholders inside `rootEl` and record live Element references.
+ * @param {Element} rootEl
  * @param {Record<string, unknown>} slotMap
+ * @param {Document} doc
  * @returns {Record<string, Element[]>}
  */
-function applySlots(root, ownerEl, slotMap) {
+function applySlots(rootEl, slotMap, doc) {
   /** @type {Record<string, Element[]>} */
   const matched = {};
-  const queryHost = "querySelectorAll" in root ? root : null;
-  if (!queryHost) return matched;
 
   for (const [key, rawValue] of Object.entries(slotMap)) {
-    const targets = [...queryHost.querySelectorAll(`[data-lmn="${key}"]`)];
-    matched[key] = targets;
+    const targets = [...rootEl.querySelectorAll(`[data-lmn="${key}"]`)];
+    /** @type {Element[]} */
+    const liveEls = [];
 
     for (let i = 0; i < targets.length; i += 1) {
-      const target = targets[i];
-      const cloneInput =
-        i === 0
-          ? rawValue
-          : Array.isArray(rawValue)
-            ? rawValue.map((item) => (item instanceof Node ? item.cloneNode(true) : item))
-            : rawValue instanceof Node
-              ? rawValue.cloneNode(true)
-              : rawValue;
-
-      const nodes = normalizeChildren(ownerEl, cloneInput);
-      target.replaceWith(...nodes);
+      const replacement = normalizeChildren(cloneChildInput(rawValue, i), doc);
+      for (const n of replacement) {
+        if (isElement(n)) liveEls.push(n);
+      }
+      targets[i].replaceWith(...replacement);
     }
+
+    matched[key] = liveEls;
   }
 
   return matched;
 }
 
 /**
- * Apply attributes, `data`, `on`, and `_`-prefixed options onto `el`.
- * @param {Element} el
- * @param {import("./index.d.ts").LmnAttrs | null | undefined} attrs
+ * Collect unreplaced `[data-lmn]` elements inside `rootEl` so `do(el, slots)` can hydrate them.
+ * @param {Element} rootEl
+ * @param {Record<string, Element[]>} slots
  */
-function applyAttrs(el, attrs) {
-  if (!attrs) return;
-
-  if (attrs.id != null) {
-    usedIds.add(String(attrs.id));
-    el.setAttribute("id", String(attrs.id));
-  }
-
-  if (attrs.class !== undefined) {
-    applyClassSpec(el, attrs.class);
-  }
-
-  if (attrs.data && typeof attrs.data === "object") {
-    for (const [k, v] of Object.entries(attrs.data)) {
-      if (v != null && v !== false) {
-        el.setAttribute(`data-${k}`, v === true ? "" : String(v));
-      }
-    }
-  }
-
-  if (attrs.on && typeof attrs.on === "object") {
-    for (const [evName, spec] of Object.entries(attrs.on)) {
-      if (!spec) continue;
-      /** @type {(ev: Event) => void} */
-      let handler;
-      /** @type {AddEventListenerOptions | undefined} */
-      let listenerOpts;
-
-      if (Array.isArray(spec)) {
-        handler = spec[0];
-        listenerOpts = spec[1];
-      } else if (typeof spec === "function") {
-        handler = spec;
-      } else {
-        continue;
-      }
-
-      el.addEventListener(evName, handler, listenerOpts);
-      registerTeardown(el, () => {
-        el.removeEventListener(evName, handler, listenerOpts);
-      });
-    }
-  }
-
-  const reserved = new Set(["id", "class", "data", "on", "persist", "_signal", "_root"]);
-  for (const [key, val] of Object.entries(attrs)) {
-    if (reserved.has(key) || key.startsWith("_")) continue;
-    if (val == null || val === false) continue;
-
-    if (isReactiveSource(val)) {
-      bindReactive(el, val, (nextVal) => {
-        if (nextVal == null || nextVal === false) {
-          el.removeAttribute(key);
-        } else {
-          el.setAttribute(key, nextVal === true ? "" : String(nextVal));
-        }
-      });
-    } else if (val === true) {
-      el.setAttribute(key, "");
-    } else {
-      el.setAttribute(key, String(val));
+function collectLiveSlots(rootEl, slots) {
+  for (const el of rootEl.querySelectorAll("[data-lmn]")) {
+    const key = el.getAttribute("data-lmn");
+    if (key) {
+      if (!slots[key]) slots[key] = [];
+      slots[key].push(el);
     }
   }
 }
 
 /**
- * Construct or clone an HTML/SVG element or template with attributes, events, and `[data-lmn]` slots.
- * @template {Element} [T=HTMLElement]
- * @param {string | Element} source
- * @param {import("./index.d.ts").LmnAttrs | null} [attrs]
- * @param {import("./index.d.ts").ChildrenOrSlots} [childrenOrSlots]
- * @returns {T}
+ * Set or remove a 1:1 DOM attribute (`false` / `null` / `undefined` removes; `true` sets `""`).
+ * Warns on non-primitive values (e.g. objects/functions meant for `do(el)`) or failed `setAttribute`.
+ * @param {Element} el
+ * @param {string} key
+ * @param {unknown} val
  */
-export function lmnBase(source, attrs, childrenOrSlots) {
-  const target = resolveTarget(source);
+function setAttrValue(el, key, val) {
+  if (val == null || val === false) {
+    el.removeAttribute(key);
+    return;
+  }
+  if (typeof val === "function" || typeof val === "object") {
+    console.warn(
+      `lmn: attribute "${key}" on <${el.tagName.toLowerCase()}> expects a primitive; use do(el) for DOM properties or listeners.`,
+    );
+    return;
+  }
+  try {
+    el.setAttribute(key, val === true ? "" : String(val));
+  } catch (err) {
+    console.warn(`lmn: failed to set attribute "${key}" on <${el.tagName.toLowerCase()}>:`, err);
+  }
+}
+
+/**
+ * Apply attributes, `[data-lmn]` slots or children, and sync/async `do(el, slots)` onto one target.
+ * @param {string | Element | DocumentFragment} source
+ * @param {import("./index.d.ts").LmnAttrs<any> | null | undefined} attrs
+ * @param {import("./index.d.ts").ChildrenOrSlots | undefined} childrenOrSlots
+ * @returns {Element}
+ */
+function buildOrMutateOne(source, attrs, childrenOrSlots) {
+  const doc = (isNode(source) && source.ownerDocument) || document;
+  const target = resolveTarget(source, doc);
+  const isMutatingExisting =
+    isElement(target) &&
+    (target === source || (typeof source === "string" && source.charCodeAt(0) === 35));
   /** @type {Element} */
   let rootEl;
 
-  if (target instanceof Element) {
+  if (isElement(target)) {
     rootEl = target;
   } else {
-    rootEl = document.createElement("div");
+    rootEl = doc.createElement("div");
     rootEl.appendChild(target);
   }
 
-  if (attrs?.persist === true) {
-    persistedElements.add(rootEl);
-  }
+  const rootDoc = rootEl.ownerDocument || doc;
 
-  if (attrs?._signal instanceof AbortSignal) {
-    const ext = attrs._signal;
-    const onAbort = () => teardownNode(rootEl, true);
-    if (ext.aborted) {
-      onAbort();
-    } else {
-      ext.addEventListener("abort", onAbort, { once: true });
-      registerTeardown(rootEl, () => ext.removeEventListener("abort", onAbort));
+  if (attrs) {
+    for (const key in attrs) {
+      if (key !== "do" && Object.hasOwn(attrs, key)) {
+        setAttrValue(rootEl, key, attrs[key]);
+      }
     }
   }
 
-  applyAttrs(rootEl, attrs);
-
   /** @type {Record<string, Element[]>} */
   let slots = {};
-  if (
-    childrenOrSlots &&
-    typeof childrenOrSlots === "object" &&
-    !(childrenOrSlots instanceof Node) &&
-    !Array.isArray(childrenOrSlots) &&
-    !isReactiveSource(childrenOrSlots)
-  ) {
-    slots = applySlots(rootEl, rootEl, /** @type {Record<string, unknown>} */ (childrenOrSlots));
+  if (typeof childrenOrSlots === "string" || typeof childrenOrSlots === "number") {
+    const text = String(childrenOrSlots);
+    const len = rootEl.childNodes.length;
+    const first = rootEl.firstChild;
+    if (!isMutatingExisting || len === 0) {
+      rootEl.appendChild(rootDoc.createTextNode(text));
+    } else if (len === 1 && first && first.nodeType === 3) {
+      first.nodeValue = text;
+    } else {
+      rootEl.replaceChildren(rootDoc.createTextNode(text));
+    }
+  } else if (isSlotMap(childrenOrSlots)) {
+    slots = applySlots(rootEl, childrenOrSlots, rootDoc);
   } else if (childrenOrSlots !== undefined) {
-    const childNodes = normalizeChildren(rootEl, childrenOrSlots);
-    if (childNodes.length === 1) {
-      rootEl.appendChild(childNodes[0]);
-    } else if (childNodes.length > 1) {
+    const childNodes = normalizeChildren(childrenOrSlots, rootDoc);
+    if (isMutatingExisting) {
+      rootEl.replaceChildren(...childNodes);
+    } else if (childNodes.length > 0) {
       rootEl.append(...childNodes);
     }
   }
 
-  if (typeof attrs?._root === "function") {
-    const rootCtrl = new AbortController();
-    registerTeardown(rootEl, () => {
-      if (!rootCtrl.signal.aborted) rootCtrl.abort("teardown");
-    });
-    attrs._root(rootEl, { signal: rootCtrl.signal, slots });
+  const doFn = attrs?.do;
+  if (typeof doFn === "function") {
+    if (doFn.length >= 2 && rootEl.childNodes.length > 0) {
+      collectLiveSlots(rootEl, slots);
+    }
+    const out = doFn(rootEl, slots);
+    if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
+      Promise.resolve(out).catch(ignoreAbortError);
+    }
   }
 
-  return /** @type {T} */ (rootEl);
+  return rootEl;
 }
 
 /**
- * Tear down listeners and reactive bindings registered on `node` (and its descendants).
- * @param {Node | null | undefined} node
- * @param {boolean} [force]
+ * Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator.
+ * @type {import("./index.d.ts").LmnFn}
  */
-export function teardownNode(node, force = false) {
-  if (!node) return;
-  if (node instanceof Element && !force && persistedElements.has(node)) {
-    return;
-  }
-  runTeardowns(node);
-  if (node instanceof Element) {
-    for (const child of node.querySelectorAll("*")) {
-      if (force || !persistedElements.has(child)) {
-        runTeardowns(child);
-      }
-    }
-  }
-}
-
-/**
- * Mount `node` into `container`. Automatically tears down replaced children by default
- * unless `{ persist: true }` is specified.
- * @template {Element} [T=HTMLElement]
- * @param {Element | string | null | undefined} container
- * @param {T | Node} node
- * @param {import("./index.d.ts").MountOptions} [options]
- * @returns {T}
- */
-export function mountNode(container, node, options = {}) {
-  const host =
-    typeof container === "string"
-      ? document.getElementById(container.replace(/^#/, ""))
-      : container;
-
-  if (!host) {
-    throw new Error("lmn.mount: target container not found");
-  }
-
-  const mode = options.mode ?? "replace";
-  const persist = options.persist === true;
-
-  if (mode === "replace") {
-    if (!persist) {
-      for (const existing of [...host.childNodes]) {
-        teardownNode(existing);
-      }
-    }
-    host.replaceChildren(node);
-  } else if (mode === "prepend") {
-    host.prepend(node);
-  } else {
-    host.append(node);
-  }
-
-  if (node instanceof Element && options.signal) {
-    const sig = options.signal;
-    const onSig = () => teardownNode(node, true);
-    if (sig.aborted) {
-      onSig();
-    } else {
-      sig.addEventListener("abort", onSig, { once: true });
-      registerTeardown(node, () => sig.removeEventListener("abort", onSig));
-    }
-  }
-
-  return /** @type {T} */ (node);
-}
-
-/**
- * Create a collision-free ID generator for a given prefix (`prefix-0`, `prefix-1`, ...).
- * @param {string} [prefix]
- * @returns {import("./index.d.ts").IdGenerator}
- */
-export function createIdGen(prefix = "lmn") {
-  const base = String(prefix || "lmn");
-
-  function nextId() {
-    let seq = prefixCounters.get(base) ?? 0;
-    let candidate = `${base}-${seq++}`;
-    while (usedIds.has(candidate)) {
-      candidate = `${base}-${seq++}`;
-    }
-    prefixCounters.set(base, seq);
-    usedIds.add(candidate);
-    return candidate;
-  }
-
-  nextId.has = (/** @type {string} */ id) => usedIds.has(id);
-  nextId.claim = (/** @type {string} */ id) => {
-    if (!id || usedIds.has(id)) return false;
-    usedIds.add(id);
-    return true;
-  };
-  nextId.release = (/** @type {string} */ id) => usedIds.delete(id);
-
-  return nextId;
-}
-
-/** @type {import("./index.d.ts").LmnFn} */
 export const lmn = /** @type {any} */ (
-  Object.assign(lmnBase, {
-    mount: mountNode,
-    id: createIdGen,
-    teardown: teardownNode,
-  })
+  function lmnBase(
+    /** @type {string | Element | DocumentFragment | readonly Element[]} */ source,
+    /** @type {import("./index.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
+    /** @type {import("./index.d.ts").ChildrenOrSlots | undefined} */ childrenOrSlots,
+  ) {
+    if (Array.isArray(source)) {
+      const len = source.length;
+      if (len === 1) {
+        return [buildOrMutateOne(source[0], attrs, childrenOrSlots)];
+      }
+      const slotMode = isSlotMap(childrenOrSlots);
+      const out = new Array(len);
+      for (let i = 0; i < len; i += 1) {
+        out[i] = buildOrMutateOne(
+          source[i],
+          attrs,
+          childrenOrSlots === undefined || slotMode
+            ? childrenOrSlots
+            : /** @type {import("./index.d.ts").ChildInput} */ (
+                cloneChildInput(childrenOrSlots, i)
+              ),
+        );
+      }
+      return out;
+    }
+
+    return buildOrMutateOne(
+      /** @type {string | Element | DocumentFragment} */ (source),
+      attrs,
+      childrenOrSlots,
+    );
+  }
 );

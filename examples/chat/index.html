@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop — Chat</title>
+    <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color-scheme: light dark;
+    }
+
+    body {
+      max-width: 600px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .rooms {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .rooms button[aria-current="true"] {
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .status {
+      margin-left: auto;
+      font-size: 0.85rem;
+      opacity: 0.75;
+    }
+
+    .feed {
+      height: 320px;
+      overflow-y: auto;
+      border: 1px solid #8884;
+      border-radius: 8px;
+      padding: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .msg {
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      max-width: 82%;
+      border: 1px solid #8884;
+    }
+
+    .msg[data-role="user"] {
+      align-self: flex-end;
+      background: #3b82f622;
+    }
+
+    .msg[data-role="bot"] {
+      align-self: flex-start;
+    }
+
+    .meta {
+      font-size: 0.75rem;
+      opacity: 0.65;
+      margin-bottom: 0.2rem;
+    }
+
+    .body {
+      white-space: pre-wrap;
+    }
+
+    form {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    input {
+      flex: 1;
+      padding: 0.5rem 0.75rem;
+      font: inherit;
+    }
+
+    button {
+      padding: 0.45rem 0.8rem;
+      font: inherit;
+      cursor: pointer;
+    }
+    </style>
+  </head>
+
+  <body>
+    <h1>lmnop / chat</h1>
+    <div id="app"></div>
+
+    <template id="msg-tpl">
+      <article class="msg">
+        <div class="meta" data-lmn="author"></div>
+        <div class="body" data-lmn="body"></div>
+      </article>
+    </template>
+
+    <script type="module">
+    import { lmn, op } from "../../src/index.js";
+
+    const HISTORY = {
+      general: [
+        {
+          role: "bot",
+          author: "lmnop",
+          text: "Welcome to #general. Switch rooms fast to see op cancel stale fetches.",
+        },
+      ],
+      perf: [
+        {
+          role: "bot",
+          author: "lmnop",
+          text: "Krausest geo mean: 0.94x vs vanillajs. Ask anything to test streaming + abort.",
+        },
+      ],
+      random: [{ role: "bot", author: "lmnop", text: "Welcome to #random." }],
+    };
+
+    const sleep = (ms, signal) =>
+      new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, ms);
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(t);
+            reject(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+
+    op(
+      { key: "chat-shell", state: { room: "general", status: "Idle", streaming: false } },
+      ({ state, signal, bind }) => {
+        const feed = lmn("section", { class: "feed", "aria-live": "polite" });
+        const statusEl = lmn("span", { class: "status" });
+        const input = lmn("input", { type: "text", placeholder: "Send a message..." });
+        const stopBtn = lmn(
+          "button",
+          {
+            type: "button",
+            do(el) {
+              bind(
+                () => !state.streaming,
+                (disabled) => lmn(el, { disabled }),
+              );
+              el.addEventListener(
+                "click",
+                () => {
+                  op({ key: "reply" }); // Cancels only the streaming reply lane
+                  state.streaming = false;
+                  state.status = "Stopped";
+                },
+                { signal },
+              );
+            },
+          },
+          "Stop",
+        );
+
+        bind(
+          () => state.status,
+          (text) => lmn(statusEl, null, String(text)),
+        );
+
+        function appendMessage(role, author, text) {
+          let bodyEl;
+          const card = lmn("#msg-tpl", {
+            "data-role": role,
+            do(_el, slots) {
+              lmn(slots.author, null, author);
+              lmn(slots.body, null, text);
+              bodyEl = slots.body[0];
+            },
+          });
+          feed.appendChild(card);
+          feed.scrollTop = feed.scrollHeight;
+          return bodyEl;
+        }
+
+        // Switching rooms supersedes any in-flight room load AND cancels active reply stream
+        async function openRoom(roomName) {
+          state.room = roomName;
+          op({ key: "reply" });
+          state.streaming = false;
+
+          await op({ key: "room-load", signal }, async ({ signal: roomSignal }) => {
+            state.status = `Loading #${roomName}...`;
+            feed.replaceChildren();
+            await sleep(220, roomSignal); // Simulated network latency
+
+            for (const m of HISTORY[roomName]) {
+              appendMessage(m.role, m.author, m.text);
+            }
+            state.status = `#${roomName} ready`;
+          });
+        }
+
+        // Streaming reply runs on its own "reply" lane so a new prompt or Stop aborts the old stream cleanly
+        async function sendPrompt(prompt) {
+          const roomName = state.room;
+          HISTORY[roomName].push({ role: "user", author: "you", text: prompt });
+          appendMessage("user", "you", prompt);
+
+          await op({ key: "reply", signal }, async ({ signal: replySignal }) => {
+            state.streaming = true;
+            state.status = "Streaming...";
+            const bodyEl = appendMessage("bot", "lmnop", "");
+            const tokens =
+              `Echoing "${prompt}" in #${roomName} — streamed token by token via lmn in-place text updates and AbortSignal cancellation.`.split(
+                " ",
+              );
+
+            let acc = "";
+            try {
+              for (const tok of tokens) {
+                await sleep(45, replySignal);
+                acc = acc ? `${acc} ${tok}` : tok;
+                lmn(bodyEl, null, acc); // Fast path: updates existing TextNode.nodeValue in place
+                feed.scrollTop = feed.scrollHeight;
+              }
+              HISTORY[roomName].push({ role: "bot", author: "lmnop", text: acc });
+              state.status = `#${roomName} ready`;
+            } finally {
+              state.streaming = false;
+            }
+          });
+        }
+
+        const roomBar = lmn("nav", { class: "rooms" }, [
+          ...Object.keys(HISTORY).map((name) =>
+            lmn(
+              "button",
+              {
+                type: "button",
+                do(el) {
+                  bind(
+                    () => state.room === name,
+                    (active) => lmn(el, { "aria-current": active ? "true" : false }),
+                  );
+                  el.addEventListener("click", () => openRoom(name), { signal });
+                },
+              },
+              `#${name}`,
+            ),
+          ),
+          statusEl,
+        ]);
+
+        const composer = lmn(
+          "form",
+          {
+            do(el) {
+              el.addEventListener(
+                "submit",
+                (e) => {
+                  e.preventDefault();
+                  const text = input.value.trim();
+                  if (!text) return;
+                  input.value = "";
+                  sendPrompt(text);
+                },
+                { signal },
+              );
+            },
+          },
+          [input, lmn("button", { type: "submit" }, "Send"), stopBtn],
+        );
+
+        document.getElementById("app").replaceChildren(roomBar, feed, composer);
+        openRoom("general");
+      },
+    );
+    </script>
+  </body>
+</html>

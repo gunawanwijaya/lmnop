@@ -1,6 +1,6 @@
 // @ts-check
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -21,6 +21,7 @@ import { extname, resolve, sep } from "node:path";
  *   elapsedMs: number,
  *   opsPerSec: number,
  *   totalOps: number,
+ *   staleCommits?: number,
  * }} PhaseTiming
  */
 
@@ -44,6 +45,7 @@ const CHUNK_ROWS = readIntFlag("chunk", 2_500);
 const WINDOW_ROWS = readIntFlag("window", 5_000);
 const SIGNAL_SLOTS = readIntFlag("signals", 10_000);
 const SIGNAL_TICKS = readIntFlag("ticks", 10);
+const RACE_OPS = readIntFlag("races", 2_500);
 
 /**
  * Locate a local Chrome or Chromium binary.
@@ -100,43 +102,53 @@ const BENCH_HTML = `<!doctype html>
     const root = document.getElementById("root");
     const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
-    function buildRowRecord(id) {
-      const tr = document.createElement("tr");
+    function buildRowSlot() {
+      const node = document.createElement("tr");
       const c0 = document.createElement("td");
-      const t0 = document.createTextNode(String(id));
+      const t0 = document.createTextNode("");
       c0.appendChild(t0);
 
       const c1 = document.createElement("td");
-      const t1 = document.createTextNode("item-" + id);
+      const t1 = document.createTextNode("");
       c1.appendChild(t1);
 
       const c2 = document.createElement("td");
-      const t2 = document.createTextNode(String((id * 37) & 0xffff));
+      const t2 = document.createTextNode("");
       c2.appendChild(t2);
 
-      tr.append(c0, c1, c2);
-      return { tr, t0, t1, t2 };
+      node.append(c0, c1, c2);
+      return { node, t0, t1, t2 };
     }
 
-    let streamState = null;
+    function updateRowSlot(slot, id) {
+      slot.t0.nodeValue = String(id);
+      slot.t1.nodeValue = "item-" + id;
+      slot.t2.nodeValue = String((id * 37) & 0xffff);
+    }
+
+    let pushStreamChunk = null;
+    let chunkBuffer = [];
 
     window.__bench = {
       async mountEmpty() {
-        streamState = null;
-        lmn.mount(root, lmn("div", { id: "idle" }));
+        pushStreamChunk = null;
+        await op();
+        root.replaceChildren(lmn("div", { id: "idle" }));
         await nextFrame();
       },
 
       async runBurstPrepend(totalRows) {
+        await op();
         const tbody = lmn("tbody");
-        const table = lmn("table", null, [tbody]);
-        lmn.mount(root, table);
+        root.replaceChildren(lmn("table", null, [tbody]));
         await nextFrame();
 
         const t0 = performance.now();
         const frag = document.createDocumentFragment();
         for (let i = 0; i < totalRows; i += 1) {
-          frag.appendChild(buildRowRecord(i).tr);
+          const slot = buildRowSlot();
+          updateRowSlot(slot, i);
+          frag.appendChild(slot.node);
         }
         tbody.prepend(frag);
         await nextFrame();
@@ -149,48 +161,55 @@ const BENCH_HTML = `<!doctype html>
         };
       },
 
-      async initWindowedStream(maxLiveRows) {
-        const tbody = lmn("tbody");
-        const table = lmn("table", null, [tbody]);
-        /** @type {Array<{ tr: HTMLTableRowElement, t0: Text, t1: Text, t2: Text }>} */
-        const pool = new Array(maxLiveRows);
-        const frag = document.createDocumentFragment();
-        for (let i = 0; i < maxLiveRows; i += 1) {
-          const rec = buildRowRecord(0);
-          pool[i] = rec;
-          frag.appendChild(rec.tr);
-        }
-        tbody.appendChild(frag);
-        lmn.mount(root, table);
+      async initWindowedStream(maxLiveRows, chunkRows) {
+        await op({ key: "bench" }, async () => {
+          const tbody = lmn("tbody", {
+            do(el) {
+              const ring = new Array(maxLiveRows);
+              let head = 0;
+              const initFrag = document.createDocumentFragment();
+              for (let i = 0; i < maxLiveRows; i += 1) {
+                const slot = buildRowSlot();
+                updateRowSlot(slot, i);
+                ring[i] = slot;
+                initFrag.appendChild(slot.node);
+              }
+              el.appendChild(initFrag);
+
+              pushStreamChunk = (items) => {
+                const take = Math.min(items.length, maxLiveRows);
+                head = (((head - take) % maxLiveRows) + maxLiveRows) % maxLiveRows;
+                const frag = document.createDocumentFragment();
+                for (let i = 0; i < take; i += 1) {
+                  const slot = ring[(head + i) % maxLiveRows];
+                  updateRowSlot(slot, items[i]);
+                  frag.appendChild(slot.node);
+                }
+                el.insertBefore(frag, el.firstChild);
+              };
+            },
+          });
+
+          chunkBuffer = new Array(chunkRows);
+          root.replaceChildren(lmn("table", null, [tbody]));
+        });
         await nextFrame();
-        streamState = { tbody, pool, cursor: 0, maxLiveRows };
       },
 
       runWindowSlice(startRow, sliceRows, chunkRows) {
-        const st = streamState;
-        if (!st) throw new Error("streamState not initialized");
-        const { tbody, pool, maxLiveRows } = st;
-        let cursor = st.cursor;
+        if (!pushStreamChunk) throw new Error("stream not initialized");
         let done = 0;
-
         const t0 = performance.now();
+
         while (done < sliceRows) {
           const batch = Math.min(chunkRows, sliceRows - done);
-          const frag = document.createDocumentFragment();
+          const buf = batch === chunkBuffer.length ? chunkBuffer : new Array(batch);
           for (let i = 0; i < batch; i += 1) {
-            const id = startRow + done + i;
-            const rec = pool[cursor];
-            cursor += 1;
-            if (cursor === maxLiveRows) cursor = 0;
-            rec.t0.nodeValue = String(id);
-            rec.t1.nodeValue = "item-" + id;
-            rec.t2.nodeValue = String((id * 37) & 0xffff);
-            frag.appendChild(rec.tr);
+            buf[i] = startRow + done + i;
           }
-          tbody.insertBefore(frag, tbody.firstChild);
+          pushStreamChunk(buf);
           done += batch;
         }
-        st.cursor = cursor;
         return performance.now() - t0;
       },
 
@@ -199,50 +218,133 @@ const BENCH_HTML = `<!doctype html>
       },
 
       async runSignalsAndListeners(slotCount, ticks) {
-        streamState = null;
-        const tickSig = op.signal(0);
+        pushStreamChunk = null;
         let clicks = 0;
         const onClick = () => {
           clicks += 1;
         };
-        const host = lmn("div", { id: "sig-host" });
-        const frag = document.createDocumentFragment();
 
-        for (let i = 0; i < slotCount; i += 1) {
-          const row = lmn(
-            "button",
-            {
-              type: "button",
-              on: { click: onClick },
+        return op(
+          { key: "bench", state: { tick: 0 } },
+          async ({ state, signal, bind }) => {
+            const host = lmn("div", { id: "sig-host" });
+            const frag = document.createDocumentFragment();
+            const readTick = () => state.tick;
+
+            for (let i = 0; i < slotCount; i += 1) {
+              const text = document.createTextNode("");
+              bind(readTick, (v) => {
+                text.nodeValue = String(v);
+              });
+              const row = lmn(
+                "button",
+                {
+                  type: "button",
+                  do(el) {
+                    el.addEventListener("click", onClick, { signal });
+                  },
+                },
+                text,
+              );
+              frag.appendChild(row);
+            }
+            host.appendChild(frag);
+            root.replaceChildren(host);
+            await nextFrame();
+
+            const t0 = performance.now();
+            for (let t = 1; t <= ticks; t += 1) {
+              state.tick = t;
+              await Promise.resolve();
+            }
+            await nextFrame();
+            const elapsedMs = performance.now() - t0;
+            const totalOps = slotCount * ticks;
+
+            return {
+              elapsedMs,
+              totalOps,
+              opsPerSec: Math.round((totalOps / elapsedMs) * 1000),
+              clicks,
+            };
+          },
+        );
+      },
+
+      async runAsyncRaceStorm(totalRaces) {
+        pushStreamChunk = null;
+        let statusEl;
+        let raceState;
+
+        await op({ key: "bench" });
+
+        await op({ key: "race-ui", state: { winner: -1 } }, async ({ state, bind }) => {
+          raceState = state;
+          statusEl = lmn("output", { id: "race-out" });
+          bind(
+            () => state.winner,
+            (v) => {
+              lmn(statusEl, null, String(v));
             },
-            tickSig,
           );
-          frag.appendChild(row);
-        }
-        host.appendChild(frag);
-
-        lmn.mount(root, host);
+          root.replaceChildren(statusEl);
+        });
         await nextFrame();
+
+        let highestCommitted = -1;
+        let staleCommits = 0;
+        const pending = new Array(totalRaces);
 
         const t0 = performance.now();
-        for (let t = 1; t <= ticks; t += 1) {
-          tickSig.set(t);
+        for (let seq = 0; seq < totalRaces; seq += 1) {
+          const reverseDelayMs = ((totalRaces - 1 - seq) % 7) + 1;
+          const unabortable = (seq & 3) === 0;
+
+          pending[seq] = op({ key: "race-bench" }, ({ signal }) => {
+            return new Promise((resolve, reject) => {
+              const timer = setTimeout(() => resolve(seq), reverseDelayMs);
+              if (!unabortable) {
+                signal.addEventListener(
+                  "abort",
+                  () => {
+                    clearTimeout(timer);
+                    reject(new DOMException("Superseded", "AbortError"));
+                  },
+                  { once: true },
+                );
+              }
+            });
+          }).then((res) => {
+            if (res !== undefined) {
+              const val = Number(res);
+              if (val < highestCommitted) staleCommits += 1;
+              highestCommitted = val;
+              raceState.winner = val;
+            }
+          });
         }
+
+        await Promise.all(pending);
+        await new Promise((r) => setTimeout(r, 12));
         await nextFrame();
         const elapsedMs = performance.now() - t0;
-        const totalOps = slotCount * ticks;
+
+        if (statusEl.textContent !== String(totalRaces - 1)) {
+          staleCommits += 1;
+        }
 
         return {
           elapsedMs,
-          totalOps,
-          opsPerSec: Math.round((totalOps / elapsedMs) * 1000),
-          clicks,
+          totalOps: totalRaces,
+          opsPerSec: Math.round((totalRaces / elapsedMs) * 1000),
+          staleCommits,
         };
       },
 
       async teardownAll() {
-        streamState = null;
-        lmn.mount(root, lmn("div", { id: "cleared" }));
+        pushStreamChunk = null;
+        await op();
+        root.replaceChildren(lmn("div", { id: "cleared" }));
         await nextFrame();
         await new Promise((r) => setTimeout(r, 0));
       },
@@ -372,7 +474,7 @@ function launchHeadlessChrome(chromeBin, userDataDir) {
 }
 
 /**
- * Minimal multiplexed CDP client over Node 22 global WebSocket.
+ * Minimal multiplexed CDP client over Node global WebSocket.
  * @param {string} wsUrl
  */
 async function connectCdp(wsUrl) {
@@ -538,7 +640,7 @@ async function main() {
 
     console.log(`[cdp] binary=${chromeBin}`);
     console.log(
-      `[cdp] config: burst=${BURST_ROWS} | stream=${STREAM_ROWS} (chunk=${CHUNK_ROWS}, window=${WINDOW_ROWS}) | signals=${SIGNAL_SLOTS}x${SIGNAL_TICKS}\n`,
+      `[cdp] config: burst=${BURST_ROWS} | stream=${STREAM_ROWS} (chunk=${CHUNK_ROWS}, window=${WINDOW_ROWS}) | signals=${SIGNAL_SLOTS}x${SIGNAL_TICKS} | races=${RACE_OPS}\n`,
     );
 
     await pageEval("window.__bench.mountEmpty()");
@@ -548,8 +650,7 @@ async function main() {
     const burstTiming = await pageEval(`window.__bench.runBurstPrepend(${BURST_ROWS})`);
     const afterBurst = await snapshotMetrics();
 
-    // Windowed stream with viewport row-pool recycling + per-1M progress reporting
-    await pageEval(`window.__bench.initWindowedStream(${WINDOW_ROWS})`);
+    await pageEval(`window.__bench.initWindowedStream(${WINDOW_ROWS}, ${CHUNK_ROWS})`);
     const sliceLimit = 1_000_000;
     let processed = 0;
     let streamElapsedMs = 0;
@@ -584,6 +685,10 @@ async function main() {
     );
     const afterSignals = await snapshotMetrics();
 
+    /** @type {PhaseTiming} */
+    const raceTiming = await pageEval(`window.__bench.runAsyncRaceStorm(${RACE_OPS})`);
+    const afterRaces = await snapshotMetrics();
+
     await pageEval("window.__bench.teardownAll()");
     const afterTeardown = await snapshotMetrics();
 
@@ -607,7 +712,7 @@ async function main() {
         Layouts: afterBurst.LayoutCount - baseline.LayoutCount,
       },
       {
-        Phase: `2. Windowed stream (${STREAM_ROWS.toLocaleString()} rows)`,
+        Phase: `2. async do(el) stream (${STREAM_ROWS.toLocaleString()} rows)`,
         Throughput: `${streamTiming.opsPerSec.toLocaleString()} rows/s`,
         Elapsed: `${streamTiming.elapsedMs.toFixed(1)} ms`,
         Nodes: afterStream.Nodes,
@@ -616,7 +721,7 @@ async function main() {
         Layouts: afterStream.LayoutCount - afterBurst.LayoutCount,
       },
       {
-        Phase: `3. Signals + click (${SIGNAL_SLOTS.toLocaleString()}x${SIGNAL_TICKS})`,
+        Phase: `3. State + do() click (${SIGNAL_SLOTS.toLocaleString()}x${SIGNAL_TICKS})`,
         Throughput: `${signalTiming.opsPerSec.toLocaleString()} upd/s`,
         Elapsed: `${signalTiming.elapsedMs.toFixed(1)} ms`,
         Nodes: afterSignals.Nodes,
@@ -625,24 +730,59 @@ async function main() {
         Layouts: afterSignals.LayoutCount - afterStream.LayoutCount,
       },
       {
-        Phase: "4. Post-teardown + GC",
+        Phase: `4. Async race storm (${RACE_OPS.toLocaleString()} ops)`,
+        Throughput: `${raceTiming.opsPerSec.toLocaleString()} ops/s`,
+        Elapsed: `${raceTiming.elapsedMs.toFixed(1)} ms`,
+        Nodes: afterRaces.Nodes,
+        Listeners: afterRaces.JSEventListeners,
+        HeapUsed: formatMiB(afterRaces.JSHeapUsedSize),
+        Layouts: afterRaces.LayoutCount - afterSignals.LayoutCount,
+      },
+      {
+        Phase: "5. Post-teardown + GC",
         Throughput: "—",
         Elapsed: "—",
         Nodes: afterTeardown.Nodes,
         Listeners: afterTeardown.JSEventListeners,
         HeapUsed: formatMiB(afterTeardown.JSHeapUsedSize),
-        Layouts: afterTeardown.LayoutCount - afterSignals.LayoutCount,
+        Layouts: afterTeardown.LayoutCount - afterRaces.LayoutCount,
       },
     ];
 
     console.table(rows);
 
+    mkdirSync(".cache/artifacts", { recursive: true });
+    writeFileSync(
+      ".cache/artifacts/bench.json",
+      `${JSON.stringify(
+        {
+          timestamp: new Date().toISOString(),
+          config: {
+            burst: BURST_ROWS,
+            stream: STREAM_ROWS,
+            chunk: CHUNK_ROWS,
+            window: WINDOW_ROWS,
+            signals: SIGNAL_SLOTS,
+            ticks: SIGNAL_TICKS,
+            races: RACE_OPS,
+          },
+          rows,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    const staleCount = raceTiming.staleCommits ?? 0;
     const listenerDelta = afterTeardown.JSEventListeners - baseline.JSEventListeners;
     const nodeDelta = afterTeardown.Nodes - baseline.Nodes;
     console.log(
-      `[teardown-delta] Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta} | JSEventListeners=${listenerDelta >= 0 ? `+${listenerDelta}` : listenerDelta}`,
+      `[verdict] StaleRaceCommits=${staleCount} | Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta} | JSEventListeners=${listenerDelta >= 0 ? `+${listenerDelta}` : listenerDelta}`,
     );
 
+    if (staleCount > 0) {
+      throw new Error(`Async race leak detected: ${staleCount} stale out-of-order DOM commits`);
+    }
     if (listenerDelta > 0) {
       throw new Error(
         `Event listener leak detected after teardown: +${listenerDelta} listeners retained`,

@@ -1,13 +1,3 @@
-export type CleanupFn = () => void;
-
-export interface Signal<T> {
-  (): T;
-  get(): T;
-  set(next: T | ((prev: T) => T)): void;
-  peek(): T;
-  subscribe(fn: (value: T) => void, signal?: AbortSignal): CleanupFn;
-}
-
 export type ChildInput =
   | Node
   | string
@@ -15,93 +5,91 @@ export type ChildInput =
   | boolean
   | null
   | undefined
-  | Signal<any>
-  | (() => unknown)
   | readonly ChildInput[];
 
 export type SlotMap = Record<string, ChildInput>;
 export type ChildrenOrSlots = ChildInput | SlotMap;
 
-export type EventHandler<E extends Event = Event> =
-  | ((event: E) => void)
-  | readonly [handler: (event: E) => void, options?: AddEventListenerOptions];
-
-export type ClassSpec =
-  | string
-  | readonly string[]
-  | {
-      add?: string | readonly string[];
-      remove?: string | readonly string[];
-      toggle?: readonly [Signal<boolean> | (() => boolean), string];
-    };
-
-export interface LmnAttrs {
-  id?: string;
-  class?: ClassSpec;
-  on?: Record<string, EventHandler<any>>;
-  data?: Record<string, string | number | boolean | null | undefined>;
-  /** Opt out of automatic teardown when replaced or aborted (`true` = keep alive). */
-  persist?: boolean;
-  /** Optional external AbortSignal linked to this element's lifecycle. */
-  _signal?: AbortSignal;
-  /** Optional post-build hook invoked once after creation/cloning and slot binding. */
-  _root?: (el: Element, ctx: { signal: AbortSignal; slots: Record<string, Element[]> }) => void;
+export interface LmnAttrs<T extends Element = Element> {
+  /** Sync or async setup callback invoked once 1:1 attributes and `[data-lmn]` slots are applied. */
+  do?: (el: T, slots: Record<string, Element[]>) => unknown;
   [attr: string]: unknown;
 }
 
-export interface MountOptions {
-  /** `"replace"` (default) swaps container children; `"append"` / `"prepend"` keep existing nodes. */
-  mode?: "replace" | "append" | "prepend";
-  /** Opt out of tearing down previously mounted nodes (`true` = do not auto-teardown). */
-  persist?: boolean;
-  /** Optional external AbortSignal to trigger teardown on abort. */
-  signal?: AbortSignal;
+export type Stateful<T extends Record<string, any> = Record<string, any>> = T & EventTarget;
+
+export interface OpContext<TState extends Record<string, any> = Record<string, any>> {
+  /** Scoped AbortSignal (cascades parent `signal` via `AbortSignal.any` and aborts when superseded). */
+  readonly signal: AbortSignal;
+  /** Scoped reactive state proxy backed by native `EventTarget` (`queueMicrotask`-coalesced updates). */
+  readonly state: Stateful<TState>;
+  /** Abort this `op` scope and detach its listeners. */
+  readonly abort: (reason?: unknown) => void;
+  /** Register an async promise with this `op` scope so `await op(...)` awaits it and guards `AbortError`. */
+  readonly track: (promise: PromiseLike<unknown>) => void;
+  /** Bind a reactive getter to an update callback scoped to the accessed `state` lifetime. */
+  readonly bind: (getter: () => unknown, applyFn: (val: unknown) => void) => void;
 }
 
-export type TaskInput<T> =
-  | PromiseLike<T>
-  | ((ctx: { signal: AbortSignal; index: number }) => PromiseLike<T> | T);
+export type OpTask<TResult = unknown, TState extends Record<string, any> = Record<string, any>> = (
+  ctx: OpContext<TState>,
+) => PromiseLike<TResult> | TResult;
 
-export interface AsyncOpOptions {
-  /** Set `false` to opt out of auto-aborting earlier/in-flight op runs. */
+export interface OpOptions<TState extends Record<string, any> = Record<string, any>> {
+  /** Concurrency lane key; supersedes prior active `op` scopes sharing this key (default `"*"`). */
+  key?: string;
+  /** Set `false` to opt out of auto-aborting earlier scopes in the same lane. */
   abort?: boolean;
+  /** External parent AbortSignal cascaded down via native `AbortSignal.any`. */
   signal?: AbortSignal;
-}
-
-export interface IdGenerator {
-  (): string;
-  has(id: string): boolean;
-  claim(id: string): boolean;
-  release(id: string): boolean;
+  /** Auto-abort this scope after `timeout` milliseconds via native `AbortSignal.timeout`. */
+  timeout?: number;
+  /** Initial reactive state object (or parent `state` proxy to re-scope to this child lifetime). */
+  state?: TState;
 }
 
 export interface LmnFn {
+  <K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    attrs?: LmnAttrs<HTMLElementTagNameMap[K]> | null,
+    childrenOrSlots?: ChildrenOrSlots,
+  ): HTMLElementTagNameMap[K];
+  <K extends keyof SVGElementTagNameMap>(
+    tag: K,
+    attrs?: LmnAttrs<SVGElementTagNameMap[K]> | null,
+    childrenOrSlots?: ChildrenOrSlots,
+  ): SVGElementTagNameMap[K];
+  <T extends Element = Element>(
+    targets: readonly T[],
+    attrs?: LmnAttrs<T> | null,
+    childrenOrSlots?: ChildrenOrSlots,
+  ): T[];
+  (
+    source: DocumentFragment,
+    attrs?: LmnAttrs<HTMLElement> | null,
+    childrenOrSlots?: ChildrenOrSlots,
+  ): HTMLElement;
   <T extends Element = HTMLElement>(
-    source: string | Element,
-    attrs?: LmnAttrs | null,
+    source: string | T,
+    attrs?: LmnAttrs<T> | null,
     childrenOrSlots?: ChildrenOrSlots,
   ): T;
-  mount<T extends Element = HTMLElement>(
-    container: Element | string | null | undefined,
-    node: T | Node,
-    options?: MountOptions,
-  ): T;
-  id(prefix?: string): IdGenerator;
-  teardown(node: Node | null | undefined): void;
 }
 
 export interface OpFn {
-  <TTasks extends readonly TaskInput<any>[]>(
-    ...tasks: TTasks
-  ): Promise<{
-    [K in keyof TTasks]: Awaited<TTasks[K] extends (...args: any[]) => infer R ? R : TTasks[K]>;
-  }>;
-  <TTasks extends readonly TaskInput<any>[]>(
-    options: AsyncOpOptions,
-    ...tasks: TTasks
-  ): Promise<unknown[]>;
-  signal<T>(initial: T): Signal<T>;
-  abort(target?: AbortController | AbortSignal | null, reason?: unknown): void;
+  /** Abort all active `op` lanes. */
+  (): Promise<undefined>;
+  /** Abort a specific active `op` lane (e.g. `await op({ key: "catalog" })`). */
+  <TState extends Record<string, any> = Record<string, any>>(
+    options: OpOptions<TState>,
+  ): Promise<undefined>;
+  /** Run a sync or async callback in an `op` scope with options (`key`, `state`, `signal`, `abort`). */
+  <TResult, TState extends Record<string, any> = Record<string, any>>(
+    options: OpOptions<TState>,
+    fn: OpTask<TResult, TState>,
+  ): Promise<Awaited<TResult> | undefined>;
+  /** Run a sync or async callback in the default `"*"` `op` lane. */
+  <TResult>(fn: OpTask<TResult>): Promise<Awaited<TResult> | undefined>;
 }
 
 export declare const lmn: LmnFn;
