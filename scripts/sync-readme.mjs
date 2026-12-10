@@ -274,6 +274,16 @@ export function syncReadme({ write, requireAllBenchmarks }) {
       continue;
     }
 
+    // Timing benchmarks vary across machines/CI runs; in check mode, only enforce exact parity on deterministic fragments
+    const isDeterministic =
+      markerName === "exports.md" ||
+      markerName === "definitions.md" ||
+      markerName === "scripts.md" ||
+      markerName === "bench-size.md";
+    if (!write && !isDeterministic) {
+      continue;
+    }
+
     if (!write) {
       throw new Error(
         `[X08] README.md marker <!-- ${markerName} --> is out of sync with fragments/${markerName}. Run "npm run sync".`,
