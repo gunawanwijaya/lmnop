@@ -62,16 +62,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            dist/lmn.min.js \
-            dist/lmn.min.js.map \
-            dist/op.min.js \
-            dist/op.min.js.map \
-            dist/ssr.min.js \
-            dist/ssr.min.js.map \
-            dist/lmnop.min.js \
-            dist/lmnop.min.js.map \
-            dist/lmnop.d.ts \
-            dist/SHA256SUMS.txt \
-            --title "${GITHUB_REF_NAME}" \
-            --generate-notes
+          ASSETS=(
+            dist/lmn.min.js
+            dist/lmn.min.js.map
+            dist/op.min.js
+            dist/op.min.js.map
+            dist/ssr.min.js
+            dist/ssr.min.js.map
+            dist/lmnop.min.js
+            dist/lmnop.min.js.map
+            dist/lmnop.d.ts
+            dist/SHA256SUMS.txt
+          )
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${ASSETS[@]}" \
+              --title "${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
