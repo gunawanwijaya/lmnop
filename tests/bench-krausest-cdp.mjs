@@ -205,10 +205,12 @@ async function main() {
     `--user-data-dir=${profileDir}`,
     "--no-first-run",
     "--disable-extensions",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
     "--mute-audio",
   ];
   if (process.env.CI || process.env.CHROME_NO_SANDBOX === "1" || process.getuid?.() === 0) {
-    args.push("--no-sandbox");
+    args.push("--no-sandbox", "--disable-setuid-sandbox");
   }
   const proc = spawn(chromeBin, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   /** @type {Awaited<ReturnType<typeof connectCdp>> | null} */

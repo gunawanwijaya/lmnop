@@ -248,10 +248,12 @@ export async function withChromiumPage(pages, entryPath, fn) {
     "--no-default-browser-check",
     "--disable-background-networking",
     "--disable-extensions",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
     "--mute-audio",
   ];
   if (process.env.CI || process.env.CHROME_NO_SANDBOX === "1" || process.getuid?.() === 0) {
-    args.push("--no-sandbox");
+    args.push("--no-sandbox", "--disable-setuid-sandbox");
   }
 
   const proc = spawn(chromeBin, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
@@ -261,7 +263,15 @@ export async function withChromiumPage(pages, entryPath, fn) {
   try {
     const wsUrl = await new Promise((ok, bad) => {
       let buf = "";
-      const timer = setTimeout(() => bad(new Error(`CDP timeout:\n${buf}`)), 10_000);
+      const timer = setTimeout(() => bad(new Error(`CDP timeout (${chromeBin}):\n${buf}`)), 20_000);
+      proc.once("error", (err) => {
+        clearTimeout(timer);
+        bad(err);
+      });
+      proc.once("exit", (code, sig) => {
+        clearTimeout(timer);
+        bad(new Error(`Chrome (${chromeBin}) exited early (code=${code}, sig=${sig}):\n${buf}`));
+      });
       proc.stderr.on("data", (chunk) => {
         buf += String(chunk);
         const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);

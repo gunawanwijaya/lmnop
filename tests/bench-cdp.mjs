@@ -325,12 +325,14 @@ function launchHeadlessChrome(chromeBin, userDataDir) {
     "--disable-background-networking",
     "--disable-extensions",
     "--disable-sync",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
     "--mute-audio",
     "--js-flags=--expose-gc",
   ];
 
   if (process.env.CI || process.env.CHROME_NO_SANDBOX === "1" || process.getuid?.() === 0) {
-    args.push("--no-sandbox");
+    args.push("--no-sandbox", "--disable-setuid-sandbox");
   }
 
   const proc = spawn(chromeBin, [...args, "about:blank"], {

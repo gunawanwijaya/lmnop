@@ -39,22 +39,23 @@ jobs:
       - name: Verify lint, types, coverage, and size
         run: npm run check
 
-      - name: Cache minified dist bundles
+      - name: Cache minified dist bundles & source maps
         id: dist-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist
-          key: ${{ runner.os }}-dist-${{ hashFiles('src/**', 'package-lock.json') }}
+          key: ${{ runner.os }}-dist-maps-${{ hashFiles('src/**', 'package-lock.json') }}
 
-      - name: Build minified bundles (lmn, op, lmnop)
+      - name: Build minified bundles & external .map files (lmn, op, ssr, lmnop)
         if: steps.dist-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist
-          ./node_modules/.bin/esbuild src/lmn.js --bundle --minify --format=esm --target=esnext --outfile=dist/lmn.min.js
-          ./node_modules/.bin/esbuild src/op.js --bundle --minify --format=esm --target=esnext --outfile=dist/op.min.js
-          ./node_modules/.bin/esbuild src/index.js --bundle --minify --format=esm --target=esnext --outfile=dist/lmnop.min.js
+          ./node_modules/.bin/esbuild src/lmn.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/lmn.min.js
+          ./node_modules/.bin/esbuild src/op.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/op.min.js
+          ./node_modules/.bin/esbuild src/ssr.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/ssr.min.js
+          ./node_modules/.bin/esbuild src/index.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/lmnop.min.js
           cp src/index.d.ts dist/lmnop.d.ts
-          (cd dist && sha256sum lmn.min.js op.min.js lmnop.min.js lmnop.d.ts > SHA256SUMS.txt)
+          (cd dist && sha256sum lmn.min.js lmn.min.js.map op.min.js op.min.js.map ssr.min.js ssr.min.js.map lmnop.min.js lmnop.min.js.map lmnop.d.ts > SHA256SUMS.txt)
           ls -lh dist
 
       - name: Publish GitHub Release
@@ -63,8 +64,13 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             dist/lmn.min.js \
+            dist/lmn.min.js.map \
             dist/op.min.js \
+            dist/op.min.js.map \
+            dist/ssr.min.js \
+            dist/ssr.min.js.map \
             dist/lmnop.min.js \
+            dist/lmnop.min.js.map \
             dist/lmnop.d.ts \
             dist/SHA256SUMS.txt \
             --title "${GITHUB_REF_NAME}" \
