@@ -219,6 +219,35 @@ async function benchDerivedMemoSkip(selectors, switches) {
   };
 }
 
+/**
+ * @param {number} cycles
+ * @returns {Promise<BenchRow>}
+ */
+async function benchStandaloneChurn(cycles) {
+  const shared = op.state({ v: 0 });
+  const heapBefore = process.memoryUsage().heapUsed;
+  const t0 = performance.now();
+  for (let i = 0; i < cycles; i += 1) {
+    const dispose = op.bind(() => {
+      void shared.v;
+    });
+    if ((i & 63) === 0) {
+      shared.v = i;
+      await flush();
+    }
+    dispose();
+  }
+  const elapsedMs = performance.now() - t0;
+  const heapAfter = process.memoryUsage().heapUsed;
+  const deltaMiB = ((heapAfter - heapBefore) / (1024 * 1024)).toFixed(2);
+  return {
+    Workload: `7. Standalone state/bind/dispose (${cycles})`,
+    Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
+    Elapsed: `${elapsedMs.toFixed(1)} ms`,
+    Check: `heapDelta=${deltaMiB} MiB`,
+  };
+}
+
 async function main() {
   beginFragment("bench-op.md");
 
@@ -229,6 +258,7 @@ async function main() {
     await benchScopeChurn(5_000),
     await benchLaneRaces(5_000),
     await benchDerivedMemoSkip(1_000, 100),
+    await benchStandaloneChurn(10_000),
   ];
 
   console.table(rows);

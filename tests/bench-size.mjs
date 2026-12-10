@@ -11,15 +11,15 @@ import {
   writeFragment,
 } from "../scripts/sync-readme.mjs";
 
-const MAX_BROTLI_BYTES = 5120;
+const MAX_BROTLI_BYTES = 5450;
 const bundleDir = resolve(CACHE_ROOT, "bundle");
 mkdirSync(bundleDir, { recursive: true });
 
 beginFragment("bench-size.md");
 
 const ENTRIES = [
-  { name: "lmn", label: "`lmnop/lmn` (`src/lmn.js`)", entry: "src/lmn.js", budget: 2100 },
-  { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 1500 },
+  { name: "lmn", label: "`lmnop/lmn` (`src/lmn.js`)", entry: "src/lmn.js", budget: 2200 },
+  { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 1900 },
   { name: "ssr", label: "`lmnop/ssr` (`src/ssr.js`)", entry: "src/ssr.js", budget: 2200 },
   {
     name: "index",

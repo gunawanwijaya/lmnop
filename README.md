@@ -3,7 +3,7 @@
 [![CI](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml/badge.svg)](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop)](https://github.com/gunawanwijaya/lmnop/releases)
-[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D2.1KB%20lmn%20%7C%20%3C%3D1.5KB%20op%20%7C%20%3C%3D2.2KB%20ssr-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
+[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D2.2KB%20lmn%20%7C%20%3C%3D1.9KB%20op%20%7C%20%3C%3D2.2KB%20ssr-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
 [![Coverage](https://img.shields.io/badge/V8%20coverage-%3E%3D95%25%20lines%20%26%20funcs-brightgreen)](#development--architectural-verification-exertjsonl)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
@@ -34,6 +34,7 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
    - [All `op()` Call Overloads](#1-all-op-call-overloads)
    - [`OpOptions` (`key`, `abort`, `signal`, `timeout`, `state`)](#2-opoptions-key-abort-signal-timeout-state)
    - [`OpContext` (`signal`, `state`, `abort`, `track`, `bind`)](#3-opcontext-signal-state-abort-track-bind)
+   - [Standalone Primitives (`op.state`, `op.bind`, `op.untrack`) & Hardening](#4-standalone-primitives-opstate-opbind-opuntrack--hardening)
 7. [`ssr` — Deep-Dive Feature & Hydration Reference](#ssr--deep-dive-feature--hydration-reference)
    - [Server Rendering & Template Registry (`ssr.tpl`)](#1-server-rendering--template-registry-ssrtpl)
    - [`[data-lmn]` Slot Lifecycle: `ssr` vs. `lmn`](#2-data-lmn-slot-lifecycle-ssr-vs-lmn)
@@ -61,11 +62,11 @@ Modern browsers and JavaScript runtimes already ship the hardest parts of UI eng
 
 DOM construction, async/reactive lifetime coordination, and server HTML string serialization are distinct problems that should not force each other into your bundle:
 
-| Module          | Environment                                                                | Responsibility                                                                                                                                                                                         | Cross-Imports  |
-| :-------------- | :------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------- |
-| **`lmnop/lmn`** | Browser / DOM realms (including cross-realm `<iframe>`)                    | Stateless HTML/SVG/SMIL/filter creation, cached markup/`<template>` cloning, `[data-lmn]` slot population, and in-place `Element \| Element[]` mutation.                                               | **None (`0`)** |
-| **`lmnop/op`**  | Any JS runtime with `EventTarget` & `AbortSignal` (Browser, Workers, Node) | Isolated or keyed async concurrency lanes, cascaded `AbortSignal` + `timeout` lifetimes, `EventTarget`-backed `Proxy` state, `queueMicrotask` diamond coalescing, and `Object.is` derived memoization. | **None (`0`)** |
-| **`lmnop/ssr`** | Node.js, Cloudflare Workers, Deno, Bun                                     | Zero-DOM server HTML/SVG/template builder matching `lmn`'s call signature, automatic XSS escaping, HTML5 void-tag compliance, and `[data-lmn]` preservation for browser hydration.                     | **None (`0`)** |
+| Module          | Environment                                                                | Responsibility                                                                                                                                                                                                   | Cross-Imports  |
+| :-------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------- |
+| **`lmnop/lmn`** | Browser / DOM realms (including cross-realm `<iframe>`)                    | Stateless HTML/SVG/SMIL/filter creation, cached markup/`<template>` cloning, `[data-lmn]` slot population, and in-place `Element \| Element[]` mutation.                                                         | **None (`0`)** |
+| **`lmnop/op`**  | Any JS runtime with `EventTarget` & `AbortSignal` (Browser, Workers, Node) | Isolated or keyed async concurrency lanes, cascaded `AbortSignal` + `timeout` lifetimes, standalone `op.state`/`op.bind`/`op.untrack`, `queueMicrotask` diamond coalescing, and `Object.is` derived memoization. | **None (`0`)** |
+| **`lmnop/ssr`** | Node.js, Cloudflare Workers, Deno, Bun                                     | Zero-DOM server HTML/SVG/template builder matching `lmn`'s call signature, automatic XSS escaping, HTML5 void-tag compliance, and `[data-lmn]` preservation for browser hydration.                               | **None (`0`)** |
 
 ---
 
@@ -100,14 +101,19 @@ Every exported type, interface, constant, and callable method in `src/index.d.ts
 | `LmnAttrs<T = Element>`                                                               | `interface` | `{ do, [key] }`                                                                                                                                 | Flat 1:1 attribute dictionary plus optional `do(el, slots)` lifecycle callback.                                                                                    |
 | `SsrNode`                                                                             | `interface` | `{ nodeType, tagName, textContent, setAttribute(), getAttribute(), removeAttribute(), append(), replaceChildren(), replaceWith(), toString() }` | Server-side DOM-compatible element/text node (`setAttribute`, `replaceChildren`, `toString`).                                                                      |
 | `Stateful<T extends Record<string, any> = Record<string, any>>`                       | `type`      | `T & EventTarget`                                                                                                                               | Reactive `state` proxy intersecting `T` with native `EventTarget`.                                                                                                 |
-| `BindFn`                                                                              | `interface` | `{ () }`                                                                                                                                        | Overloaded `ctx.bind(getter, applyFn)` (`Object.is` derived memo) and `ctx.bind(effectFn)`.                                                                        |
+| `OpSignalOptions`                                                                     | `interface` | `{ signal }`                                                                                                                                    | Optional signal lifecycle options for standalone `op.state()` and `op.bind()`.                                                                                     |
+| `OpBindOptions`                                                                       | `interface` | `{ debounce, schedule }`                                                                                                                        | Optional lifecycle, debounce, and custom scheduling options for `bind()`.                                                                                          |
+| `BindDispose`                                                                         | `interface` | `{ (), mute() }`                                                                                                                                | Disposer returned by `bind()` with `.mute(fn)` for self-writes that must not re-enqueue this binding.                                                              |
+| `BindFn`                                                                              | `interface` | `{ () }`                                                                                                                                        | Overloaded `bind(getter, applyFn, opts?)` (`Object.is` derived memo) and `bind(effectFn, opts?)`, returning `BindDispose`.                                         |
 | `OpContext<TState extends Record<string, any> = Record<string, any>>`                 | `interface` | `{ signal, state, abort, track, bind }`                                                                                                         | Callback context `{ signal, state, abort, track, bind }` injected into `op()` scopes.                                                                              |
 | `OpTask<TResult = unknown, TState extends Record<string, any> = Record<string, any>>` | `type`      | <code>( ctx: OpContext&lt;TState&gt;, ) =&gt; PromiseLike&lt;TResult&gt; &#124; TResult</code>                                                  | Sync or async task <code>(ctx: OpContext&lt;TState&gt;) =&gt; PromiseLike&lt;TResult&gt; &#124; TResult</code>.                                                    |
 | `OpOptions<TState extends Record<string, any> = Record<string, any>>`                 | `interface` | `{ key, abort, signal, timeout, state }`                                                                                                        | Concurrency & lifetime options `{ key?, abort?, signal?, timeout?, state? }`.                                                                                      |
 | `LmnFn`                                                                               | `interface` | `{ () }`                                                                                                                                        | Callable signature for `lmn(source, attrs?, childrenOrSlots?)` across HTML, SVG, `#id`, markup, and `Element[]`.                                                   |
 | `SsrFn`                                                                               | `interface` | `{ (), tpl() }`                                                                                                                                 | Callable signature for `ssr(source, attrs?, childrenOrSlots?)` plus `ssr.tpl()`.                                                                                   |
 | `ssr.tpl`                                                                             | `method`    | <code>(id: string, markup: string &#124; null) =&gt; void</code>                                                                                | Register or clear (`null`) a server-side `#id` `<template>` or `<symbol>` markup blueprint.                                                                        |
-| `OpFn`                                                                                | `interface` | `{ () }`                                                                                                                                        | Callable overloads for isolated `op(fn)`, keyed `op(opts, fn)`, lane abort `op({ key })`, and global `op()`.                                                       |
+| `OpFn`                                                                                | `interface` | `{ (), state(), bind, untrack() }`                                                                                                              | Callable overloads for `op()` lanes plus standalone `op.state()`, `op.bind()`, and `op.untrack()`.                                                                 |
+| `op.state`                                                                            | `method`    | `(init?: T, options?: OpSignalOptions,) => Stateful<T>`                                                                                         | Create a standalone reactive `Stateful<T>` proxy backed by native `EventTarget` with optional `AbortSignal` cleanup.                                               |
+| `op.untrack`                                                                          | `method`    | `(fn: () => TResult) => TResult`                                                                                                                | Execute `fn` without registering any `op.state()` property reads on the active reactive collector.                                                                 |
 | `lmn`                                                                                 | `const`     | `LmnFn`                                                                                                                                         | Stateless DOM/SVG/template creator and in-place <code>Element &#124; Element[]</code> mutator (`lmnop/lmn`).                                                       |
 | `op`                                                                                  | `const`     | `OpFn`                                                                                                                                          | Zero-DOM scoped `AbortSignal` concurrency and `queueMicrotask` reactive state coordinator (`lmnop/op`).                                                            |
 | `ssr`                                                                                 | `const`     | `SsrFn`                                                                                                                                         | Zero-DOM server HTML/SVG serializer preserving `[data-lmn]` slots for client hydration (`lmnop/ssr`).                                                              |
@@ -284,20 +290,20 @@ lmn(source, attrs?, childrenOrSlots?) => Element | Element[]
 
 `lmn` validates `source` strictly: passing `undefined`, `null`, `""`, whitespace-only strings, numbers, booleans, or plain objects throws a `TypeError` immediately (preventing silent `<undefined>` elements when a slot variable is misspelled).
 
-| `source` Input                               | Example                                                          | Mode                   | Exact Runtime Behavior                                                                                                                                                                                                                                                                                                                                                                    |
-| :------------------------------------------- | :--------------------------------------------------------------- | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **HTML tag name**                            | `lmn("div")`, `lmn("button")`                                    | **Create**             | Calls `doc.createElement(tag)`. Appends normalized children.                                                                                                                                                                                                                                                                                                                              |
-| **Custom Element tag**                       | `lmn("pos-receipt")`, `lmn("x-card")`                            | **Create**             | Standard `doc.createElement(tag)`, triggering registered `customElements` upgrades normally.                                                                                                                                                                                                                                                                                              |
-| **SVG / SMIL / Filter tag**                  | `lmn("svg")`, `lmn("animateTransform")`, `lmn("feGaussianBlur")` | **Create (SVG NS)**    | Recognizes HTML-embedded SVG geometry, gradient, clip/mask, SMIL animation (`animate`, `animateTransform`, `animateMotion`, `set`, `mpath`), text (`textPath`), and filter primitives (`feGaussianBlur`, `feDropShadow`, `feOffset`, `feBlend`, `feColorMatrix`, `feMerge`, `feMergeNode`), creating them in `http://www.w3.org/2000/svg` with preserved camelCase tag names.             |
-| **`"#id"` -> `<template>`**                  | `lmn("#card-tpl")`                                               | **Clone & Adopt**      | Resolves `doc.getElementById("card-tpl")`, adopts `tpl.content` into `doc` via `doc.importNode(..., true)` (upgrading custom elements and fixing inert template `ownerDocument`), and unwraps a single root `Element` (or wraps multi-root fragments in `<div>`). Throws if `#id` is missing.                                                                                             |
-| **`"#id"` -> `<symbol>`**                    | `lmn("#icon-bolt")`                                              | **Wrap SVG `<use>`**   | Case-insensitively detects SVG `<symbol>` and returns `<svg aria-hidden="true"><use href="#icon-bolt"></use></svg>` in the SVG namespace.                                                                                                                                                                                                                                                 |
-| **`"#id"` -> Live `Element`**                | `lmn("#card-42", { "data-hydrated": true })`                     | **Mutate / Hydrate**   | Mutates the live element in place. When `childrenOrSlots` is `undefined`, existing DOM/SSR children remain untouched while `do(el, slots)` harvests and strips `[data-lmn]`.                                                                                                                                                                                                              |
-| **Markup string (`"<..."`)**                 | `lmn('<tr class="r"><td data-lmn="c"></td></tr>')`               | **Parse once & Clone** | Parsed once via `DOMParser("text/html")` (never `innerHTML`), cached in `markupCache`, and cloned/adopted on subsequent calls. Automatically places inline `<svg>...</svg>` in the SVG namespace without requiring `xmlns`, unwraps top-level `<template>...</template>`, and recovers orphan table elements (`td`, `th`, `tr`, `col`, `thead`, `tbody`, `tfoot`, `caption`, `colgroup`). |
-| **`HTMLTemplateElement`**                    | `lmn(tplEl)`                                                     | **Clone & Adopt**      | Adopts `tplEl.content` into `doc` (`importNode`) and unwraps single-element roots.                                                                                                                                                                                                                                                                                                        |
-| **`SVGSymbolElement`**                       | `lmn(symbolEl)`                                                  | **Wrap SVG `<use>`**   | Returns `<svg aria-hidden="true"><use href="#..."></use></svg>`.                                                                                                                                                                                                                                                                                                                          |
-| **`DocumentFragment`**                       | `lmn(frag, { class: "group" })`                                  | **Unwrap / Wrap**      | Unwraps single root `Element` (ignoring surrounding whitespace text nodes) or wraps multi-root fragments in a `<div>`.                                                                                                                                                                                                                                                                    |
-| **Live `Element` (or `<iframe>` `Element`)** | `lmn(el, { hidden: false }, "Next")`                             | **Mutate in place**    | Cross-realm safe (`nodeType` duck-typing + `el.ownerDocument`). Updates single `TextNode` via `firstChild.nodeValue = text` with `0` node allocations.                                                                                                                                                                                                                                    |
-| **`readonly Element[]`**                     | `lmn(slots.price, { class: "sale" }, "Rp 10.000")`               | **Batch mutate**       | Applies attributes, slots, or children across every target in the array (`Element[]`), deep-cloning `Node` inputs for targets at `index > 0`.                                                                                                                                                                                                                                             |
+| `source` Input                               | Example                                                          | Mode                   | Exact Runtime Behavior                                                                                                                                                                                                                                                                                                                                                                                                    |
+| :------------------------------------------- | :--------------------------------------------------------------- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **HTML tag name**                            | `lmn("div")`, `lmn("button")`                                    | **Create**             | Calls `doc.createElement(tag)`. Appends normalized children.                                                                                                                                                                                                                                                                                                                                                              |
+| **Custom Element tag**                       | `lmn("pos-receipt")`, `lmn("x-card")`                            | **Create**             | Standard `doc.createElement(tag)`, triggering registered `customElements` upgrades normally.                                                                                                                                                                                                                                                                                                                              |
+| **SVG / SMIL / Filter tag**                  | `lmn("svg")`, `lmn("animateTransform")`, `lmn("feGaussianBlur")` | **Create (SVG NS)**    | Recognizes HTML-embedded SVG geometry, gradient, clip/mask, SMIL animation (`animate`, `animateTransform`, `animateMotion`, `set`, `mpath`), text (`textPath`), and filter primitives (`feGaussianBlur`, `feDropShadow`, `feOffset`, `feBlend`, `feColorMatrix`, `feMerge`, `feMergeNode`), creating them in `http://www.w3.org/2000/svg` with preserved camelCase tag names.                                             |
+| **`"#id"` -> `<template>`**                  | `lmn("#card-tpl")`                                               | **Clone & Adopt**      | Resolves `doc.getElementById("card-tpl")`, adopts `tpl.content` into `doc` via `doc.importNode(..., true)` (upgrading custom elements and fixing inert template `ownerDocument`), and unwraps a single root `Element` (or wraps multi-root fragments in `<div>`). Throws if `#id` is missing.                                                                                                                             |
+| **`"#id"` -> `<symbol>`**                    | `lmn("#icon-bolt")`                                              | **Wrap SVG `<use>`**   | Case-insensitively detects SVG `<symbol>` and returns `<svg aria-hidden="true"><use href="#icon-bolt"></use></svg>` in the SVG namespace.                                                                                                                                                                                                                                                                                 |
+| **`"#id"` -> Live `Element`**                | `lmn("#card-42", { "data-hydrated": true })`                     | **Mutate / Hydrate**   | Mutates the live element in place. When `childrenOrSlots` is `undefined`, existing DOM/SSR children remain untouched while `do(el, slots)` harvests and strips `[data-lmn]`.                                                                                                                                                                                                                                              |
+| **Markup string (`"<..."`)**                 | `lmn('<tr class="r"><td data-lmn="c"></td></tr>')`               | **Parse once & Clone** | Parsed once via `DOMParser("text/html")` (never `innerHTML`), cached in `markupCache` (FIFO-bounded at `500` entries), and cloned/adopted on subsequent calls. Automatically places inline `<svg>...</svg>` in the SVG namespace without requiring `xmlns`, unwraps top-level `<template>...</template>`, and recovers orphan table elements (`td`, `th`, `tr`, `col`, `thead`, `tbody`, `tfoot`, `caption`, `colgroup`). |
+| **`HTMLTemplateElement`**                    | `lmn(tplEl)`                                                     | **Clone & Adopt**      | Adopts `tplEl.content` into `doc` (`importNode`) and unwraps single-element roots.                                                                                                                                                                                                                                                                                                                                        |
+| **`SVGSymbolElement`**                       | `lmn(symbolEl)`                                                  | **Wrap SVG `<use>`**   | Returns `<svg aria-hidden="true"><use href="#..."></use></svg>`.                                                                                                                                                                                                                                                                                                                                                          |
+| **`DocumentFragment`**                       | `lmn(frag, { class: "group" })`                                  | **Unwrap / Wrap**      | Unwraps single root `Element` (ignoring surrounding whitespace text nodes) or wraps multi-root fragments in a `<div>`.                                                                                                                                                                                                                                                                                                    |
+| **Live `Element` (or `<iframe>` `Element`)** | `lmn(el, { hidden: false }, "Next")`                             | **Mutate in place**    | Cross-realm safe (`nodeType` duck-typing + `el.ownerDocument`). Updates single `TextNode` via `firstChild.nodeValue = text` with `0` node allocations.                                                                                                                                                                                                                                                                    |
+| **`readonly Element[]`**                     | `lmn(slots.price, { class: "sale" }, "Rp 10.000")`               | **Batch mutate**       | Applies attributes, slots, or children across every target in the array (`Element[]`), deep-cloning `Node` inputs for targets at `index > 0`.                                                                                                                                                                                                                                                                             |
 
 > **ID Lookup Note:** `lmn("#foo")` calls `getElementById("foo")` directly for speed and determinism—it is not a CSS selector engine. For arbitrary selectors, pass `document.querySelector(...)` or `[...document.querySelectorAll(...)]` directly to `lmn()`.
 
@@ -384,12 +390,25 @@ Use `<symbol>` + `lmn("#icon-id")` when stamping static icons across a page, and
 - **`ctx.abort(reason?)`:** Imperatively aborts the current scope.
 - **`ctx.state` (`Stateful<TState>`):** Native `EventTarget` wrapped in a `Proxy`:
   - Writes check `Object.is(prev, next)`—identical assignments emit zero events and schedule zero microtasks.
+  - Supports `deleteProperty` (`delete state.key`) notifications alongside `set`.
   - Emits `"change:<prop>"` `CustomEvent`s (`state.addEventListener("change:qty", fn)` is auto-bound to `ctx.signal`) and supports custom `state.dispatchEvent(new CustomEvent(...))`.
-- **`ctx.bind(getter, applyFn)` & `ctx.bind(effectFn)`:**
+- **`ctx.bind(getter, applyFn, opts?)` & `ctx.bind(effectFn, opts?) => dispose`:**
   - **Auto-tracked dependencies:** Tracks every `state.prop` read dynamically on each evaluation (across single or multiple `state` proxies, cleaning up stale branch dependencies when conditionals flip).
   - **Diamond-safe `queueMicrotask` batching:** Synchronous bursts (`state.first = "Alan"; state.last = "Turing"`) coalesce into a single microtask evaluation.
   - **`Object.is` derived memoization:** 2-arg `bind(getter, applyFn)` compares the new derived result with the previous value via `Object.is(lastVal, nextVal)` and **skips `applyFn` when unchanged** (e.g., `1,000` rows watching `() => state.selectedId === rowId` only invoke `applyFn` on the 2 rows whose selection boolean actually flipped).
+  - **Manual teardown:** Returns an idempotent `dispose()` callback that immediately detaches the effect from all state keys and `AbortSignal` buckets.
 - **`ctx.track(promise)`:** Attaches background async work (such as `do(el)` slot hydration promises) to the current `op` lifecycle so `await op(...)` waits for completion while swallowing `AbortError`.
+
+---
+
+### 4. Standalone Primitives (`op.state`, `op.bind`, `op.untrack`) & Hardening
+
+Use standalone reactive primitives when coordinating shared state across multiple components or screens without wrapping each in a lexical `op(opts, fn)` coroutine:
+
+- **`op.state(init?, { signal? }) => Stateful<T>`:** Creates a reactive `EventTarget` proxy directly. Supports `set` and `deleteProperty` notifications and auto-detaches listeners on `signal` abort.
+- **`op.bind(fn, { signal? })` / `op.bind(getter, applyFn, { signal? }) => dispose`:** Tracks reads across **any** `op.state()` proxies dynamically on each evaluation (cleaning up stale branch subscriptions and pruning empty subscriber buckets), and returns an idempotent `dispose()` callback.
+- **`op.untrack(fn) => R`:** Executes `fn()` with dependency tracking paused so state reads inside writes or reducers do not subscribe the active effect.
+- **Batch error isolation, self-trigger guard & cycle breaker:** Synchronous self-writes inside a `bind()` pass do not re-queue the same effect; throwing effects do not drop sibling effects in the same microtask batch; infinite reactive ping-pong loops abort with `RangeError("op: reactive cycle detected")`.
 
 ---
 
@@ -402,7 +421,7 @@ ssr.tpl(id, markup | null) => void
 
 ### 1. Server Rendering & Template Registry (`ssr.tpl`)
 
-- **1:1 call parity with `lmn`:** Supports tag names, registered `#id` `<template>` and `<symbol>` blueprints (`ssr.tpl("card", "<template>...</template>")`), inline `<markup>` strings (cached in `ssrMarkupCache`), `SsrNode` in-place mutation, and `SsrNode[]` batching.
+- **1:1 call parity with `lmn`:** Supports tag names, registered `#id` `<template>` and `<symbol>` blueprints (`ssr.tpl("card", "<template>...</template>")`), inline `<markup>` strings (cached in `ssrMarkupCache`, FIFO-bounded at `500` entries), `SsrNode` in-place mutation, and `SsrNode[]` batching.
 - **Security & HTML5 compliance:** Escapes `&`, `<`, `>`, and `"` across text content and attribute values (with a regex fast-path for clean strings), validates attribute names against injection, formats boolean `true` attributes as bare attributes (`disabled`), and omits closing tags on HTML5 void elements (`area`, `base`, `br`, `col`, `embed`, `hr`, `img`, `input`, `link`, `meta`, `param`, `source`, `track`, `wbr`).
 
 ### 2. `[data-lmn]` Slot Lifecycle: `ssr` vs. `lmn`
@@ -451,10 +470,10 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 <!-- bench-size.md -->
 | Entry                      |   Minified | Gzip (L9) |  Brotli (Q11) | Source Map |       Budget |
 | :------------------------- | ---------: | --------: | ------------: | ---------: | -----------: |
-| `lmnop/lmn` (`src/lmn.js`) |  `5,315 B` | `2,309 B` | **`2,051 B`** | `22,822 B` | `<= 2,100 B` |
-| `lmnop/op` (`src/op.js`)   |  `3,458 B` | `1,596 B` | **`1,477 B`** | `19,115 B` | `<= 1,500 B` |
-| `lmnop/ssr` (`src/ssr.js`) |  `5,700 B` | `2,371 B` | **`2,154 B`** | `22,734 B` | `<= 2,200 B` |
-| `lmnop` (`src/index.js`)   | `14,520 B` | `5,449 B` | **`4,901 B`** | `64,506 B` | `<= 5,120 B` |
+| `lmnop/lmn` (`src/lmn.js`) |  `5,406 B` | `2,362 B` | **`2,102 B`** | `23,475 B` | `<= 2,200 B` |
+| `lmnop/op` (`src/op.js`)   |  `4,450 B` | `2,018 B` | **`1,872 B`** | `26,164 B` | `<= 1,900 B` |
+| `lmnop/ssr` (`src/ssr.js`) |  `5,768 B` | `2,409 B` | **`2,192 B`** | `23,058 B` | `<= 2,200 B` |
+| `lmnop` (`src/index.js`)   | `15,701 B` | `5,933 B` | **`5,343 B`** | `72,539 B` | `<= 5,450 B` |
 <!-- /bench-size.md -->
 
 ### 2. Krausest-Style Keyed Table vs. Vanilla JS (`bench-krausest.md`)
@@ -462,53 +481,54 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 <!-- bench-krausest.md -->
 | Operation          | lmnop (ms) | vanillajs (ms) | Ratio (lmnop/vanilla) |
 | :----------------- | ---------: | -------------: | --------------------: |
-| `create1k`         |    `33.50` |        `26.60` |               `1.26x` |
-| `replace1k`        |    `29.00` |        `23.00` |               `1.26x` |
-| `partialUpdate`    |     `3.40` |         `3.40` |               `1.00x` |
-| `selectRow`        |    `11.90` |         `7.80` |               `1.53x` |
-| `swapRows`         |    `18.90` |        `18.90` |               `1.00x` |
-| `removeRow`        |    `19.00` |        `18.70` |               `1.02x` |
-| `append1k`         |    `32.50` |        `31.40` |               `1.04x` |
-| `clear`            |     `3.40` |         `3.90` |               `0.87x` |
-| `create10k`        |   `283.30` |       `217.30` |               `1.30x` |
-| **Geometric mean** |          — |              — |           **`1.13x`** |
+| `create1k`         |    `50.50` |        `48.90` |               `1.03x` |
+| `replace1k`        |    `45.40` |        `46.60` |               `0.97x` |
+| `partialUpdate`    |     `5.90` |         `7.70` |               `0.77x` |
+| `selectRow`        |     `0.70` |        `10.40` |               `0.07x` |
+| `swapRows`         |    `20.40` |        `20.20` |               `1.01x` |
+| `removeRow`        |    `21.80` |        `21.60` |               `1.01x` |
+| `append1k`         |    `46.30` |        `55.80` |               `0.83x` |
+| `clear`            |     `5.70` |         `6.70` |               `0.85x` |
+| `create10k`        |   `525.10` |       `394.30` |               `1.33x` |
+| **Geometric mean** |          — |              — |           **`0.72x`** |
 <!-- /bench-krausest.md -->
 
 ### 3. Standalone `op` Reactivity & Concurrency (`bench-op.md`)
 
 <!-- bench-op.md -->
-| Workload                                |          Throughput |   Elapsed | Check                         |
-| :-------------------------------------- | ------------------: | --------: | :---------------------------- |
-| 1. Wide fan-out (1->1000 x 50)          |   `6,580,306 upd/s` |  `7.6 ms` | `sink=1275000`                |
-| 2. Diamond coalescing (4->1 x 2000)     |   `679,564 ticks/s` |  `2.9 ms` | `evals=2000/2000, last=20000` |
-| 3. Dynamic branch switch (5000 ticks)   | `1,580,253 ticks/s` |  `3.2 ms` | `last=5000`                   |
-| 4. Scope create/bind/abort (5000)       |     `187,000 ops/s` | `26.7 ms` | `heapDelta=9.29 MiB`          |
-| 5. Keyed race storm (5000 ops, 4 lanes) |     `167,730 ops/s` | `29.8 ms` | `stale=0`                     |
-| 6. Derived memo skip (1000 x 100)       |  `12,534,284 chk/s` |  `8.0 ms` | `applies=199/199`             |
+| Workload                                 |        Throughput |   Elapsed | Check                         |
+| :--------------------------------------- | ----------------: | --------: | :---------------------------- |
+| 1. Wide fan-out (1->1000 x 50)           | `1,338,018 upd/s` | `37.4 ms` | `sink=1275000`                |
+| 2. Diamond coalescing (4->1 x 2000)      | `306,582 ticks/s` |  `6.5 ms` | `evals=2000/2000, last=20000` |
+| 3. Dynamic branch switch (5000 ticks)    | `582,476 ticks/s` |  `8.6 ms` | `last=5000`                   |
+| 4. Scope create/bind/abort (5000)        |    `92,451 ops/s` | `54.1 ms` | `heapDelta=0.46 MiB`          |
+| 5. Keyed race storm (5000 ops, 4 lanes)  |    `96,426 ops/s` | `51.9 ms` | `stale=0`                     |
+| 6. Derived memo skip (1000 x 100)        | `1,994,826 chk/s` | `50.1 ms` | `applies=199/199`             |
+| 7. Standalone state/bind/dispose (10000) |   `473,074 ops/s` | `21.1 ms` | `heapDelta=-9.75 MiB`         |
 <!-- /bench-op.md -->
 
 ### 4. Standalone `ssr` Serialization & Async Hydration (`bench-ssr.md`)
 
 <!-- bench-ssr.md -->
-| Workload                                  |          Throughput |   Elapsed | Check             |
-| :---------------------------------------- | ------------------: | --------: | :---------------- |
-| 1. Template table render (1000 rows x 10) |    `177,804 rows/s` | `56.2 ms` | `bytes=135,703`   |
-| 2. Clean text tree (10,000 nodes)         | `1,327,716 nodes/s` |  `7.5 ms` | `bytes=648,899`   |
-| 3. XSS-escaped tree (10,000 nodes)        |   `617,734 nodes/s` | `16.2 ms` | `bytes=1,238,899` |
-| 4. Async op + ssr track() (2,000 reqs)    |     `110,515 req/s` | `18.1 ms` | `bytes=105`       |
+| Workload                                  |        Throughput |    Elapsed | Check             |
+| :---------------------------------------- | ----------------: | ---------: | :---------------- |
+| 1. Template table render (1000 rows x 10) |   `80,734 rows/s` | `123.9 ms` | `bytes=135,703`   |
+| 2. Clean text tree (10,000 nodes)         | `790,808 nodes/s` |  `12.6 ms` | `bytes=648,899`   |
+| 3. XSS-escaped tree (10,000 nodes)        | `242,903 nodes/s` |  `41.2 ms` | `bytes=1,238,899` |
+| 4. Async op + ssr track() (2,000 reqs)    |    `45,334 req/s` |  `44.1 ms` | `bytes=105`       |
 <!-- /bench-ssr.md -->
 
 ### 5. Headless Chromium CDP & Leak Gate (`bench-cdp.md`)
 
 <!-- bench-cdp.md -->
-| Phase                                 |       Throughput |    Elapsed |  Nodes | Listeners | HeapUsed | Layouts |
-| :------------------------------------ | ---------------: | ---------: | -----: | --------: | -------: | ------: |
-| 0. Baseline (idle)                    |                — |          — |     19 |         0 | 0.51 MiB |       2 |
-| 1. Burst prepend (25,000 rows)        |  `30,849 rows/s` | `810.4 ms` | 175020 |         0 | 1.16 MiB |       1 |
-| 2. async do(el) stream (100,000 rows) | `687,285 rows/s` | `145.5 ms` |  35020 |         1 | 1.09 MiB |       2 |
-| 3. State + do() click (10,000x10)     |  `793,021 upd/s` | `126.1 ms` |  20019 |     10001 | 3.83 MiB |       1 |
-| 4. Async race storm (2,500 ops)       |   `44,014 ops/s` |  `56.8 ms` |     20 |         3 | 0.77 MiB |       2 |
-| 5. Post-teardown + GC                 |                — |          — |     19 |         0 | 0.76 MiB |       1 |
+| Phase                                 |       Throughput |     Elapsed |  Nodes | Listeners | HeapUsed | Layouts |
+| :------------------------------------ | ---------------: | ----------: | -----: | --------: | -------: | ------: |
+| 0. Baseline (idle)                    |                — |           — |     19 |         0 | 0.51 MiB |       2 |
+| 1. Burst prepend (25,000 rows)        |  `15,631 rows/s` | `1599.4 ms` | 175020 |         0 | 1.13 MiB |       1 |
+| 2. async do(el) stream (100,000 rows) | `419,992 rows/s` |  `238.1 ms` |  35020 |         1 | 1.09 MiB |       2 |
+| 3. State + do() click (10,000x10)     |  `356,506 upd/s` |  `280.5 ms` |  20019 |     10001 | 6.56 MiB |       1 |
+| 4. Async race storm (2,500 ops)       |   `26,042 ops/s` |   `96.0 ms` |     20 |         3 | 0.80 MiB |       2 |
+| 5. Post-teardown + GC                 |                — |           — |     19 |         0 | 0.78 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /bench-cdp.md -->
@@ -521,12 +541,12 @@ Requires **Node.js >= 26** and a local Chrome/Chromium binary for real-browser C
 
 - **`X01` Decoupled Zero-Dep Kernel:** `0` runtime dependencies in `package.json` and `0` cross-imports between `src/lmn.js`, `src/op.js`, and `src/ssr.js`.
 - **`X02` Browser-Safe Sources:** `src/*.js` never references `node:*` builtins, `process`, or `Buffer`.
-- **`X03` Brotli Budgets & External Maps:** `index <= 5,120 B`, `lmn <= 2,048 B`, `op <= 1,500 B`, `ssr <= 2,100 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
+- **`X03` Brotli Budgets & External Maps:** `index <= 5,450 B`, `lmn <= 2,200 B`, `op <= 1,900 B`, `ssr <= 2,200 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
 - **`X04` Dual-Runtime V8 Coverage:** `>= 95%` lines, `>= 95%` functions, and `>= 90%` branches across Node V8 (`op.js`, `ssr.js`) and headless Chromium CDP V8 (`lmn.js`).
 - **`X05` Formatting, LF & Single-Config TS 7:** LF-only line endings, Biome lint/format clean, and strict `tsc -p tsconfig.json` across `src/`, `scripts/`, and `tests/`.
 - **`X06` SHA-Pinned Workflows:** External GitHub Actions pinned to 40-char commit SHAs matching the latest stable SemVer tag (`npm run actions:check`).
 - **`X07` Clean Workspace Root:** All ephemeral bundles, maps, and markdown fragments stay isolated under `node_modules/.cache/lmnop/`.
-- **`X08` 1:1 Living Documentation:** `README.md` named markers (`<!-- *.md -->`) match `package.json`, `src/index.d.ts` (`scripts/parser-definition.mjs`), and benchmark fragments 1:1.
+- **`X08` 1:1 Living Documentation:** `README.md` named markers (`<!-- *.md -->`), Brotli budget badge, and `.exert.jsonl` `X03` rule match `package.json`, `src/index.d.ts`, `tests/bench-size.mjs`, and benchmark fragments 1:1.
 
 ---
 

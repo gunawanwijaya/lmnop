@@ -34,12 +34,33 @@ export interface SsrNode {
 /** Reactive `state` proxy intersecting `T` with native `EventTarget`. */
 export type Stateful<T extends Record<string, any> = Record<string, any>> = T & EventTarget;
 
-/** Overloaded `ctx.bind(getter, applyFn)` (`Object.is` derived memo) and `ctx.bind(effectFn)`. */
+/** Optional signal lifecycle options for standalone `op.state()` and `op.bind()`. */
+export interface OpSignalOptions {
+  /** External AbortSignal that automatically disposes listeners or reactive bindings on abort. */
+  signal?: AbortSignal;
+}
+
+/** Optional lifecycle, debounce, and custom scheduling options for `bind()`. */
+export interface OpBindOptions extends OpSignalOptions {
+  /** Trailing debounce delay in ms for reactive re-evaluations (initial evaluation remains synchronous). */
+  debounce?: number;
+  /** Custom scheduler invoked in a coalesced microtask instead of running the effect immediately. */
+  schedule?: (run: () => void) => void;
+}
+
+/** Disposer returned by `bind()` with `.mute(fn)` for self-writes that must not re-enqueue this binding. */
+export interface BindDispose {
+  (): void;
+  /** Execute `fn` synchronously while suppressing reactive re-triggers for this binding only. */
+  mute<TResult>(fn: () => TResult): TResult;
+}
+
+/** Overloaded `bind(getter, applyFn, opts?)` (`Object.is` derived memo) and `bind(effectFn, opts?)`, returning `BindDispose`. */
 export interface BindFn {
-  /** Track scoped `state` properties read inside `getter` and invoke `applyFn` when the derived result changes (`Object.is`). */
-  <TVal>(getter: () => TVal, applyFn: (val: TVal) => void): void;
+  /** Track `op.state()` properties read inside `getter` and invoke `applyFn` when the derived result changes (`Object.is`). */
+  <TVal>(getter: () => TVal, applyFn: (val: TVal) => void, options?: OpBindOptions): BindDispose;
   /** Run an auto-tracked reactive effect synchronously and coalesce subsequent triggers via `queueMicrotask`. */
-  (effectFn: () => void): void;
+  (effectFn: () => void, options?: OpBindOptions): BindDispose;
 }
 
 /** Callback context `{ signal, state, abort, track, bind }` injected into `op()` scopes. */
@@ -52,7 +73,7 @@ export interface OpContext<TState extends Record<string, any> = Record<string, a
   readonly abort: (reason?: unknown) => void;
   /** Register an async promise with this `op` scope so `await op(...)` awaits it and guards `AbortError`. */
   readonly track: (promise: PromiseLike<unknown>) => void;
-  /** Bind a reactive getter + apply callback (or 1-arg reactive effect) scoped to accessed `state` lifetimes. */
+  /** Bind a reactive getter + apply callback (or 1-arg reactive effect) scoped to this lane and accessed `state` lifetimes. */
   readonly bind: BindFn;
 }
 
@@ -120,7 +141,7 @@ export interface SsrFn {
   tpl(id: string, markup: string | null): void;
 }
 
-/** Callable overloads for isolated `op(fn)`, keyed `op(opts, fn)`, lane abort `op({ key })`, and global `op()`. */
+/** Callable overloads for `op()` lanes plus standalone `op.state()`, `op.bind()`, and `op.untrack()`. */
 export interface OpFn {
   /** Abort all active `op` scopes (both keyed lanes and isolated unkeyed scopes). */
   (): Promise<undefined>;
@@ -135,6 +156,15 @@ export interface OpFn {
   ): Promise<Awaited<TResult> | undefined>;
   /** Run a sync or async callback in an isolated `op` scope. */
   <TResult>(fn: OpTask<TResult>): Promise<Awaited<TResult> | undefined>;
+  /** Create a standalone reactive `Stateful<T>` proxy backed by native `EventTarget` with optional `AbortSignal` cleanup. */
+  state<T extends Record<string, any> = Record<string, any>>(
+    init?: T,
+    options?: OpSignalOptions,
+  ): Stateful<T>;
+  /** Standalone auto-tracked reactive binding (`op.bind(fn, opts?)` or `op.bind(getter, applyFn, opts?)`), returning `dispose()`. */
+  bind: BindFn;
+  /** Execute `fn` without registering any `op.state()` property reads on the active reactive collector. */
+  untrack<TResult>(fn: () => TResult): TResult;
 }
 
 /** Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator (`lmnop/lmn`). */

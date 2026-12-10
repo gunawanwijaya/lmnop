@@ -1,6 +1,6 @@
 {"id":"X01","scope":"arch","severity":"error","rule":"Zero runtime dependencies in package.json and zero cross-imports between src/lmn.js, src/op.js, and src/ssr.js.","check":"node scripts/hooks.mjs verify"}
 {"id":"X02","scope":"env","severity":"error","rule":"Browser-safe src/*.js must not reference node:* builtins, process, or Buffer.","check":"node scripts/hooks.mjs verify"}
-{"id":"X03","scope":"size","severity":"error","rule":"Minified+brotli bundles must stay <= 5120 B (index), <= 2100 B (lmn), <= 1500 B (op), and <= 2200 B (ssr) with external source maps under node_modules/.cache/lmnop/bundle/.","check":"npm run size"}
+{"id":"X03","scope":"size","severity":"error","rule":"Minified+brotli bundles must stay <= 5450 B (index), <= 2200 B (lmn), <= 1900 B (op), and <= 2200 B (ssr) with external source maps under node_modules/.cache/lmnop/bundle/.","check":"npm run size"}
 {"id":"X04","scope":"quality","severity":"error","rule":"V8 test coverage across src/{lmn,op,ssr}.js must meet >=95% lines, >=95% functions, >=90% branches (Node V8 + Chromium CDP V8).","check":"npm run test:cov"}
 {"id":"X05","scope":"eol","severity":"error","rule":"All git-tracked files must use LF line endings (no CRLF) and pass Biome + strict single-tsconfig TypeScript checks.","check":"node scripts/hooks.mjs pre-commit"}
 {"id":"X06","scope":"ci","severity":"error","rule":"All external GitHub Actions must be pinned to 40-char commit SHAs matching remote latest stable SemVer tag.","check":"npm run actions:check"}

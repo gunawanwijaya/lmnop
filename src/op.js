@@ -1,6 +1,7 @@
 // @ts-check
 
 const STATE_RAW = Symbol("op.state");
+const MAX_FLUSH_PASSES = 100;
 
 /**
  * @typedef {{
@@ -26,7 +27,7 @@ let microQueue = new Set();
 let drainQueue = new Set();
 let microScheduled = false;
 
-/** @type {((core: StateCore, key: string, sig: AbortSignal) => void) | null} */
+/** @type {((core: StateCore, key: string, sig: AbortSignal | undefined) => void) | null} */
 let activeCollector = null;
 
 /**
@@ -43,15 +44,38 @@ function enqueueJob(job) {
 
 function flushJobs() {
   microScheduled = false;
+  let passes = 0;
+  /** @type {unknown} */
+  let firstErr;
+  let hasErr = false;
+
   while (microQueue.size > 0) {
+    passes += 1;
+    if (passes > MAX_FLUSH_PASSES) {
+      microQueue.clear();
+      drainQueue.clear();
+      throw new RangeError("op: reactive cycle detected");
+    }
     const pending = microQueue;
     microQueue = drainQueue;
     drainQueue = pending;
-    for (const job of pending) {
-      job();
+    try {
+      for (const job of pending) {
+        try {
+          job();
+        } catch (err) {
+          if (!hasErr) {
+            hasErr = true;
+            firstErr = err;
+          }
+        }
+      }
+    } finally {
+      pending.clear();
     }
-    pending.clear();
   }
+
+  if (hasErr) throw firstErr;
 }
 
 /**
@@ -87,97 +111,155 @@ function onSignalAbort(signal, cleanup) {
 }
 
 /**
- * Track scoped `state` properties read inside `getter`, apply initial value synchronously,
- * skip unchanged derived outputs via `Object.is`, and coalesce updates via `queueMicrotask`.
- * @param {() => any} getter
- * @param {((val: any) => void) | undefined} [applyFn]
+ * Detach a cleanup from an AbortSignal bucket so long-lived signals never accumulate dead closures.
+ * @param {AbortSignal} signal
+ * @param {() => void} cleanup
  */
-function bindReactive(getter, applyFn) {
-  /** @type {StateCore | undefined} */
-  let firstCore;
-  /** @type {string | undefined} */
-  let firstKey;
-  /** @type {Map<StateCore, Set<string>> | undefined} */
-  let extraTracked;
-  /** @type {AbortSignal | undefined} */
-  let boundSignal;
+function offSignalAbort(signal, cleanup) {
+  signalCleanups.get(signal)?.delete(cleanup);
+}
+
+/**
+ * Notify reactive subscribers and optional `EventTarget` `"change"` listeners for `key`.
+ * @param {StateCore} core
+ * @param {string} key
+ */
+function notifyKey(core, key) {
+  const keySubs = core.subs.get(key);
+  if (keySubs) {
+    for (const fn of keySubs) fn();
+  }
+  if (core.emitDomChange) {
+    core.hub.dispatchEvent(new Event(`change:${key}`));
+    core.hub.dispatchEvent(new Event("change"));
+  }
+}
+
+/**
+ * Execute `fn` with dependency tracking paused so state reads/writes do not subscribe the active effect.
+ * @template TResult
+ * @param {() => TResult} fn
+ * @returns {TResult}
+ */
+function untrack(fn) {
+  const prev = activeCollector;
+  activeCollector = null;
+  try {
+    return fn();
+  } finally {
+    activeCollector = prev;
+  }
+}
+
+/**
+ * Track `op.state()` properties read inside `getter`, re-tracking dynamically on every run,
+ * skipping unchanged derived outputs via `Object.is`, and coalescing updates via `queueMicrotask`.
+ * @param {() => any} getter
+ * @param {((val: any) => void) | import("./index.d.ts").OpBindOptions | undefined} [applyOrOpts]
+ * @param {import("./index.d.ts").OpBindOptions | undefined} [maybeOpts]
+ * @param {AbortSignal | undefined} [scopeSignal]
+ * @returns {import("./index.d.ts").BindDispose}
+ */
+function bindReactive(getter, applyOrOpts, maybeOpts, scopeSignal) {
+  const applyFn = typeof applyOrOpts === "function" ? applyOrOpts : undefined;
+  const opts = typeof applyOrOpts === "function" ? maybeOpts : applyOrOpts;
+  const optSignal = opts?.signal;
+  const debounceMs = typeof opts?.debounce === "number" && opts.debounce > 0 ? opts.debounce : 0;
+  const customSchedule = typeof opts?.schedule === "function" ? opts.schedule : undefined;
+  const ownSignal =
+    scopeSignal && optSignal
+      ? AbortSignal.any([scopeSignal, optSignal])
+      : (optSignal ?? scopeSignal);
+
+  if (ownSignal?.aborted) {
+    return /** @type {import("./index.d.ts").BindDispose} */ (
+      Object.assign(() => {}, {
+        mute: (/** @type {() => any} */ fn) => fn(),
+      })
+    );
+  }
+
+  let disposed = false;
+  let running = false;
+  let muted = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let debounceTimer = null;
+  /** @type {Map<Set<() => void>, { core: StateCore, key: string }>} */
+  const buckets = new Map();
+  /** @type {Set<AbortSignal>} */
+  const watchedSignals = new Set();
   let hasVal = false;
   /** @type {unknown} */
   let lastVal;
 
-  const schedule = () => {
-    if (!boundSignal?.aborted) enqueueJob(evaluate);
-  };
-
-  /**
-   * @param {StateCore} core
-   * @param {string} key
-   * @param {AbortSignal} sig
-   */
-  const subscribe = (core, key, sig) => {
-    let keySubs = core.subs.get(key);
-    if (!keySubs) {
-      keySubs = new Set();
-      core.subs.set(key, keySubs);
+  const clearBuckets = () => {
+    for (const [bucket, entry] of buckets) {
+      bucket.delete(schedule);
+      if (bucket.size === 0) entry.core.subs.delete(entry.key);
     }
-    const bucket = keySubs;
-    bucket.add(schedule);
-    onSignalAbort(sig, () => bucket.delete(schedule));
+    buckets.clear();
   };
 
-  /**
-   * @param {StateCore} core
-   * @param {string} key
-   * @param {AbortSignal} sig
-   */
-  const collect = (core, key, sig) => {
+  /** @type {import("./index.d.ts").BindDispose} */
+  const dispose = /** @type {any} */ (
+    Object.assign(
+      () => {
+        if (disposed) return;
+        disposed = true;
+        if (debounceTimer !== null) {
+          clearTimeout(debounceTimer);
+          debounceTimer = null;
+        }
+        clearBuckets();
+        for (const sig of watchedSignals) offSignalAbort(sig, dispose);
+        watchedSignals.clear();
+      },
+      {
+        /** @template R @param {() => R} fn @returns {R} */
+        mute(fn) {
+          const prev = muted;
+          muted = true;
+          try {
+            return fn();
+          } finally {
+            muted = prev;
+          }
+        },
+      },
+    )
+  );
+
+  /** @param {AbortSignal} sig */
+  const watchSignal = (sig) => {
+    if (watchedSignals.has(sig)) return;
     if (sig.aborted) {
-      boundSignal = sig;
+      dispose();
       return;
     }
-    if (!boundSignal) {
-      boundSignal = sig;
-    } else if (boundSignal !== sig) {
-      boundSignal = AbortSignal.any([boundSignal, sig]);
-    }
-
-    if (firstCore === undefined) {
-      firstCore = core;
-      firstKey = key;
-      subscribe(core, key, sig);
-      return;
-    }
-    if (firstCore === core && firstKey === key) return;
-
-    if (!extraTracked) {
-      extraTracked = new Map();
-    }
-    let keys = extraTracked.get(core);
-    if (!keys) {
-      keys = new Set();
-      extraTracked.set(core, keys);
-    }
-    if (!keys.has(key)) {
-      keys.add(key);
-      subscribe(core, key, sig);
-    }
+    watchedSignals.add(sig);
+    onSignalAbort(sig, dispose);
   };
+
+  if (ownSignal) watchSignal(ownSignal);
 
   const evaluate = () => {
-    if (boundSignal?.aborted) return;
+    if (disposed) return;
+    clearBuckets();
 
     const prev = activeCollector;
     activeCollector = collect;
+    running = true;
 
     /** @type {unknown} */
     let nextVal;
     try {
       nextVal = getter();
     } finally {
+      running = false;
       activeCollector = prev;
     }
 
-    if (!boundSignal?.aborted && typeof applyFn === "function") {
+    if (!disposed && applyFn) {
       if (!hasVal || !Object.is(lastVal, nextVal)) {
         hasVal = true;
         lastVal = nextVal;
@@ -186,15 +268,50 @@ function bindReactive(getter, applyFn) {
     }
   };
 
+  const trigger = customSchedule ? () => customSchedule(evaluate) : evaluate;
+
+  const schedule = () => {
+    if (disposed || running || muted) return;
+    if (debounceMs > 0) {
+      if (debounceTimer !== null) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        if (!disposed) enqueueJob(trigger);
+      }, debounceMs);
+      return;
+    }
+    enqueueJob(trigger);
+  };
+
+  /**
+   * @param {StateCore} core
+   * @param {string} key
+   * @param {AbortSignal | undefined} sig
+   */
+  const collect = (core, key, sig) => {
+    if (sig) watchSignal(sig);
+    if (disposed) return;
+    let keySubs = core.subs.get(key);
+    if (!keySubs) {
+      keySubs = new Set();
+      core.subs.set(key, keySubs);
+    }
+    if (!buckets.has(keySubs)) {
+      keySubs.add(schedule);
+      buckets.set(keySubs, { core, key });
+    }
+  };
+
   evaluate();
+  return dispose;
 }
 
 /**
  * Wrap an initial state object (or parent `state` proxy) in a native `EventTarget`-backed reactive proxy
- * bound to `signal`.
+ * optionally bound to `signal`.
  * @template {Record<string, any>} T
  * @param {T} init
- * @param {AbortSignal} signal
+ * @param {AbortSignal | undefined} [signal]
  * @returns {import("./index.d.ts").Stateful<T>}
  */
 function createState(init, signal) {
@@ -207,7 +324,7 @@ function createState(init, signal) {
     emitDomChange: false,
   };
 
-  const { hub, data, subs } = core;
+  const { hub, data } = core;
 
   return /** @type {any} */ (
     new Proxy(hub, {
@@ -225,8 +342,12 @@ function createState(init, signal) {
             }
             const merged =
               typeof opts === "boolean"
-                ? { capture: opts, signal }
-                : { ...opts, signal: opts?.signal ?? signal };
+                ? signal
+                  ? { capture: opts, signal }
+                  : opts
+                : signal
+                  ? { ...opts, signal: opts?.signal ?? signal }
+                  : opts;
             hub.addEventListener(type, listener, merged);
           };
         }
@@ -243,14 +364,16 @@ function createState(init, signal) {
         const key = String(prop);
         if (!Object.is(data[key], next)) {
           data[key] = next;
-          const keySubs = subs.get(key);
-          if (keySubs) {
-            for (const fn of keySubs) fn();
-          }
-          if (core.emitDomChange) {
-            hub.dispatchEvent(new Event(`change:${key}`));
-            hub.dispatchEvent(new Event("change"));
-          }
+          notifyKey(core, key);
+        }
+        return true;
+      },
+
+      deleteProperty(_target, prop) {
+        const key = String(prop);
+        if (key in data) {
+          delete data[key];
+          notifyKey(core, key);
         }
         return true;
       },
@@ -295,145 +418,176 @@ function abortLane(laneKey) {
  * @type {import("./index.d.ts").OpFn}
  */
 export const op = /** @type {any} */ (
-  async function runOp(
-    /** @type {import("./index.d.ts").OpOptions<any> | import("./index.d.ts").OpTask<any, any> | undefined} */ optsOrFn,
-    /** @type {import("./index.d.ts").OpTask<any, any> | undefined} */ maybeFn,
-  ) {
-    if (optsOrFn === undefined) {
-      const controllers = [...activeScopes];
-      activeOpLanes.clear();
-      activeScopes.clear();
-      for (const ctrl of controllers) {
-        if (!ctrl.signal.aborted) ctrl.abort();
+  Object.assign(
+    async function runOp(
+      /** @type {import("./index.d.ts").OpOptions<any> | import("./index.d.ts").OpTask<any, any> | undefined} */ optsOrFn,
+      /** @type {import("./index.d.ts").OpTask<any, any> | undefined} */ maybeFn,
+    ) {
+      if (optsOrFn === undefined) {
+        const controllers = [...activeScopes];
+        activeOpLanes.clear();
+        activeScopes.clear();
+        for (const ctrl of controllers) {
+          if (!ctrl.signal.aborted) ctrl.abort();
+        }
+        return undefined;
       }
-      return undefined;
-    }
 
-    const hasOpts = typeof optsOrFn === "object" && optsOrFn !== null;
-    /** @type {import("./index.d.ts").OpOptions<any>} */
-    const opts = hasOpts ? optsOrFn : {};
-    const fn = hasOpts ? maybeFn : optsOrFn;
+      const hasOpts = typeof optsOrFn === "object" && optsOrFn !== null;
+      /** @type {import("./index.d.ts").OpOptions<any>} */
+      const opts = hasOpts ? optsOrFn : {};
+      const fn = hasOpts ? maybeFn : optsOrFn;
 
-    const laneKey = typeof opts.key === "string" && opts.key.length > 0 ? opts.key : null;
-    const autoAbort = laneKey !== null && opts.abort !== false;
+      const laneKey = typeof opts.key === "string" && opts.key.length > 0 ? opts.key : null;
+      const autoAbort = laneKey !== null && opts.abort !== false;
 
-    if (autoAbort && laneKey !== null) {
-      abortLane(laneKey);
-    }
-
-    if (typeof fn !== "function" || opts.signal?.aborted) {
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    /** @type {AbortSignal[]} */
-    const signals = [controller.signal];
-    if (opts.signal) signals.push(opts.signal);
-    if (typeof opts.timeout === "number" && opts.timeout >= 0) {
-      signals.push(AbortSignal.timeout(opts.timeout));
-    }
-    const signal = signals.length === 1 ? controller.signal : AbortSignal.any(signals);
-
-    activeScopes.add(controller);
-    if (autoAbort && laneKey !== null) {
-      activeOpLanes.set(laneKey, controller);
-    }
-    onSignalAbort(signal, () => {
-      activeScopes.delete(controller);
-      if (laneKey !== null && activeOpLanes.get(laneKey) === controller) {
-        activeOpLanes.delete(laneKey);
+      if (autoAbort && laneKey !== null) {
+        abortLane(laneKey);
       }
-    });
 
-    const abort = (/** @type {unknown} */ reason) => {
-      if (!controller.signal.aborted) controller.abort(reason);
-    };
-
-    /** @type {import("./index.d.ts").Stateful<any> | undefined} */
-    let scopedState = opts.state ? createState(opts.state, signal) : undefined;
-
-    /** @type {Promise<unknown>[]} */
-    const trackedPromises = [];
-    let settled = false;
-
-    /** @type {(promise: PromiseLike<unknown>) => void} */
-    const track = (promise) => {
-      const p = Promise.resolve(promise);
-      if (!settled && !signal.aborted) {
-        trackedPromises.push(p);
-      } else {
-        p.catch(ignoreAbortError);
+      if (typeof fn !== "function" || opts.signal?.aborted) {
+        return undefined;
       }
-    };
 
-    /** @type {unknown} */
-    let rawOut;
-    try {
-      rawOut = fn({
-        signal,
-        abort,
-        track,
-        bind: bindReactive,
-        get state() {
-          if (!scopedState) {
-            scopedState = createState({}, signal);
-          }
-          return scopedState;
-        },
+      const controller = new AbortController();
+      /** @type {AbortSignal[]} */
+      const signals = [controller.signal];
+      if (opts.signal) signals.push(opts.signal);
+      if (typeof opts.timeout === "number" && opts.timeout >= 0) {
+        signals.push(AbortSignal.timeout(opts.timeout));
+      }
+      const signal = signals.length === 1 ? controller.signal : AbortSignal.any(signals);
+
+      activeScopes.add(controller);
+      if (autoAbort && laneKey !== null) {
+        activeOpLanes.set(laneKey, controller);
+      }
+      onSignalAbort(signal, () => {
+        activeScopes.delete(controller);
+        if (laneKey !== null && activeOpLanes.get(laneKey) === controller) {
+          activeOpLanes.delete(laneKey);
+        }
       });
-    } catch (err) {
-      settled = true;
-      activeScopes.delete(controller);
-      if (signal.aborted) return undefined;
-      throw err;
-    }
 
-    const isThenable = Boolean(
-      rawOut && typeof (/** @type {{ then?: unknown }} */ (rawOut).then) === "function",
-    );
+      const abort = (/** @type {unknown} */ reason) => {
+        if (!controller.signal.aborted) controller.abort(reason);
+      };
 
-    if (!isThenable && trackedPromises.length === 0) {
-      settled = true;
-      return signal.aborted ? undefined : rawOut;
-    }
+      /** @type {import("./index.d.ts").Stateful<any> | undefined} */
+      let scopedState = opts.state ? createState(opts.state, signal) : undefined;
 
-    if (signal.aborted) {
-      settled = true;
-      if (isThenable) Promise.resolve(rawOut).catch(ignoreAbortError);
-      for (const p of trackedPromises) p.catch(ignoreAbortError);
-      return undefined;
-    }
+      /** @type {Promise<unknown>[]} */
+      const trackedPromises = [];
+      let settled = false;
 
-    let onAbortWake = () => {};
-    const abortWake = new Promise((resolve) => {
-      onAbortWake = () => resolve({ aborted: true, val: undefined });
-      signal.addEventListener("abort", onAbortWake, { once: true });
-    });
+      /** @type {(promise: PromiseLike<unknown>) => void} */
+      const track = (promise) => {
+        const p = Promise.resolve(promise);
+        if (!settled && !signal.aborted) {
+          trackedPromises.push(p);
+        } else {
+          p.catch(ignoreAbortError);
+        }
+      };
 
-    try {
-      const task =
-        trackedPromises.length === 0
-          ? Promise.resolve(rawOut)
-          : Promise.all([Promise.resolve(rawOut), ...trackedPromises]).then(([val]) => val);
-
-      const work = task.then(
-        (val) => ({ aborted: signal.aborted, val }),
-        (err) => {
-          if (signal.aborted) {
-            return { aborted: true, val: undefined };
-          }
-          throw err;
-        },
+      /** @type {import("./index.d.ts").BindFn} */
+      const scopedBind = /** @type {any} */ (
+        (
+          /** @type {() => any} */ g,
+          /** @type {any} */ a,
+          /** @type {import("./index.d.ts").OpBindOptions | undefined} */ o,
+        ) => bindReactive(g, a, o, signal)
       );
 
-      const outcome = /** @type {{ aborted: boolean, val: any }} */ (
-        await Promise.race([work, abortWake])
+      /** @type {unknown} */
+      let rawOut;
+      try {
+        rawOut = fn({
+          signal,
+          abort,
+          track,
+          bind: scopedBind,
+          get state() {
+            if (!scopedState) {
+              scopedState = createState({}, signal);
+            }
+            return scopedState;
+          },
+        });
+      } catch (err) {
+        settled = true;
+        activeScopes.delete(controller);
+        if (signal.aborted) return undefined;
+        throw err;
+      }
+
+      const isThenable = Boolean(
+        rawOut && typeof (/** @type {{ then?: unknown }} */ (rawOut).then) === "function",
       );
-      return outcome.aborted || signal.aborted ? undefined : outcome.val;
-    } finally {
-      settled = true;
-      activeScopes.delete(controller);
-      signal.removeEventListener("abort", onAbortWake);
-    }
-  }
+
+      if (!isThenable && trackedPromises.length === 0) {
+        settled = true;
+        return signal.aborted ? undefined : rawOut;
+      }
+
+      if (signal.aborted) {
+        settled = true;
+        if (isThenable) Promise.resolve(rawOut).catch(ignoreAbortError);
+        for (const p of trackedPromises) p.catch(ignoreAbortError);
+        return undefined;
+      }
+
+      let onAbortWake = () => {};
+      const abortWake = new Promise((resolve) => {
+        onAbortWake = () => resolve({ aborted: true, val: undefined });
+        signal.addEventListener("abort", onAbortWake, { once: true });
+      });
+
+      try {
+        const task =
+          trackedPromises.length === 0
+            ? Promise.resolve(rawOut)
+            : Promise.all([Promise.resolve(rawOut), ...trackedPromises]).then(([val]) => val);
+
+        const work = task.then(
+          (val) => ({ aborted: signal.aborted, val }),
+          (err) => {
+            if (signal.aborted) {
+              return { aborted: true, val: undefined };
+            }
+            throw err;
+          },
+        );
+
+        const outcome = /** @type {{ aborted: boolean, val: any }} */ (
+          await Promise.race([work, abortWake])
+        );
+        return outcome.aborted || signal.aborted ? undefined : outcome.val;
+      } finally {
+        settled = true;
+        activeScopes.delete(controller);
+        signal.removeEventListener("abort", onAbortWake);
+      }
+    },
+    {
+      /**
+       * Create a standalone reactive `Stateful<T>` proxy with optional `AbortSignal` cleanup.
+       * @template {Record<string, any>} [T=Record<string, any>]
+       * @param {T} [init]
+       * @param {import("./index.d.ts").OpSignalOptions} [options]
+       */
+      state(init = /** @type {T} */ ({}), options) {
+        return createState(init, options?.signal);
+      },
+      /** Standalone auto-tracked reactive binding returning a manual `dispose()` callback. */
+      bind: /** @type {import("./index.d.ts").BindFn} */ (
+        (
+          /** @type {() => any} */ g,
+          /** @type {any} */ a,
+          /** @type {import("./index.d.ts").OpBindOptions | undefined} */ o,
+        ) => bindReactive(g, a, o)
+      ),
+      untrack,
+    },
+  )
 );

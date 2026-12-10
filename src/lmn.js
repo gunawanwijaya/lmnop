@@ -1,7 +1,22 @@
 // @ts-check
 
+const MAX_MARKUP_CACHE = 500;
+
 /** @type {Map<string, DocumentFragment | Element>} */
 const markupCache = new Map();
+
+/**
+ * Store a parsed markup fragment in `markupCache` with FIFO eviction at `MAX_MARKUP_CACHE`.
+ * @param {string} key
+ * @param {DocumentFragment | Element} val
+ */
+function cacheMarkup(key, val) {
+  if (markupCache.size >= MAX_MARKUP_CACHE) {
+    const oldest = markupCache.keys().next().value;
+    if (oldest !== undefined) markupCache.delete(oldest);
+  }
+  markupCache.set(key, val);
+}
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SVG_TAGS = new Set(
@@ -118,7 +133,7 @@ function parseMarkupOnce(markup, doc) {
     const tpl = parsed.querySelector("template");
     if (tpl && "content" in tpl) {
       const frag = cloneIntoDoc(/** @type {HTMLTemplateElement} */ (tpl).content, doc);
-      markupCache.set(markup, frag);
+      cacheMarkup(markup, frag);
       return cloneIntoDoc(frag, doc);
     }
   }
@@ -143,7 +158,7 @@ function parseMarkupOnce(markup, doc) {
   for (const n of [...container.childNodes]) {
     frag.appendChild(n);
   }
-  markupCache.set(markup, frag);
+  cacheMarkup(markup, frag);
   return cloneIntoDoc(frag, doc);
 }
 

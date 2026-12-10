@@ -385,3 +385,281 @@ test("seeded fuzz: op prototype-key safety and 300 concurrent lane storms", asyn
   await op();
   assert.equal(stale, 0);
 });
+
+test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.untrack, and deleteProperty", async () => {
+  const rootAc = new AbortController();
+  const scope = op.state({ window: "15m", lateKey: "v1" }, { signal: rootAc.signal });
+  const paneAc = new AbortController();
+  const pane = op.state({ unlocked: false, extra: "keep" }, { signal: paneAc.signal });
+  const unguarded = op.state();
+
+  // Standalone state without signal supports addEventListener (boolean + options)
+  let unguardedEvs = 0;
+  unguarded.addEventListener(
+    "change",
+    () => {
+      unguardedEvs += 1;
+    },
+    true,
+  );
+  unguarded.addEventListener("change:k", () => {});
+  unguarded.k = 1;
+  assert.equal(unguardedEvs, 1);
+
+  // Dynamic conditional re-tracking across multiple op.state proxies + op.untrack
+  let runs = 0;
+  let observed = "";
+  const dispose = op.bind(
+    () => {
+      runs += 1;
+      const untrackRead = op.untrack(() => scope.window);
+      observed = pane.unlocked
+        ? `${untrackRead}:${scope.lateKey}`
+        : `locked:${pane.extra ?? "none"}`;
+    },
+    { signal: paneAc.signal },
+  );
+
+  assert.equal(runs, 1);
+  assert.equal(observed, "locked:keep");
+
+  // Untracked `scope.window` and currently-unreached `scope.lateKey` must NOT trigger re-run
+  scope.window = "1h";
+  scope.lateKey = "v2";
+  await Promise.resolve();
+  assert.equal(runs, 1);
+
+  // deleteProperty notifies subscribers (and deleting missing key is a safe no-op)
+  delete (/** @type {any} */ (pane).extra);
+  delete (/** @type {any} */ (pane).neverExisted);
+  await Promise.resolve();
+  assert.equal(runs, 2);
+  assert.equal(observed, "locked:none");
+
+  // Flipping `pane.unlocked = true` dynamically subscribes to `scope.lateKey`
+  pane.unlocked = true;
+  await Promise.resolve();
+  assert.equal(runs, 3);
+  assert.equal(observed, "1h:v2");
+
+  scope.lateKey = "v3";
+  await Promise.resolve();
+  assert.equal(runs, 4);
+  assert.equal(observed, "1h:v3");
+
+  // Flipping back to `false` unsubscribes `scope.lateKey`
+  pane.unlocked = false;
+  await Promise.resolve();
+  assert.equal(runs, 5);
+  scope.lateKey = "v4";
+  await Promise.resolve();
+  assert.equal(runs, 5);
+
+  // Manual dispose() (idempotent) detaches cleanly
+  dispose();
+  dispose();
+  pane.unlocked = true;
+  await Promise.resolve();
+  assert.equal(runs, 5);
+
+  // Pre-aborted signal returns no-op immediately without running effect
+  const dead = new AbortController();
+  dead.abort();
+  let deadRan = false;
+  op.bind(
+    () => {
+      deadRan = true;
+    },
+    { signal: dead.signal },
+  );
+  assert.equal(deadRan, false);
+
+  // 2-arg op.bind with combined scope + opt signal
+  let derivedCount = 0;
+  await op({ signal: rootAc.signal }, ({ bind }) => {
+    const optAc = new AbortController();
+    bind(
+      () => scope.window,
+      () => {
+        derivedCount += 1;
+      },
+      { signal: optAc.signal },
+    );
+    optAc.abort();
+  });
+  scope.window = "24h";
+  await Promise.resolve();
+  assert.equal(derivedCount, 1);
+
+  // Reading an already-aborted op.state inside a live op.bind auto-disposes cleanly
+  const abortedState = op.state({ x: 1 }, { signal: dead.signal });
+  let abortedApplied = 0;
+  op.bind(
+    () => abortedState.x,
+    () => {
+      abortedApplied += 1;
+    },
+  );
+  assert.equal(abortedApplied, 0);
+
+  // Standalone 2-arg op.bind(getter, applyFn) with Object.is skip
+  const standalone = op.state({ n: 1 });
+  let standaloneHits = 0;
+  const stopStandalone = op.bind(
+    () => standalone.n > 0,
+    () => {
+      standaloneHits += 1;
+    },
+  );
+  standalone.n = 2; // derived boolean stays `true` -> skipped
+  await Promise.resolve();
+  assert.equal(standaloneHits, 1);
+  standalone.n = -1; // derived boolean flips -> applied
+  await Promise.resolve();
+  assert.equal(standaloneHits, 2);
+  stopStandalone();
+
+  paneAc.abort();
+  rootAc.abort();
+});
+
+test("op v0.3 hardening: self-trigger guard, batch error isolation, cycle breaker, and bounded ssrMarkupCache", async () => {
+  // 1. Synchronous self-trigger guard: mutating read key inside same bind() does not re-queue itself
+  const selfState = op.state({ n: 0 });
+  let selfRuns = 0;
+  const stopSelf = op.bind(() => {
+    selfRuns += 1;
+    selfState.n = selfState.n + 1;
+  });
+  await Promise.resolve();
+  assert.equal(selfRuns, 1);
+  assert.equal(selfState.n, 1);
+  stopSelf();
+
+  // 2. Batch error isolation + reactive cycle breaker (caught cleanly via uncaughtException)
+  const origListeners = process.listeners("uncaughtException");
+  process.removeAllListeners("uncaughtException");
+  /** @type {unknown[]} */
+  const caught = [];
+  const onUncaught = (/** @type {unknown} */ err) => caught.push(err);
+  process.on("uncaughtException", onUncaught);
+
+  try {
+    const errState = op.state({ v: 0 });
+    let siblingRan = 0;
+    const d1 = op.bind(() => {
+      if (errState.v > 0) throw new Error("effect-boom");
+    });
+    const d2 = op.bind(() => {
+      void errState.v;
+      siblingRan += 1;
+    });
+    errState.v = 1;
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(siblingRan, 2);
+    assert.equal(caught.length, 1);
+    assert.match(String(caught[0]), /effect-boom/);
+    d1();
+    d2();
+
+    // Ping-pong reactive cycle between two effects triggers RangeError cycle breaker
+    const cyc = op.state({ a: 0, b: 0 });
+    const c1 = op.bind(() => {
+      if (cyc.a > 0) cyc.b = cyc.a;
+    });
+    const c2 = op.bind(() => {
+      if (cyc.b > 0) cyc.a = cyc.b + 1;
+    });
+    cyc.a = 1;
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(caught.length, 2);
+    assert.equal(caught[1] instanceof RangeError, true);
+    assert.match(String(caught[1]), /reactive cycle/);
+    c1();
+    c2();
+  } finally {
+    process.off("uncaughtException", onUncaught);
+    for (const l of origListeners) process.on("uncaughtException", l);
+  }
+
+  // 3. Bounded ssrMarkupCache FIFO eviction (>500 unique markup strings)
+  for (let i = 0; i < 505; i += 1) {
+    assert.equal(String(ssr(`<i>${i}</i>`)), `<i>${i}</i>`);
+  }
+});
+
+test("op v0.3: dispose.mute(), debounce, and custom schedule", async () => {
+  const st = op.state({ a: 1, b: "x" });
+  let selfRuns = 0;
+  let siblingRuns = 0;
+
+  const stopSelf = op.bind(() => {
+    void st.a;
+    void st.b;
+    selfRuns += 1;
+  });
+  const stopSibling = op.bind(() => {
+    void st.a;
+    siblingRuns += 1;
+  });
+
+  // Self-write inside mute() suppresses only stopSelf while keeping its subscriptions intact
+  const mutedVal = stopSelf.mute(() => {
+    st.a = 2;
+    return "ok";
+  });
+  assert.equal(mutedVal, "ok");
+  await Promise.resolve();
+  assert.equal(selfRuns, 1);
+  assert.equal(siblingRuns, 2);
+
+  // Subscriptions survived mute(): subsequent unmuted write triggers stopSelf
+  st.b = "y";
+  await Promise.resolve();
+  assert.equal(selfRuns, 2);
+  stopSelf();
+  stopSibling();
+
+  // Pre-aborted bind returns noop with working mute()
+  const dead = new AbortController();
+  dead.abort();
+  const deadStop = op.bind(() => {}, { signal: dead.signal });
+  assert.equal(
+    deadStop.mute(() => 42),
+    42,
+  );
+
+  // Trailing debounce + custom schedule coalesces rapid writes while preserving tracking
+  const q = op.state({ text: "" });
+  /** @type {string[]} */
+  const seen = [];
+  let schedCalls = 0;
+  const stopDebounced = op.bind(
+    () => {
+      seen.push(q.text);
+    },
+    {
+      debounce: 20,
+      schedule: (run) => {
+        schedCalls += 1;
+        run();
+      },
+    },
+  );
+  assert.deepEqual(seen, [""]);
+
+  q.text = "a";
+  await new Promise((r) => setTimeout(r, 8));
+  q.text = "ab";
+  await new Promise((r) => setTimeout(r, 8));
+  q.text = "abc";
+  await new Promise((r) => setTimeout(r, 35));
+  assert.deepEqual(seen, ["", "abc"]);
+  assert.equal(schedCalls, 1);
+
+  // Disposing mid-debounce cancels the pending timer
+  q.text = "cancelled";
+  stopDebounced();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(seen, ["", "abc"]);
+});

@@ -102,32 +102,98 @@ function parseInterfaceBody(blockText) {
   /** @type {Array<{ name: string, signature: string, doc: string }>} */
   const methods = [];
 
-  const memberRe =
-    /(?:\/\*\*([\s\S]*?)\*\/\s*)?(?:readonly\s+)?(\[[^\]]+\][^\n;]*|(?:<[A-Za-z0-9_,\s=]+>\s*)?\([\s\S]*?\)\s*:\s*[^;]+|[A-Za-z0-9_]+\??\s*(?:<[^>]+>)?\s*\([\s\S]*?\)\s*:\s*[^;]+|[A-Za-z0-9_]+\??\s*:\s*[^;]+);/g;
+  /** @type {string[]} */
+  const rawMembers = [];
+  let start = 0;
+  let brace = 0;
+  let paren = 0;
+  let angle = 0;
+  for (let i = 0; i < blockText.length; i += 1) {
+    const ch = blockText[i];
+    const next = blockText[i + 1];
+    const prev = blockText[i - 1];
+    if (ch === "/" && next === "*") {
+      const end = blockText.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      const end = blockText.indexOf("\n", i + 2);
+      if (end === -1) break;
+      i = end;
+      continue;
+    }
+    if (ch === "{") brace += 1;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "(") paren += 1;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "<") angle += 1;
+    else if (ch === ">" && prev !== "=") angle = Math.max(0, angle - 1);
+    else if (ch === ";" && brace === 0 && paren === 0 && angle === 0) {
+      rawMembers.push(blockText.slice(start, i));
+      start = i + 1;
+    }
+  }
 
-  for (const m of blockText.matchAll(memberRe)) {
-    const doc = cleanJsDoc(m[1]);
-    const stmt = compactCode(m[2]);
+  for (const chunk of rawMembers) {
+    const docMatch = chunk.match(/\/\*\*([\s\S]*?)\*\//);
+    const doc = cleanJsDoc(docMatch?.[1]);
+    const codeOnly = compactCode(
+      chunk
+        .replace(/\/\*\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/[^\n]*/g, "")
+        .replace(/^\s*readonly\s+/, ""),
+    );
+    if (!codeOnly) continue;
 
-    if (stmt.startsWith("[")) {
+    if (codeOnly.startsWith("[")) {
       summaryTokens.push("[key]");
-    } else if (stmt.startsWith("(") || stmt.startsWith("<")) {
+    } else if (codeOnly.startsWith("(") || codeOnly.startsWith("<")) {
       summaryTokens.push("()");
     } else {
-      const methodMatch = stmt.match(
-        /^([A-Za-z0-9_]+)\??\s*(?:<[^>]*>)?\s*\(([\s\S]*)\)\s*:\s*(.+)$/,
-      );
-      if (methodMatch) {
-        const mName = methodMatch[1];
+      const nameMatch = codeOnly.match(/^([A-Za-z0-9_$]+)\??\s*(.*)$/);
+      if (!nameMatch) continue;
+      const [, mName, rest] = nameMatch;
+      if (rest.startsWith("(") || rest.startsWith("<")) {
+        let pIdx = 0;
+        if (rest.startsWith("<")) {
+          let d = 0;
+          for (let j = 0; j < rest.length; j += 1) {
+            if (rest[j] === "<") d += 1;
+            else if (rest[j] === ">" && rest[j - 1] !== "=") {
+              d -= 1;
+              if (d === 0) {
+                pIdx = j + 1;
+                break;
+              }
+            }
+          }
+        }
+        const afterGen = rest.slice(pIdx).trim();
+        const openP = afterGen.indexOf("(");
+        let closeP = -1;
+        let pd = 0;
+        for (let j = openP; j < afterGen.length; j += 1) {
+          if (afterGen[j] === "(") pd += 1;
+          else if (afterGen[j] === ")") {
+            pd -= 1;
+            if (pd === 0) {
+              closeP = j;
+              break;
+            }
+          }
+        }
+        const params = openP !== -1 && closeP !== -1 ? afterGen.slice(openP + 1, closeP) : "";
+        const ret = closeP !== -1 ? afterGen.slice(closeP + 1).replace(/^\s*:\s*/, "") : "void";
         summaryTokens.push(`${mName}()`);
         methods.push({
           name: mName,
-          signature: `(${compactCode(methodMatch[2])}) => ${compactCode(methodMatch[3])}`,
+          signature: `(${compactCode(params)}) => ${compactCode(ret)}`,
           doc,
         });
       } else {
-        const propName = stmt.match(/^([A-Za-z0-9_]+)/)?.[1];
-        if (propName) summaryTokens.push(propName);
+        summaryTokens.push(mName);
       }
     }
   }

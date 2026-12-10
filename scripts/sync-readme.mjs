@@ -6,6 +6,8 @@ import { parseDefinitions } from "./parser-definition.mjs";
 
 const ROOT = process.cwd();
 const README_PATH = resolve(ROOT, "README.md");
+const EXERT_PATH = resolve(ROOT, ".exert.jsonl");
+const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/bench-size.mjs");
 export const CACHE_ROOT = resolve(ROOT, "node_modules/.cache/lmnop");
 export const FRAGMENTS_DIR = resolve(CACHE_ROOT, "fragments");
 
@@ -43,10 +45,7 @@ export function writeFragment(filename, markdown) {
 }
 
 /**
- * Safely format a Markdown table cell for GFM:
- * - Converts inline `` `code` `` spans containing `|` into `<code>...</code>` with `&#124;`
- *   so GFM does not split the table cell or display a literal `\|` backslash inside code.
- * - Escapes any remaining bare `|` outside code spans.
+ * Safely format a Markdown table cell for GFM.
  * @param {string | number} val
  * @returns {string}
  */
@@ -89,6 +88,32 @@ export function renderMarkdownTable(columns, rows, align = []) {
   return lines.join("\n");
 }
 
+/**
+ * Parse canonical Brotli byte budgets from `tests/bench-size.mjs`.
+ * @returns {{ lmn: number, op: number, ssr: number, index: number }}
+ */
+function readCanonicalBudgets() {
+  const src = readFileSync(SIZE_SCRIPT_PATH, "utf8");
+  const maxMatch = src.match(/MAX_BROTLI_BYTES\s*=\s*(\d+)/);
+  const lmnMatch = src.match(/name:\s*"lmn"[\s\S]*?budget:\s*(\d+)/);
+  const opMatch = src.match(/name:\s*"op"[\s\S]*?budget:\s*(\d+)/);
+  const ssrMatch = src.match(/name:\s*"ssr"[\s\S]*?budget:\s*(\d+)/);
+  if (!maxMatch || !lmnMatch || !opMatch || !ssrMatch) {
+    throw new Error("[X08] Could not parse Brotli budgets from tests/bench-size.mjs.");
+  }
+  return {
+    lmn: Number(lmnMatch[1]),
+    op: Number(opMatch[1]),
+    ssr: Number(ssrMatch[1]),
+    index: Number(maxMatch[1]),
+  };
+}
+
+/** @param {number} bytes */
+function formatKB(bytes) {
+  return `${Number((bytes / 1000).toFixed(2))}KB`;
+}
+
 function generateRepoFragments() {
   const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
 
@@ -126,17 +151,81 @@ function generateRepoFragments() {
 }
 
 /**
- * Sync or check `README.md` against `node_modules/.cache/lmnop/fragments/*.md`.
+ * Sync or verify `.exert.jsonl` X03 rule against `tests/bench-size.mjs` budgets.
+ * @param {{ lmn: number, op: number, ssr: number, index: number }} budgets
+ * @param {boolean} write
+ */
+function syncExertBudgets(budgets, write) {
+  if (!existsSync(EXERT_PATH)) return false;
+  const raw = readFileSync(EXERT_PATH, "utf8");
+  const lines = raw.trim().split("\n");
+  const expectedRule = `Minified+brotli bundles must stay <= ${budgets.index} B (index), <= ${budgets.lmn} B (lmn), <= ${budgets.op} B (op), and <= ${budgets.ssr} B (ssr) with external source maps under node_modules/.cache/lmnop/bundle/.`;
+
+  let changed = false;
+  const nextLines = lines.map((line) => {
+    const obj = JSON.parse(line);
+    if (obj.id === "X03" && obj.rule !== expectedRule) {
+      if (!write) {
+        throw new Error(
+          `[X08] .exert.jsonl X03 rule is out of sync with tests/bench-size.mjs budgets. Run "npm run sync".`,
+        );
+      }
+      obj.rule = expectedRule;
+      changed = true;
+      return JSON.stringify(obj);
+    }
+    return line;
+  });
+
+  if (changed) {
+    writeFileSync(EXERT_PATH, `${nextLines.join("\n")}\n`, "utf8");
+    console.log("[sync-readme] updated .exert.jsonl X03 budgets from tests/bench-size.mjs");
+  }
+  return changed;
+}
+
+/**
+ * Sync or check `README.md` and `.exert.jsonl` against `tests/bench-size.mjs` and `fragments/*.md`.
  * @param {{ write: boolean, requireAllBenchmarks: boolean }} opts
  */
 export function syncReadme({ write, requireAllBenchmarks }) {
   const fragDir = ensureFragmentsDir();
   generateRepoFragments();
 
+  const budgets = readCanonicalBudgets();
+  syncExertBudgets(budgets, write);
+
   if (!existsSync(README_PATH)) {
     throw new Error("Missing README.md at repository root.");
   }
   let readme = readFileSync(README_PATH, "utf8");
+  let mutated = false;
+
+  // Sync Brotli Budgets badge in README.md
+  const expectedBadge = `[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D${formatKB(budgets.lmn)}%20lmn%20%7C%20%3C%3D${formatKB(budgets.op)}%20op%20%7C%20%3C%3D${formatKB(budgets.ssr)}%20ssr-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
+  const badgeRe = /\[!\[Brotli Budgets\]\([^)]+\)\]\(#1-bundle-size-breakdown-bench-sizemd\)/;
+  if (badgeRe.test(readme) && !readme.includes(expectedBadge)) {
+    if (!write) {
+      throw new Error(
+        `[X08] README.md Brotli Budgets badge is out of sync with tests/bench-size.mjs. Run "npm run sync".`,
+      );
+    }
+    readme = readme.replace(badgeRe, expectedBadge);
+    mutated = true;
+  }
+
+  // Sync X03 bullet in README.md
+  const expectedX03 = `- **\`X03\` Brotli Budgets & External Maps:** \`index <= ${budgets.index.toLocaleString()} B\`, \`lmn <= ${budgets.lmn.toLocaleString()} B\`, \`op <= ${budgets.op.toLocaleString()} B\`, \`ssr <= ${budgets.ssr.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
+  const x03Re = /^- \*\*`X03` Brotli Budgets & External Maps:\*\* .+$/m;
+  if (x03Re.test(readme) && !readme.includes(expectedX03)) {
+    if (!write) {
+      throw new Error(
+        `[X08] README.md X03 Brotli Budgets line is out of sync with tests/bench-size.mjs. Run "npm run sync".`,
+      );
+    }
+    readme = readme.replace(x03Re, expectedX03);
+    mutated = true;
+  }
 
   const markerRe = /<!--\s*([a-z0-9._-]+\.md)\s*-->([\s\S]*?)<!--\s*\/\1\s*-->/g;
   /** @type {Set<string>} */
@@ -153,8 +242,6 @@ export function syncReadme({ write, requireAllBenchmarks }) {
       );
     }
   }
-
-  let mutated = false;
 
   for (const markerName of readmeMarkers) {
     const fragPath = resolve(fragDir, markerName);

@@ -1,5 +1,6 @@
 // @ts-check
 
+const MAX_MARKUP_CACHE = 500;
 const VOID_TAGS = new Set(
   "area base br col embed hr img input link meta param source track wbr".split(" "),
 );
@@ -255,6 +256,10 @@ function parseSsrMarkup(markup) {
     }
   }
 
+  if (ssrMarkupCache.size >= MAX_MARKUP_CACHE) {
+    const oldest = ssrMarkupCache.keys().next().value;
+    if (oldest !== undefined) ssrMarkupCache.delete(oldest);
+  }
   ssrMarkupCache.set(markup, rootFrag);
   return rootFrag.clone();
 }

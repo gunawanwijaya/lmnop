@@ -323,6 +323,11 @@ test("real Chromium CDP: lmn covers HTML/SVG/SMIL/filters/table/<template>/<ifra
       const clonedInFrame = lmn(fTpl, { "data-ok": true });
       assertEq(clonedInFrame.ownerDocument === fDoc, true);
 
+      // 9. Bounded markupCache FIFO eviction (>500 unique markup strings)
+      for (let i = 0; i < 505; i += 1) {
+        assertEq(lmn("<i>" + i + "</i>").textContent, String(i));
+      }
+
       return { ok: true };
     };
   </script>
