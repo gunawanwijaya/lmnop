@@ -14,6 +14,9 @@ const STATE_RAW = Symbol("op.state");
 /** @type {Map<string, AbortController>} */
 const activeOpLanes = new Map();
 
+/** @type {Set<AbortController>} */
+const activeScopes = new Set();
+
 /** @type {WeakMap<AbortSignal, Set<() => void>>} */
 const signalCleanups = new WeakMap();
 
@@ -85,9 +88,9 @@ function onSignalAbort(signal, cleanup) {
 
 /**
  * Track scoped `state` properties read inside `getter`, apply initial value synchronously,
- * and coalesce subsequent updates via `queueMicrotask` until the owning `op` signal aborts.
- * @param {() => unknown} getter
- * @param {(val: unknown) => void} applyFn
+ * skip unchanged derived outputs via `Object.is`, and coalesce updates via `queueMicrotask`.
+ * @param {() => any} getter
+ * @param {((val: any) => void) | undefined} [applyFn]
  */
 function bindReactive(getter, applyFn) {
   /** @type {StateCore | undefined} */
@@ -98,6 +101,9 @@ function bindReactive(getter, applyFn) {
   let extraTracked;
   /** @type {AbortSignal | undefined} */
   let boundSignal;
+  let hasVal = false;
+  /** @type {unknown} */
+  let lastVal;
 
   const schedule = () => {
     if (!boundSignal?.aborted) enqueueJob(evaluate);
@@ -171,8 +177,12 @@ function bindReactive(getter, applyFn) {
       activeCollector = prev;
     }
 
-    if (!boundSignal?.aborted) {
-      applyFn(nextVal);
+    if (!boundSignal?.aborted && typeof applyFn === "function") {
+      if (!hasVal || !Object.is(lastVal, nextVal)) {
+        hasVal = true;
+        lastVal = nextVal;
+        applyFn(nextVal);
+      }
     }
   };
 
@@ -275,12 +285,13 @@ function abortLane(laneKey) {
   const ctrl = activeOpLanes.get(laneKey);
   if (!ctrl) return;
   activeOpLanes.delete(laneKey);
+  activeScopes.delete(ctrl);
   if (!ctrl.signal.aborted) ctrl.abort();
 }
 
 /**
- * Scoped async/reactive coordinator owning concurrency lanes, `AbortSignal.any` lifetimes,
- * `EventTarget`-backed `state`, and `{ signal, abort, track, bind }` helpers.
+ * Scoped async/reactive coordinator owning keyed concurrency lanes, isolated unkeyed scopes,
+ * `AbortSignal.any` lifetimes, `EventTarget`-backed `state`, and `{ signal, abort, track, bind }`.
  * @type {import("./index.d.ts").OpFn}
  */
 export const op = /** @type {any} */ (
@@ -289,8 +300,9 @@ export const op = /** @type {any} */ (
     /** @type {import("./index.d.ts").OpTask<any, any> | undefined} */ maybeFn,
   ) {
     if (optsOrFn === undefined) {
-      const controllers = [...activeOpLanes.values()];
+      const controllers = [...activeScopes];
       activeOpLanes.clear();
+      activeScopes.clear();
       for (const ctrl of controllers) {
         if (!ctrl.signal.aborted) ctrl.abort();
       }
@@ -302,10 +314,10 @@ export const op = /** @type {any} */ (
     const opts = hasOpts ? optsOrFn : {};
     const fn = hasOpts ? maybeFn : optsOrFn;
 
-    const autoAbort = opts.abort !== false;
-    const laneKey = typeof opts.key === "string" && opts.key.length > 0 ? opts.key : "*";
+    const laneKey = typeof opts.key === "string" && opts.key.length > 0 ? opts.key : null;
+    const autoAbort = laneKey !== null && opts.abort !== false;
 
-    if (autoAbort) {
+    if (autoAbort && laneKey !== null) {
       abortLane(laneKey);
     }
 
@@ -322,14 +334,16 @@ export const op = /** @type {any} */ (
     }
     const signal = signals.length === 1 ? controller.signal : AbortSignal.any(signals);
 
-    if (autoAbort) {
+    activeScopes.add(controller);
+    if (autoAbort && laneKey !== null) {
       activeOpLanes.set(laneKey, controller);
-      onSignalAbort(signal, () => {
-        if (activeOpLanes.get(laneKey) === controller) {
-          activeOpLanes.delete(laneKey);
-        }
-      });
     }
+    onSignalAbort(signal, () => {
+      activeScopes.delete(controller);
+      if (laneKey !== null && activeOpLanes.get(laneKey) === controller) {
+        activeOpLanes.delete(laneKey);
+      }
+    });
 
     const abort = (/** @type {unknown} */ reason) => {
       if (!controller.signal.aborted) controller.abort(reason);
@@ -369,6 +383,7 @@ export const op = /** @type {any} */ (
       });
     } catch (err) {
       settled = true;
+      activeScopes.delete(controller);
       if (signal.aborted) return undefined;
       throw err;
     }
@@ -417,6 +432,7 @@ export const op = /** @type {any} */ (
       return outcome.aborted || signal.aborted ? undefined : outcome.val;
     } finally {
       settled = true;
+      activeScopes.delete(controller);
       signal.removeEventListener("abort", onAbortWake);
     }
   }

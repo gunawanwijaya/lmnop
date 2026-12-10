@@ -14,6 +14,9 @@
       max-width: 600px;
       margin: 2rem auto;
       padding: 0 1rem;
+    }
+
+    .chat-shell {
       display: grid;
       gap: 0.75rem;
     }
@@ -95,6 +98,21 @@
     <h1>lmnop / chat</h1>
     <div id="app"></div>
 
+    <template id="chat-shell">
+      <main class="chat-shell">
+        <nav class="rooms">
+          <span data-lmn="roomBtns"></span>
+          <span class="status" data-lmn="status"></span>
+        </nav>
+        <section class="feed" aria-live="polite" data-lmn="feed"></section>
+        <form data-lmn="composer">
+          <input type="text" placeholder="Send a message..." data-lmn="input">
+          <button type="submit">Send</button>
+          <button type="button" data-lmn="stopBtn">Stop</button>
+        </form>
+      </main>
+    </template>
+
     <template id="msg-tpl">
       <article class="msg">
         <div class="meta" data-lmn="author"></div>
@@ -117,7 +135,7 @@
         {
           role: "bot",
           author: "lmnop",
-          text: "Krausest geo mean: 0.94x vs vanillajs. Ask anything to test streaming + abort.",
+          text: "Krausest geo mean: 1.04x vs vanillajs. Ask anything to test streaming + abort.",
         },
       ],
       random: [{ role: "bot", author: "lmnop", text: "Welcome to #random." }],
@@ -136,129 +154,119 @@
         );
       });
 
-    op(
-      { key: "chat-shell", state: { room: "general", status: "Idle", streaming: false } },
-      ({ state, signal, bind }) => {
-        const feed = lmn("section", { class: "feed", "aria-live": "polite" });
-        const statusEl = lmn("span", { class: "status" });
-        const input = lmn("input", { type: "text", placeholder: "Send a message..." });
-        const stopBtn = lmn(
-          "button",
-          {
-            type: "button",
-            do(el) {
+    // DOM -> Effect: `#chat-shell` mounts synchronously; `op` coordinates room & streaming lanes inside `do`
+    document.getElementById("app").replaceWith(
+      lmn("#chat-shell", {
+        do(_shell, slots) {
+          return op(
+            { key: "chat-shell", state: { room: "general", status: "Idle", streaming: false } },
+            ({ state, signal, bind }) => {
+              const feed = slots.feed[0];
+              const composer = slots.composer[0];
+              const input = /** @type {HTMLInputElement} */ (slots.input[0]);
+              const stopBtn = slots.stopBtn[0];
+
+              bind(
+                () => state.status,
+                (text) => lmn(slots.status, null, String(text)),
+              );
+
               bind(
                 () => !state.streaming,
-                (disabled) => lmn(el, { disabled }),
+                (disabled) => lmn(stopBtn, { disabled }),
               );
-              el.addEventListener(
+
+              stopBtn.addEventListener(
                 "click",
                 () => {
-                  op({ key: "reply" }); // Cancels only the streaming reply lane
+                  op({ key: "reply" });
                   state.streaming = false;
                   state.status = "Stopped";
                 },
                 { signal },
               );
-            },
-          },
-          "Stop",
-        );
 
-        bind(
-          () => state.status,
-          (text) => lmn(statusEl, null, String(text)),
-        );
-
-        function appendMessage(role, author, text) {
-          let bodyEl;
-          const card = lmn("#msg-tpl", {
-            "data-role": role,
-            do(_el, slots) {
-              lmn(slots.author, null, author);
-              lmn(slots.body, null, text);
-              bodyEl = slots.body[0];
-            },
-          });
-          feed.appendChild(card);
-          feed.scrollTop = feed.scrollHeight;
-          return bodyEl;
-        }
-
-        // Switching rooms supersedes any in-flight room load AND cancels active reply stream
-        async function openRoom(roomName) {
-          state.room = roomName;
-          op({ key: "reply" });
-          state.streaming = false;
-
-          await op({ key: "room-load", signal }, async ({ signal: roomSignal }) => {
-            state.status = `Loading #${roomName}...`;
-            feed.replaceChildren();
-            await sleep(220, roomSignal); // Simulated network latency
-
-            for (const m of HISTORY[roomName]) {
-              appendMessage(m.role, m.author, m.text);
-            }
-            state.status = `#${roomName} ready`;
-          });
-        }
-
-        // Streaming reply runs on its own "reply" lane so a new prompt or Stop aborts the old stream cleanly
-        async function sendPrompt(prompt) {
-          const roomName = state.room;
-          HISTORY[roomName].push({ role: "user", author: "you", text: prompt });
-          appendMessage("user", "you", prompt);
-
-          await op({ key: "reply", signal }, async ({ signal: replySignal }) => {
-            state.streaming = true;
-            state.status = "Streaming...";
-            const bodyEl = appendMessage("bot", "lmnop", "");
-            const tokens =
-              `Echoing "${prompt}" in #${roomName} — streamed token by token via lmn in-place text updates and AbortSignal cancellation.`.split(
-                " ",
-              );
-
-            let acc = "";
-            try {
-              for (const tok of tokens) {
-                await sleep(45, replySignal);
-                acc = acc ? `${acc} ${tok}` : tok;
-                lmn(bodyEl, null, acc); // Fast path: updates existing TextNode.nodeValue in place
+              function appendMessage(role, author, text) {
+                let bodyEl;
+                const card = lmn("#msg-tpl", {
+                  "data-role": role,
+                  do(_el, msgSlots) {
+                    lmn(msgSlots.author, null, author);
+                    lmn(msgSlots.body, null, text);
+                    bodyEl = msgSlots.body[0];
+                  },
+                });
+                feed.appendChild(card);
                 feed.scrollTop = feed.scrollHeight;
+                return bodyEl;
               }
-              HISTORY[roomName].push({ role: "bot", author: "lmnop", text: acc });
-              state.status = `#${roomName} ready`;
-            } finally {
-              state.streaming = false;
-            }
-          });
-        }
 
-        const roomBar = lmn("nav", { class: "rooms" }, [
-          ...Object.keys(HISTORY).map((name) =>
-            lmn(
-              "button",
-              {
-                type: "button",
-                do(el) {
-                  bind(
-                    () => state.room === name,
-                    (active) => lmn(el, { "aria-current": active ? "true" : false }),
-                  );
-                  el.addEventListener("click", () => openRoom(name), { signal });
-                },
-              },
-              `#${name}`,
-            ),
-          ),
-          statusEl,
-        ]);
+              async function openRoom(roomName) {
+                state.room = roomName;
+                op({ key: "reply" });
+                state.streaming = false;
 
-        const composer = lmn(
-          "form",
-          {
-            do(el) {
-              el.addEventListener(
+                await op({ key: "room-load", signal }, async ({ signal: roomSignal }) => {
+                  state.status = `Loading #${roomName}...`;
+                  feed.replaceChildren();
+                  await sleep(220, roomSignal);
+
+                  for (const m of HISTORY[roomName]) {
+                    appendMessage(m.role, m.author, m.text);
+                  }
+                  state.status = `#${roomName} ready`;
+                });
+              }
+
+              async function sendPrompt(prompt) {
+                const roomName = state.room;
+                HISTORY[roomName].push({ role: "user", author: "you", text: prompt });
+                appendMessage("user", "you", prompt);
+
+                await op({ key: "reply", signal }, async ({ signal: replySignal }) => {
+                  state.streaming = true;
+                  state.status = "Streaming...";
+                  const bodyEl = appendMessage("bot", "lmnop", "");
+                  const tokens =
+                    `Echoing "${prompt}" in #${roomName} — streamed token by token via lmn in-place text updates and AbortSignal cancellation.`.split(
+                      " ",
+                    );
+
+                  let acc = "";
+                  try {
+                    for (const tok of tokens) {
+                      await sleep(45, replySignal);
+                      acc = acc ? `${acc} ${tok}` : tok;
+                      lmn(bodyEl, null, acc);
+                      feed.scrollTop = feed.scrollHeight;
+                    }
+                    HISTORY[roomName].push({ role: "bot", author: "lmnop", text: acc });
+                    state.status = `#${roomName} ready`;
+                  } finally {
+                    state.streaming = false;
+                  }
+                });
+              }
+
+              const roomButtons = Object.keys(HISTORY).map((name) =>
+                lmn(
+                  "button",
+                  {
+                    type: "button",
+                    do(btn) {
+                      bind(
+                        () => state.room === name,
+                        (active) => lmn(btn, { "aria-current": active ? "true" : false }),
+                      );
+                      btn.addEventListener("click", () => openRoom(name), { signal });
+                    },
+                  },
+                  `#${name}`,
+                ),
+              );
+              slots.roomBtns[0].replaceWith(...roomButtons);
+
+              composer.addEventListener(
                 "submit",
                 (e) => {
                   e.preventDefault();
@@ -269,14 +277,12 @@
                 },
                 { signal },
               );
-            },
-          },
-          [input, lmn("button", { type: "submit" }, "Send"), stopBtn],
-        );
 
-        document.getElementById("app").replaceChildren(roomBar, feed, composer);
-        openRoom("general");
-      },
+              openRoom("general");
+            },
+          );
+        },
+      }),
     );
     </script>
   </body>

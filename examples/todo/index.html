@@ -84,6 +84,21 @@
     <h1>lmnop / todo</h1>
     <div id="app"></div>
 
+    <template id="todo-shell">
+      <main>
+        <form data-lmn="form">
+          <input type="text" placeholder="What needs to be done?" required data-lmn="input">
+          <button type="submit">Add</button>
+        </form>
+        <div class="filters">
+          <span data-lmn="filterBtns"></span>
+          <button type="button" data-lmn="clearBtn">Clear done</button>
+          <span class="count" data-lmn="count"></span>
+        </div>
+        <ul data-lmn="list"></ul>
+      </main>
+    </template>
+
     <template id="todo-row">
       <li>
         <input type="checkbox" data-lmn="toggle">
@@ -97,140 +112,121 @@
 
     let nextId = 3;
 
-    op(
-      {
-        key: "todo-app",
-        state: {
-          filter: "all",
-          items: [
-            { id: 1, text: "Try lmn template slots", done: true },
-            { id: 2, text: "Test op reactive bind", done: false },
-          ],
-        },
-      },
-      ({ state, signal, bind }) => {
-        const input = lmn("input", {
-          type: "text",
-          placeholder: "What needs to be done?",
-          required: true,
-        });
-        const list = lmn("ul");
-        const countEl = lmn("span", { class: "count" });
+    // DOM -> Effect: synchronous template creation owns its reactive `op` lifecycle inside `do`
+    document.getElementById("app").replaceWith(
+      lmn("#todo-shell", {
+        do(_shell, slots) {
+          return op(
+            {
+              key: "todo-app",
+              state: {
+                filter: "all",
+                items: [
+                  { id: 1, text: "Try lmn template slots", done: true },
+                  { id: 2, text: "Test op reactive bind", done: false },
+                ],
+              },
+            },
+            ({ state, signal, bind }) => {
+              const formEl = slots.form[0];
+              const inputEl = /** @type {HTMLInputElement} */ (slots.input[0]);
+              const clearBtn = slots.clearBtn[0];
+              const listEl = slots.list[0];
 
-        const form = lmn(
-          "form",
-          {
-            do(el) {
-              el.addEventListener(
+              formEl.addEventListener(
                 "submit",
                 (e) => {
                   e.preventDefault();
-                  const text = input.value.trim();
+                  const text = inputEl.value.trim();
                   if (!text) return;
                   state.items = [...state.items, { id: nextId++, text, done: false }];
-                  input.value = "";
+                  inputEl.value = "";
                 },
                 { signal },
               );
-            },
-          },
-          [input, lmn("button", { type: "submit" }, "Add")],
-        );
 
-        const filterButtons = ["all", "active", "done"].map((mode) =>
-          lmn(
-            "button",
-            {
-              type: "button",
-              do(el) {
-                bind(
-                  () => state.filter === mode,
-                  (active) => lmn(el, { "aria-pressed": String(active) }),
-                );
-                el.addEventListener(
-                  "click",
-                  () => {
-                    state.filter = mode;
+              const filterButtons = ["all", "active", "done"].map((mode) =>
+                lmn(
+                  "button",
+                  {
+                    type: "button",
+                    do(btn) {
+                      bind(
+                        () => state.filter === mode,
+                        (active) => lmn(btn, { "aria-pressed": String(active) }),
+                      );
+                      btn.addEventListener(
+                        "click",
+                        () => {
+                          state.filter = mode;
+                        },
+                        { signal },
+                      );
+                    },
                   },
-                  { signal },
-                );
-              },
-            },
-            mode[0].toUpperCase() + mode.slice(1),
-          ),
-        );
+                  mode[0].toUpperCase() + mode.slice(1),
+                ),
+              );
+              slots.filterBtns[0].replaceWith(...filterButtons);
 
-        const clearBtn = lmn(
-          "button",
-          {
-            type: "button",
-            do(el) {
-              el.addEventListener(
+              clearBtn.addEventListener(
                 "click",
                 () => {
                   state.items = state.items.filter((it) => !it.done);
                 },
                 { signal },
               );
-            },
-          },
-          "Clear done",
-        );
 
-        bind(
-          () => state.items.filter((it) => !it.done).length,
-          (left) => lmn(countEl, null, `${left} left`),
-        );
+              bind(
+                () => state.items.filter((it) => !it.done).length,
+                (left) => lmn(slots.count, null, `${left} left`),
+              );
 
-        bind(
-          () => ({ items: state.items, filter: state.filter }),
-          ({ items, filter }) => {
-            const visible = items.filter((it) =>
-              filter === "all" ? true : filter === "done" ? it.done : !it.done,
-            );
-            const frag = document.createDocumentFragment();
-
-            for (const item of visible) {
-              const row = lmn("#todo-row", {
-                "data-done": item.done,
-                do(_el, { toggle, label, remove }) {
-                  const checkbox = /** @type {HTMLInputElement} */ (toggle[0]);
-                  checkbox.checked = item.done;
-                  checkbox.addEventListener(
-                    "change",
-                    () => {
-                      state.items = state.items.map((it) =>
-                        it.id === item.id ? { ...it, done: checkbox.checked } : it,
-                      );
-                    },
-                    { signal },
+              bind(
+                () => ({ items: state.items, filter: state.filter }),
+                ({ items, filter }) => {
+                  const visible = items.filter((it) =>
+                    filter === "all" ? true : filter === "done" ? it.done : !it.done,
                   );
+                  const frag = document.createDocumentFragment();
 
-                  lmn(label, null, item.text);
+                  for (const item of visible) {
+                    const row = lmn("#todo-row", {
+                      "data-done": item.done,
+                      do(_rowEl, rowSlots) {
+                        const checkbox = /** @type {HTMLInputElement} */ (rowSlots.toggle[0]);
+                        checkbox.checked = item.done;
+                        checkbox.addEventListener(
+                          "change",
+                          () => {
+                            state.items = state.items.map((it) =>
+                              it.id === item.id ? { ...it, done: checkbox.checked } : it,
+                            );
+                          },
+                          { signal },
+                        );
 
-                  remove[0].addEventListener(
-                    "click",
-                    () => {
-                      state.items = state.items.filter((it) => it.id !== item.id);
-                    },
-                    { signal },
-                  );
+                        lmn(rowSlots.label, null, item.text);
+
+                        rowSlots.remove[0].addEventListener(
+                          "click",
+                          () => {
+                            state.items = state.items.filter((it) => it.id !== item.id);
+                          },
+                          { signal },
+                        );
+                      },
+                    });
+                    frag.appendChild(row);
+                  }
+
+                  listEl.replaceChildren(frag);
                 },
-              });
-              frag.appendChild(row);
-            }
-
-            list.replaceChildren(frag);
-          },
-        );
-
-        const root = document.getElementById("app");
-        root.replaceChildren(
-          form,
-          lmn("div", { class: "filters" }, [...filterButtons, clearBtn, countEl]),
-          list,
-        );
-      },
+              );
+            },
+          );
+        },
+      }),
     );
     </script>
   </body>

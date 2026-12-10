@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "lib": ["ESNext"],
-    "rootDir": ".",
-    "types": ["node"]
-  },
-  "include": ["scripts/**/*.mjs"]
-}

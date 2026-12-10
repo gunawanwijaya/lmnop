@@ -1,17 +1,27 @@
 // @ts-check
-import { mkdirSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
+import { beginFragment, renderMarkdownTable, writeFragment } from "../scripts/sync-readme.mjs";
 import { op } from "../src/op.js";
+
+/**
+ * @typedef {{
+ *   Workload: string,
+ *   Throughput: string,
+ *   Elapsed: string,
+ *   Check: string,
+ * }} BenchRow
+ */
 
 const flush = () => Promise.resolve();
 
 /**
  * @param {number} subsCount
  * @param {number} ticks
+ * @returns {Promise<BenchRow>}
  */
 async function benchWideFanOut(subsCount, ticks) {
   let sink = 0;
-  let result;
+  let elapsedMs = 0;
   await op({ key: "bench-wide", state: { v: 0 } }, async ({ state, bind, abort }) => {
     for (let i = 0; i < subsCount; i += 1) {
       bind(
@@ -26,24 +36,26 @@ async function benchWideFanOut(subsCount, ticks) {
       state.v = t;
       await flush();
     }
-    const elapsedMs = performance.now() - t0;
+    elapsedMs = performance.now() - t0;
     abort();
-    const totalOps = subsCount * ticks;
-    result = {
-      Workload: `1. Wide fan-out (1->${subsCount} x ${ticks})`,
-      Throughput: `${Math.round((totalOps / elapsedMs) * 1000).toLocaleString()} upd/s`,
-      Elapsed: `${elapsedMs.toFixed(1)} ms`,
-      Check: `sink=${sink}`,
-    };
   });
-  return result;
+  const totalOps = subsCount * ticks;
+  return {
+    Workload: `1. Wide fan-out (1->${subsCount} x ${ticks})`,
+    Throughput: `${Math.round((totalOps / elapsedMs) * 1000).toLocaleString()} upd/s`,
+    Elapsed: `${elapsedMs.toFixed(1)} ms`,
+    Check: `sink=${sink}`,
+  };
 }
 
-/** @param {number} ticks */
+/**
+ * @param {number} ticks
+ * @returns {Promise<BenchRow>}
+ */
 async function benchDiamond(ticks) {
   let evals = 0;
   let last = 0;
-  let result;
+  let elapsedMs = 0;
   await op(
     { key: "bench-diamond", state: { a: 0, b: 0, c: 0, d: 0 } },
     async ({ state, bind, abort }) => {
@@ -63,23 +75,25 @@ async function benchDiamond(ticks) {
         state.d = t * 4;
         await flush();
       }
-      const elapsedMs = performance.now() - t0;
+      elapsedMs = performance.now() - t0;
       abort();
-      result = {
-        Workload: `2. Diamond coalescing (4->1 x ${ticks})`,
-        Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `evals=${evals}/${ticks}, last=${last}`,
-      };
     },
   );
-  return result;
+  return {
+    Workload: `2. Diamond coalescing (4->1 x ${ticks})`,
+    Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
+    Elapsed: `${elapsedMs.toFixed(1)} ms`,
+    Check: `evals=${evals}/${ticks}, last=${last}`,
+  };
 }
 
-/** @param {number} ticks */
+/**
+ * @param {number} ticks
+ * @returns {Promise<BenchRow>}
+ */
 async function benchDynamicBranch(ticks) {
   let seen = 0;
-  let result;
+  let elapsedMs = 0;
   await op(
     { key: "bench-dyn", state: { flag: true, a: 1, b: 2 } },
     async ({ state, bind, abort }) => {
@@ -96,20 +110,22 @@ async function benchDynamicBranch(ticks) {
         else state.b = t;
         await flush();
       }
-      const elapsedMs = performance.now() - t0;
+      elapsedMs = performance.now() - t0;
       abort();
-      result = {
-        Workload: `3. Dynamic branch switch (${ticks} ticks)`,
-        Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `last=${seen}`,
-      };
     },
   );
-  return result;
+  return {
+    Workload: `3. Dynamic branch switch (${ticks} ticks)`,
+    Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
+    Elapsed: `${elapsedMs.toFixed(1)} ms`,
+    Check: `last=${seen}`,
+  };
 }
 
-/** @param {number} cycles */
+/**
+ * @param {number} cycles
+ * @returns {Promise<BenchRow>}
+ */
 async function benchScopeChurn(cycles) {
   const heapBefore = process.memoryUsage().heapUsed;
   const t0 = performance.now();
@@ -133,11 +149,16 @@ async function benchScopeChurn(cycles) {
   };
 }
 
-/** @param {number} totalOps */
+/**
+ * @param {number} totalOps
+ * @returns {Promise<BenchRow>}
+ */
 async function benchLaneRaces(totalOps) {
   const lanes = ["r0", "r1", "r2", "r3"];
+  /** @type {Record<string, number>} */
   const highest = Object.fromEntries(lanes.map((k) => [k, -1]));
   let stale = 0;
+  /** @type {Array<Promise<void>>} */
   const pending = new Array(totalOps);
 
   const t0 = performance.now();
@@ -163,20 +184,67 @@ async function benchLaneRaces(totalOps) {
   };
 }
 
+/**
+ * @param {number} selectors
+ * @param {number} switches
+ * @returns {Promise<BenchRow>}
+ */
+async function benchDerivedMemoSkip(selectors, switches) {
+  let applies = 0;
+  let elapsedMs = 0;
+  await op({ key: "bench-memo", state: { selected: -1 } }, async ({ state, bind, abort }) => {
+    for (let i = 0; i < selectors; i += 1) {
+      bind(
+        () => state.selected === i,
+        () => {
+          applies += 1;
+        },
+      );
+    }
+    applies = 0;
+    const t0 = performance.now();
+    for (let t = 0; t < switches; t += 1) {
+      state.selected = t % selectors;
+      await flush();
+    }
+    elapsedMs = performance.now() - t0;
+    abort();
+  });
+  const totalChecks = selectors * switches;
+  return {
+    Workload: `6. Derived memo skip (${selectors} x ${switches})`,
+    Throughput: `${Math.round((totalChecks / elapsedMs) * 1000).toLocaleString()} chk/s`,
+    Elapsed: `${elapsedMs.toFixed(1)} ms`,
+    Check: `applies=${applies}/${switches * 2 - 1}`,
+  };
+}
+
 async function main() {
+  beginFragment("bench-op.md");
+
   const rows = [
     await benchWideFanOut(1_000, 50),
     await benchDiamond(2_000),
     await benchDynamicBranch(5_000),
     await benchScopeChurn(5_000),
     await benchLaneRaces(5_000),
+    await benchDerivedMemoSkip(1_000, 100),
   ];
 
   console.table(rows);
-  mkdirSync(".cache/artifacts", { recursive: true });
-  writeFileSync(
-    ".cache/artifacts/bench-op.json",
-    `${JSON.stringify({ timestamp: new Date().toISOString(), rows }, null, 2)}\n`,
+
+  writeFragment(
+    "bench-op.md",
+    renderMarkdownTable(
+      ["Workload", "Throughput", "Elapsed", "Check"],
+      rows.map((r) => ({
+        Workload: r.Workload,
+        Throughput: `\`${r.Throughput}\``,
+        Elapsed: `\`${r.Elapsed}\``,
+        Check: `\`${r.Check}\``,
+      })),
+      ["left", "right", "right", "left"],
+    ),
   );
 }
 

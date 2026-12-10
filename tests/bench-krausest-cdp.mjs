@@ -1,38 +1,10 @@
 // @ts-check
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, resolve, sep } from "node:path";
-
-/** @returns {string} */
-function findChromeBinary() {
-  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) return process.env.CHROME_BIN;
-  const candidates =
-    process.platform === "darwin"
-      ? [
-          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-          "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ]
-      : ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"];
-  for (const bin of candidates) {
-    if (bin.includes(sep)) {
-      if (existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const resolved = execFileSync("which", [bin], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      if (resolved) return resolved;
-    } catch {
-      // try next
-    }
-  }
-  throw new Error("No Chrome/Chromium binary found. Set CHROME_BIN=/path/to/chromium.");
-}
+import { resolve } from "node:path";
+import { beginFragment, renderMarkdownTable, writeFragment } from "../scripts/sync-readme.mjs";
+import { connectCdp, findChromeBinary, startLocalServer } from "./_cdp.mjs";
 
 const KRAUSEST_HTML = `<!doctype html>
 <html lang="en">
@@ -219,98 +191,14 @@ const KRAUSEST_HTML = `<!doctype html>
 </body>
 </html>`;
 
-/**
- * @param {string} projectRoot
- * @returns {Promise<{ origin: string, close: () => Promise<void> }>}
- */
-async function startServer(projectRoot) {
-  const srcRoot = resolve(projectRoot, "src");
-  const server = createServer(async (req, res) => {
-    const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (reqUrl.pathname === "/__krausest.html") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(KRAUSEST_HTML);
-      return;
-    }
-    if (reqUrl.pathname.startsWith("/src/")) {
-      const targetPath = resolve(projectRoot, `.${reqUrl.pathname}`);
-      if (!targetPath.startsWith(`${srcRoot}${sep}`)) {
-        res.writeHead(403);
-        res.end();
-        return;
-      }
-      const body = await readFile(targetPath);
-      res.writeHead(200, {
-        "content-type":
-          extname(targetPath) === ".js" ? "text/javascript; charset=utf-8" : "text/plain",
-      });
-      res.end(body);
-      return;
-    }
-    res.writeHead(204);
-    res.end();
-  });
-
-  await new Promise((ok) => {
-    server.listen(0, "127.0.0.1", () => ok(undefined));
-  });
-  const addr = server.address();
-  if (!addr || typeof addr === "string") throw new Error("Failed to bind server");
-  return {
-    origin: `http://127.0.0.1:${addr.port}`,
-    close: () => new Promise((ok) => server.close(() => ok(undefined))),
-  };
-}
-
-/** @param {string} wsUrl */
-async function connectCdp(wsUrl) {
-  const ws = new WebSocket(wsUrl);
-  let nextId = 1;
-  /** @type {Map<number, { resolve: (v: Record<string, unknown>) => void, reject: (e: Error) => void }>} */
-  const pending = new Map();
-  await new Promise((ok, bad) => {
-    ws.addEventListener("open", () => ok(undefined), { once: true });
-    ws.addEventListener("error", () => bad(new Error("CDP connect failed")), { once: true });
-  });
-  ws.addEventListener("message", (ev) => {
-    const msg =
-      /** @type {{ id?: number, result?: Record<string, unknown>, error?: { message?: string } }} */ (
-        JSON.parse(String(ev.data))
-      );
-    if (typeof msg.id !== "number") return;
-    const entry = pending.get(msg.id);
-    if (!entry) return;
-    pending.delete(msg.id);
-    if (msg.error) entry.reject(new Error(msg.error.message ?? "CDP error"));
-    else entry.resolve(msg.result ?? {});
-  });
-  return {
-    /**
-     * @param {string} method
-     * @param {Record<string, unknown>} [params]
-     * @param {string} [sessionId]
-     * @returns {Promise<Record<string, unknown>>}
-     */
-    send(method, params = {}, sessionId) {
-      const id = nextId++;
-      /** @type {Record<string, unknown>} */
-      const payload = { id, method, params };
-      if (sessionId) payload.sessionId = sessionId;
-      return new Promise((resolveCmd, rejectCmd) => {
-        pending.set(id, { resolve: resolveCmd, reject: rejectCmd });
-        ws.send(JSON.stringify(payload));
-      });
-    },
-    close() {
-      ws.close();
-    },
-  };
-}
-
 async function main() {
+  beginFragment("bench-krausest.md");
+
   const chromeBin = findChromeBinary();
   const profileDir = mkdtempSync(resolve(tmpdir(), "lmnop-krausest-"));
-  const server = await startServer(process.cwd());
+  const server = /** @type {{ origin: string, close: () => Promise<unknown> }} */ (
+    await startLocalServer(process.cwd(), { "/__krausest.html": KRAUSEST_HTML })
+  );
   const args = [
     "--headless=new",
     "--remote-debugging-port=0",
@@ -327,6 +215,7 @@ async function main() {
   let cdp = null;
 
   try {
+    /** @type {string} */
     const wsUrl = await new Promise((ok, bad) => {
       let buf = "";
       const timer = setTimeout(() => bad(new Error("Timed out waiting for CDP")), 10_000);
@@ -340,7 +229,7 @@ async function main() {
       });
     });
 
-    cdp = await connectCdp(String(wsUrl));
+    cdp = await connectCdp(wsUrl);
     const client = cdp;
     const created = await client.send("Target.createTarget", {
       url: `${server.origin}/__krausest.html`,
@@ -377,7 +266,6 @@ async function main() {
       return /** @type {Record<string, number>} */ (resultObj?.value);
     };
 
-    // Warmup both drivers, then run 3 interleaved rounds and take medians
     await evalPage('window.__runSuite("vanilla")');
     await evalPage('window.__runSuite("lmnop")');
 
@@ -393,9 +281,9 @@ async function main() {
       "create10k",
     ];
     /** @type {Record<string, number[]>} */
-    const vRuns = Object.fromEntries(keys.map((k) => [k, []]));
+    const vRuns = Object.fromEntries(keys.map((k) => [k, /** @type {number[]} */ ([])]));
     /** @type {Record<string, number[]>} */
-    const lRuns = Object.fromEntries(keys.map((k) => [k, []]));
+    const lRuns = Object.fromEntries(keys.map((k) => [k, /** @type {number[]} */ ([])]));
 
     for (let r = 0; r < 3; r += 1) {
       const v = await evalPage('window.__runSuite("vanilla")');
@@ -406,8 +294,11 @@ async function main() {
       }
     }
 
-    /** @param {number[]} arr */
-    const median = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)];
+    /**
+     * @param {number[]} arr
+     * @returns {number}
+     */
+    const median = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)] ?? 0;
     let ratioProd = 1;
     const rows = keys.map((k) => {
       const vMs = median(vRuns[k]);
@@ -415,10 +306,10 @@ async function main() {
       const ratio = lMs / Math.max(vMs, 0.1);
       ratioProd *= ratio;
       return {
-        Operation: k,
-        "lmnop (ms)": Number(lMs.toFixed(2)),
-        "vanilla (ms)": Number(vMs.toFixed(2)),
-        "Ratio (lmnop/vanilla)": `${ratio.toFixed(2)}x`,
+        Operation: `\`${k}\``,
+        "lmnop (ms)": `\`${lMs.toFixed(2)}\``,
+        "vanillajs (ms)": `\`${vMs.toFixed(2)}\``,
+        "Ratio (lmnop/vanilla)": `\`${ratio.toFixed(2)}x\``,
       };
     });
 
@@ -426,10 +317,22 @@ async function main() {
     console.table(rows);
     console.log(`[krausest] Geometric mean slowdown vs vanillajs: ${geoMean.toFixed(2)}x`);
 
-    mkdirSync(".cache/artifacts", { recursive: true });
-    writeFileSync(
-      ".cache/artifacts/bench-krausest.json",
-      `${JSON.stringify({ timestamp: new Date().toISOString(), geoMean, rows }, null, 2)}\n`,
+    const mdRows = [
+      ...rows,
+      {
+        Operation: "**Geometric mean**",
+        "lmnop (ms)": "—",
+        "vanillajs (ms)": "—",
+        "Ratio (lmnop/vanilla)": `**\`${geoMean.toFixed(2)}x\`**`,
+      },
+    ];
+    writeFragment(
+      "bench-krausest.md",
+      renderMarkdownTable(
+        ["Operation", "lmnop (ms)", "vanillajs (ms)", "Ratio (lmnop/vanilla)"],
+        mdRows,
+        ["left", "right", "right", "right"],
+      ),
     );
   } finally {
     cdp?.close();
@@ -438,7 +341,7 @@ async function main() {
       await new Promise((r) => proc.once("exit", r));
     }
     await server.close();
-    rmSync(profileDir, { recursive: true, force: true });
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 

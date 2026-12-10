@@ -1,10 +1,10 @@
 // @ts-check
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, resolve, sep } from "node:path";
+import { resolve } from "node:path";
+import { beginFragment, renderMarkdownTable, writeFragment } from "../scripts/sync-readme.mjs";
+import { connectCdp, findChromeBinary, startLocalServer } from "./_cdp.mjs";
 
 /**
  * @typedef {{
@@ -26,7 +26,6 @@ import { extname, resolve, sep } from "node:path";
  */
 
 /**
- * Parse positive integer CLI flag `--key=value` or fallback.
  * @param {string} name
  * @param {number} fallback
  * @returns {number}
@@ -46,47 +45,6 @@ const WINDOW_ROWS = readIntFlag("window", 5_000);
 const SIGNAL_SLOTS = readIntFlag("signals", 10_000);
 const SIGNAL_TICKS = readIntFlag("ticks", 10);
 const RACE_OPS = readIntFlag("races", 2_500);
-
-/**
- * Locate a local Chrome or Chromium binary.
- * @returns {string}
- */
-function findChromeBinary() {
-  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) {
-    return process.env.CHROME_BIN;
-  }
-
-  const candidates =
-    process.platform === "darwin"
-      ? [
-          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-          "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ]
-      : process.platform === "win32"
-        ? [
-            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-          ]
-        : ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"];
-
-  for (const bin of candidates) {
-    if (bin.includes(sep)) {
-      if (existsSync(bin)) return bin;
-      continue;
-    }
-    try {
-      const resolved = execFileSync("which", [bin], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      if (resolved) return resolved;
-    } catch {
-      // Try next candidate
-    }
-  }
-
-  throw new Error("No Chrome/Chromium binary found. Set CHROME_BIN=/path/to/chromium.");
-}
 
 const BENCH_HTML = `<!doctype html>
 <html lang="en">
@@ -354,70 +312,6 @@ const BENCH_HTML = `<!doctype html>
 </html>`;
 
 /**
- * Start a loopback static server for `/__bench.html` and `/src/*`.
- * @param {string} projectRoot
- * @returns {Promise<{ origin: string, close: () => Promise<void> }>}
- */
-function startBenchServer(projectRoot) {
-  const srcRoot = resolve(projectRoot, "src");
-
-  const server = createServer(async (req, res) => {
-    const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-
-    if (reqUrl.pathname === "/__bench.html") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(BENCH_HTML);
-      return;
-    }
-
-    if (reqUrl.pathname.startsWith("/src/")) {
-      const targetPath = resolve(projectRoot, `.${reqUrl.pathname}`);
-      if (!targetPath.startsWith(`${srcRoot}${sep}`)) {
-        res.writeHead(403);
-        res.end("Forbidden");
-        return;
-      }
-      try {
-        const body = await readFile(targetPath);
-        const mime =
-          extname(targetPath) === ".js"
-            ? "text/javascript; charset=utf-8"
-            : "text/plain; charset=utf-8";
-        res.writeHead(200, { "content-type": mime });
-        res.end(body);
-        return;
-      } catch {
-        res.writeHead(404);
-        res.end("Not found");
-        return;
-      }
-    }
-
-    res.writeHead(204);
-    res.end();
-  });
-
-  return new Promise((resolvePromise, rejectPromise) => {
-    server.once("error", rejectPromise);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (!addr || typeof addr === "string") {
-        rejectPromise(new Error("Failed to bind loopback port"));
-        return;
-      }
-      resolvePromise({
-        origin: `http://127.0.0.1:${addr.port}`,
-        close: () =>
-          new Promise((done) => {
-            server.close(() => done());
-          }),
-      });
-    });
-  });
-}
-
-/**
- * Spawn headless Chrome and resolve its browser-level CDP WebSocket URL.
  * @param {string} chromeBin
  * @param {string} userDataDir
  */
@@ -473,88 +367,19 @@ function launchHeadlessChrome(chromeBin, userDataDir) {
   return { proc, wsEndpoint };
 }
 
-/**
- * Minimal multiplexed CDP client over Node global WebSocket.
- * @param {string} wsUrl
- */
-async function connectCdp(wsUrl) {
-  const ws = new WebSocket(wsUrl);
-  let nextId = 1;
-
-  /** @type {Map<number, { resolve: (v: Record<string, unknown>) => void, reject: (e: Error) => void }>} */
-  const pending = new Map();
-
-  await new Promise((resolveOpen, rejectOpen) => {
-    ws.addEventListener("open", () => resolveOpen(undefined), { once: true });
-    ws.addEventListener(
-      "error",
-      () => rejectOpen(new Error(`Failed to open CDP WebSocket: ${wsUrl}`)),
-      { once: true },
-    );
-  });
-
-  ws.addEventListener("message", (ev) => {
-    const text = typeof ev.data === "string" ? ev.data : String(ev.data);
-    const msg =
-      /** @type {{ id?: number, result?: Record<string, unknown>, error?: { message?: string } }} */ (
-        JSON.parse(text)
-      );
-    if (typeof msg.id !== "number") return;
-    const entry = pending.get(msg.id);
-    if (!entry) return;
-    pending.delete(msg.id);
-
-    if (msg.error) {
-      entry.reject(new Error(msg.error.message ?? "CDP command failed"));
-    } else {
-      entry.resolve(msg.result ?? {});
-    }
-  });
-
-  /**
-   * @param {string} method
-   * @param {Record<string, unknown>} [params]
-   * @param {string} [sessionId]
-   * @returns {Promise<Record<string, unknown>>}
-   */
-  function send(method, params = {}, sessionId) {
-    const id = nextId;
-    nextId += 1;
-    /** @type {Record<string, unknown>} */
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-
-    return new Promise((resolveCmd, rejectCmd) => {
-      pending.set(id, { resolve: resolveCmd, reject: rejectCmd });
-      ws.send(JSON.stringify(payload));
-    });
-  }
-
-  return {
-    send,
-    close() {
-      for (const entry of pending.values()) {
-        entry.reject(new Error("CDP connection closed"));
-      }
-      pending.clear();
-      ws.close();
-    },
-  };
-}
-
-/**
- * Format bytes as MiB string.
- * @param {number} bytes
- * @returns {string}
- */
+/** @param {number} bytes */
 function formatMiB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
 async function main() {
+  beginFragment("bench-cdp.md");
+
   const chromeBin = findChromeBinary();
   const profileDir = mkdtempSync(resolve(tmpdir(), "lmnop-cdp-"));
-  const server = await startBenchServer(process.cwd());
+  const server = /** @type {{ origin: string, close: () => Promise<unknown> }} */ (
+    await startLocalServer(process.cwd(), { "/__bench.html": BENCH_HTML })
+  );
   const { proc, wsEndpoint } = launchHeadlessChrome(chromeBin, profileDir);
   /** @type {Awaited<ReturnType<typeof connectCdp>> | null} */
   let cdp = null;
@@ -579,7 +404,6 @@ async function main() {
     await client.send("HeapProfiler.enable", {}, sessionId);
 
     /**
-     * Evaluate an async expression inside the benchmark page.
      * @template T
      * @param {string} expression
      * @returns {Promise<T>}
@@ -599,11 +423,7 @@ async function main() {
 
       const out = await client.send(
         "Runtime.evaluate",
-        {
-          expression,
-          awaitPromise: true,
-          returnByValue: true,
-        },
+        { expression, awaitPromise: true, returnByValue: true },
         sessionId,
       );
       if (out.exceptionDetails) {
@@ -613,10 +433,7 @@ async function main() {
       return /** @type {T} */ (resultObj.value);
     }
 
-    /**
-     * Force V8 + Blink Oilpan GC and snapshot CDP Performance metrics.
-     * @returns {Promise<CdpSnapshot>}
-     */
+    /** @returns {Promise<CdpSnapshot>} */
     async function snapshotMetrics() {
       await client.send("HeapProfiler.collectGarbage", {}, sessionId);
       await pageEval("new Promise((r) => setTimeout(r, 10))");
@@ -626,9 +443,7 @@ async function main() {
       const list = /** @type {Array<{ name: string, value: number }>} */ (raw.metrics ?? []);
       /** @type {Record<string, number>} */
       const map = {};
-      for (const item of list) {
-        map[item.name] = item.value;
-      }
+      for (const item of list) map[item.name] = item.value;
       return {
         Nodes: map.Nodes ?? 0,
         JSEventListeners: map.JSEventListeners ?? 0,
@@ -663,12 +478,6 @@ async function main() {
       );
       streamElapsedMs += sliceMs;
       processed += sliceRows;
-      if (STREAM_ROWS > sliceLimit) {
-        const rate = Math.round((processed / streamElapsedMs) * 1000);
-        console.log(
-          `[stream] ${processed.toLocaleString()}/${STREAM_ROWS.toLocaleString()} rows (${streamElapsedMs.toFixed(0)} ms, ${rate.toLocaleString()} rows/s)`,
-        );
-      }
     }
     await pageEval("window.__bench.finishWindowedStream()");
     /** @type {PhaseTiming} */
@@ -704,8 +513,8 @@ async function main() {
       },
       {
         Phase: `1. Burst prepend (${BURST_ROWS.toLocaleString()} rows)`,
-        Throughput: `${burstTiming.opsPerSec.toLocaleString()} rows/s`,
-        Elapsed: `${burstTiming.elapsedMs.toFixed(1)} ms`,
+        Throughput: `\`${burstTiming.opsPerSec.toLocaleString()} rows/s\``,
+        Elapsed: `\`${burstTiming.elapsedMs.toFixed(1)} ms\``,
         Nodes: afterBurst.Nodes,
         Listeners: afterBurst.JSEventListeners,
         HeapUsed: formatMiB(afterBurst.JSHeapUsedSize),
@@ -713,8 +522,8 @@ async function main() {
       },
       {
         Phase: `2. async do(el) stream (${STREAM_ROWS.toLocaleString()} rows)`,
-        Throughput: `${streamTiming.opsPerSec.toLocaleString()} rows/s`,
-        Elapsed: `${streamTiming.elapsedMs.toFixed(1)} ms`,
+        Throughput: `\`${streamTiming.opsPerSec.toLocaleString()} rows/s\``,
+        Elapsed: `\`${streamTiming.elapsedMs.toFixed(1)} ms\``,
         Nodes: afterStream.Nodes,
         Listeners: afterStream.JSEventListeners,
         HeapUsed: formatMiB(afterStream.JSHeapUsedSize),
@@ -722,8 +531,8 @@ async function main() {
       },
       {
         Phase: `3. State + do() click (${SIGNAL_SLOTS.toLocaleString()}x${SIGNAL_TICKS})`,
-        Throughput: `${signalTiming.opsPerSec.toLocaleString()} upd/s`,
-        Elapsed: `${signalTiming.elapsedMs.toFixed(1)} ms`,
+        Throughput: `\`${signalTiming.opsPerSec.toLocaleString()} upd/s\``,
+        Elapsed: `\`${signalTiming.elapsedMs.toFixed(1)} ms\``,
         Nodes: afterSignals.Nodes,
         Listeners: afterSignals.JSEventListeners,
         HeapUsed: formatMiB(afterSignals.JSHeapUsedSize),
@@ -731,8 +540,8 @@ async function main() {
       },
       {
         Phase: `4. Async race storm (${RACE_OPS.toLocaleString()} ops)`,
-        Throughput: `${raceTiming.opsPerSec.toLocaleString()} ops/s`,
-        Elapsed: `${raceTiming.elapsedMs.toFixed(1)} ms`,
+        Throughput: `\`${raceTiming.opsPerSec.toLocaleString()} ops/s\``,
+        Elapsed: `\`${raceTiming.elapsedMs.toFixed(1)} ms\``,
         Nodes: afterRaces.Nodes,
         Listeners: afterRaces.JSEventListeners,
         HeapUsed: formatMiB(afterRaces.JSHeapUsedSize),
@@ -751,34 +560,11 @@ async function main() {
 
     console.table(rows);
 
-    mkdirSync(".cache/artifacts", { recursive: true });
-    writeFileSync(
-      ".cache/artifacts/bench.json",
-      `${JSON.stringify(
-        {
-          timestamp: new Date().toISOString(),
-          config: {
-            burst: BURST_ROWS,
-            stream: STREAM_ROWS,
-            chunk: CHUNK_ROWS,
-            window: WINDOW_ROWS,
-            signals: SIGNAL_SLOTS,
-            ticks: SIGNAL_TICKS,
-            races: RACE_OPS,
-          },
-          rows,
-        },
-        null,
-        2,
-      )}\n`,
-    );
-
     const staleCount = raceTiming.staleCommits ?? 0;
     const listenerDelta = afterTeardown.JSEventListeners - baseline.JSEventListeners;
     const nodeDelta = afterTeardown.Nodes - baseline.Nodes;
-    console.log(
-      `[verdict] StaleRaceCommits=${staleCount} | Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta} | JSEventListeners=${listenerDelta >= 0 ? `+${listenerDelta}` : listenerDelta}`,
-    );
+    const verdict = `StaleRaceCommits=${staleCount} | Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta} | JSEventListeners=${listenerDelta >= 0 ? `+${listenerDelta}` : listenerDelta}`;
+    console.log(`[verdict] ${verdict}`);
 
     if (staleCount > 0) {
       throw new Error(`Async race leak detected: ${staleCount} stale out-of-order DOM commits`);
@@ -788,6 +574,13 @@ async function main() {
         `Event listener leak detected after teardown: +${listenerDelta} listeners retained`,
       );
     }
+
+    const mdTable = renderMarkdownTable(
+      ["Phase", "Throughput", "Elapsed", "Nodes", "Listeners", "HeapUsed", "Layouts"],
+      rows,
+      ["left", "right", "right", "right", "right", "right", "right"],
+    );
+    writeFragment("bench-cdp.md", `${mdTable}\n\nPost-GC verdict: \`${verdict}\``);
   } finally {
     cdp?.close();
     if (proc.exitCode === null) {
@@ -795,7 +588,7 @@ async function main() {
       await new Promise((r) => proc.once("exit", r));
     }
     await server.close();
-    rmSync(profileDir, { recursive: true, force: true });
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 

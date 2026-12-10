@@ -1,12 +1,13 @@
 {
   "name": "lmnop",
-  "version": "0.1.0",
-  "description": "Lightweight zero-VDOM DOM, template, slot, and reactive op library",
+  "version": "0.2.0",
+  "description": "Lightweight zero-VDOM DOM, SSR, template, slot, and reactive op library",
   "type": "module",
+  "sideEffects": false,
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gunawanwijaya/lmnop.git"
+    "url": "git+https://github.com/gunawanwijaya/lmnop.git"
   },
   "engines": {
     "node": ">=26.0.0"
@@ -23,23 +24,32 @@
     "./op": {
       "types": "./src/index.d.ts",
       "import": "./src/op.js"
+    },
+    "./ssr": {
+      "types": "./src/index.d.ts",
+      "import": "./src/ssr.js"
     }
   },
   "files": [
     "src"
   ],
   "scripts": {
-    "format": "biome format --write .",
+    "prepare": "node scripts/hooks.mjs install",
+    "format": "biome check --write .",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "sync": "node scripts/sync-readme.mjs --write",
+    "verify": "node scripts/hooks.mjs verify",
     "test": "node --test tests/*.test.mjs",
-    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.mjs",
-    "size": "node scripts/size.mjs",
-    "bench": "node scripts/bench-cdp.mjs",
-    "bench:op": "node scripts/bench-op.mjs",
-    "bench:krausest": "node scripts/bench-krausest-cdp.mjs",
-    "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size",
+    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.mjs",
+    "size": "node tests/bench-size.mjs",
+    "bench": "node tests/bench-cdp.mjs",
+    "bench:op": "node tests/bench-op.mjs",
+    "bench:ssr": "node tests/bench-ssr.mjs",
+    "bench:krausest": "node tests/bench-krausest-cdp.mjs",
+    "bench:all": "npm run size && npm run bench:op && npm run bench:ssr && npm run bench && npm run bench:krausest && npm run sync",
+    "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run verify",
     "actions:pin": "node scripts/check-actions.mjs --write",
     "actions:check": "node scripts/check-actions.mjs",
     "ci": "npm run actions:check && npm run check && npm run bench"

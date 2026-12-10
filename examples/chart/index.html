@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop — Standalone Animated SVG Chart</title>
+    <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0b0f17;
+      color: #e2e8f0;
+    }
+    .panel {
+      width: min(680px, 92vw);
+      padding: 1.5rem;
+      border-radius: 14px;
+      background: #131a27;
+      border: 1px solid #233047;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 1rem;
+    }
+    .metrics {
+      display: flex;
+      gap: 1.25rem;
+      font-variant-numeric: tabular-nums;
+    }
+    button {
+      padding: 0.45rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid #3b82f6;
+      background: #1d4ed8;
+      color: #fff;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button[data-paused] {
+      background: #334155;
+      border-color: #64748b;
+    }
+    svg.chart {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <template id="chart-shell">
+      <section class="panel">
+        <header class="toolbar">
+          <div>
+            <strong data-lmn="title">Live Throughput</strong>
+            <div class="metrics">
+              <span>Latest: <strong data-lmn="latest">0</strong> req/s</span>
+              <span>Peak: <strong data-lmn="peak">0</strong> req/s</span>
+            </div>
+          </div>
+          <button type="button" data-lmn="toggle">Pause</button>
+        </header>
+        <div data-lmn="canvas"></div>
+      </section>
+    </template>
+
+    <script type="module">
+    import { lmn, op } from "../../src/index.js";
+
+    const WIDTH = 600;
+    const HEIGHT = 180;
+    const POINTS = 24;
+
+    function buildPath(values) {
+      const step = WIDTH / (POINTS - 1);
+      return values
+        .map((v, idx) => {
+          const x = (idx * step).toFixed(1);
+          const y = (HEIGHT - (v / 100) * (HEIGHT - 24) - 12).toFixed(1);
+          return `${idx === 0 ? "M" : "L"}${x},${y}`;
+        })
+        .join(" ");
+    }
+
+    // Standalone SVG constructed directly with Tier B filter + SMIL pulse primitives (no <symbol>)
+    function createChartSvg() {
+      const area = lmn("path", { fill: "url(#area-grad)", opacity: "0.32" });
+      const line = lmn("path", {
+        fill: "none",
+        stroke: "#38bdf8",
+        "stroke-width": "3",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        filter: "url(#series-glow)",
+      });
+      const headDot = lmn("circle", { r: "5", fill: "#38bdf8" }, [
+        lmn("animate", {
+          attributeName: "r",
+          values: "4;7;4",
+          dur: "1.2s",
+          repeatCount: "indefinite",
+        }),
+      ]);
+
+      const svg = lmn("svg", { class: "chart", viewBox: `0 0 ${WIDTH} ${HEIGHT}` }, [
+        lmn("defs", null, [
+          lmn(
+            "filter",
+            { id: "series-glow", x: "-20%", y: "-20%", width: "140%", height: "140%" },
+            [
+              lmn("feGaussianBlur", { stdDeviation: "3.5", result: "blur" }),
+              lmn("feMerge", null, [
+                lmn("feMergeNode", { in: "blur" }),
+                lmn("feMergeNode", { in: "SourceGraphic" }),
+              ]),
+            ],
+          ),
+          lmn("linearGradient", { id: "area-grad", x1: "0", y1: "0", x2: "0", y2: "1" }, [
+            lmn("stop", { offset: "0%", "stop-color": "#38bdf8" }),
+            lmn("stop", { offset: "100%", "stop-color": "#38bdf8", "stop-opacity": "0" }),
+          ]),
+        ]),
+        area,
+        line,
+        headDot,
+      ]);
+
+      return { svg, area, line, headDot };
+    }
+
+    document.getElementById("app").replaceWith(
+      lmn("#chart-shell", {
+        do(_el, { latest, peak, toggle, canvas }) {
+          const { svg, area, line, headDot } = createChartSvg();
+          lmn(canvas, null, [svg]);
+
+          const initial = Array.from({ length: POINTS }, (_, i) => 40 + ((i * 13) % 35));
+          return op(
+            {
+              key: "live-chart",
+              state: { series: initial, paused: false, peakVal: Math.max(...initial) },
+            },
+            ({ state, signal, bind }) => {
+              toggle[0].addEventListener(
+                "click",
+                () => {
+                  state.paused = !state.paused;
+                },
+                { signal },
+              );
+
+              bind(
+                () => state.paused,
+                (paused) => {
+                  lmn(toggle, { "data-paused": paused }, paused ? "Resume" : "Pause");
+                },
+              );
+
+              bind(
+                () => state.series,
+                (vals) => {
+                  const d = buildPath(vals);
+                  const last = vals[vals.length - 1] ?? 0;
+                  const lastY = (HEIGHT - (last / 100) * (HEIGHT - 24) - 12).toFixed(1);
+                  lmn(line, { d });
+                  lmn(area, { d: `${d} L${WIDTH},${HEIGHT} L0,${HEIGHT} Z` });
+                  lmn(headDot, { cx: WIDTH, cy: lastY });
+                  lmn(latest, null, String(Math.round(last * 12)));
+                },
+              );
+
+              bind(
+                () => state.peakVal,
+                (p) => lmn(peak, null, String(Math.round(p * 12))),
+              );
+
+              const timer = setInterval(() => {
+                if (state.paused) return;
+                const next = Math.max(
+                  10,
+                  Math.min(
+                    95,
+                    (state.series[state.series.length - 1] ?? 50) + (Math.random() - 0.48) * 24,
+                  ),
+                );
+                state.series = [...state.series.slice(1), next];
+                if (next > state.peakVal) state.peakVal = next;
+              }, 350);
+
+              signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+            },
+          );
+        },
+      }),
+    );
+    </script>
+  </body>
+</html>

@@ -1,23 +1,48 @@
-export type ChildInput =
-  | Node
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | readonly ChildInput[];
+/** Valid child node value (`Node | SsrNode | string | number | readonly ChildInput[]`); invalid values warn and emit empty `TextNode`. */
+export type ChildInput = Node | SsrNode | string | number | readonly ChildInput[];
 
+/** Plain `Record<string, ChildInput>` mapping `[data-lmn="key"]` slots to replacement children while preserving host tags. */
 export type SlotMap = Record<string, ChildInput>;
+
+/** 3rd parameter union (`ChildInput | SlotMap`) accepted by `lmn()` and `ssr()`. */
 export type ChildrenOrSlots = ChildInput | SlotMap;
 
-export interface LmnAttrs<T extends Element = Element> {
+/** Frozen `readonly T[]` array of matched `[data-lmn]` elements passed to `do(el, slots)`. */
+export type SlotList<T = Element> = readonly T[];
+
+/** Flat 1:1 attribute dictionary plus optional `do(el, slots)` lifecycle callback. */
+export interface LmnAttrs<T = Element> {
   /** Sync or async setup callback invoked once 1:1 attributes and `[data-lmn]` slots are applied. */
-  do?: (el: T, slots: Record<string, Element[]>) => unknown;
+  do?: (el: T, slots: Readonly<Record<string, SlotList<T>>>) => unknown;
   [attr: string]: unknown;
 }
 
+/** Server-side DOM-compatible element/text node (`setAttribute`, `replaceChildren`, `toString`). */
+export interface SsrNode {
+  readonly nodeType: number;
+  readonly tagName: string;
+  textContent: string;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
+  append(...nodes: unknown[]): void;
+  replaceChildren(...nodes: unknown[]): void;
+  replaceWith(...nodes: unknown[]): void;
+  toString(): string;
+}
+
+/** Reactive `state` proxy intersecting `T` with native `EventTarget`. */
 export type Stateful<T extends Record<string, any> = Record<string, any>> = T & EventTarget;
 
+/** Overloaded `ctx.bind(getter, applyFn)` (`Object.is` derived memo) and `ctx.bind(effectFn)`. */
+export interface BindFn {
+  /** Track scoped `state` properties read inside `getter` and invoke `applyFn` when the derived result changes (`Object.is`). */
+  <TVal>(getter: () => TVal, applyFn: (val: TVal) => void): void;
+  /** Run an auto-tracked reactive effect synchronously and coalesce subsequent triggers via `queueMicrotask`. */
+  (effectFn: () => void): void;
+}
+
+/** Callback context `{ signal, state, abort, track, bind }` injected into `op()` scopes. */
 export interface OpContext<TState extends Record<string, any> = Record<string, any>> {
   /** Scoped AbortSignal (cascades parent `signal` via `AbortSignal.any` and aborts when superseded). */
   readonly signal: AbortSignal;
@@ -27,18 +52,20 @@ export interface OpContext<TState extends Record<string, any> = Record<string, a
   readonly abort: (reason?: unknown) => void;
   /** Register an async promise with this `op` scope so `await op(...)` awaits it and guards `AbortError`. */
   readonly track: (promise: PromiseLike<unknown>) => void;
-  /** Bind a reactive getter to an update callback scoped to the accessed `state` lifetime. */
-  readonly bind: (getter: () => unknown, applyFn: (val: unknown) => void) => void;
+  /** Bind a reactive getter + apply callback (or 1-arg reactive effect) scoped to accessed `state` lifetimes. */
+  readonly bind: BindFn;
 }
 
+/** Sync or async task `(ctx: OpContext<TState>) => PromiseLike<TResult> | TResult`. */
 export type OpTask<TResult = unknown, TState extends Record<string, any> = Record<string, any>> = (
   ctx: OpContext<TState>,
 ) => PromiseLike<TResult> | TResult;
 
+/** Concurrency & lifetime options `{ key?, abort?, signal?, timeout?, state? }`. */
 export interface OpOptions<TState extends Record<string, any> = Record<string, any>> {
-  /** Concurrency lane key; supersedes prior active `op` scopes sharing this key (default `"*"`). */
+  /** Concurrency lane key; supersedes prior active `op` scopes sharing this key. Omit for an isolated scope. */
   key?: string;
-  /** Set `false` to opt out of auto-aborting earlier scopes in the same lane. */
+  /** Set `false` to opt out of auto-aborting earlier scopes sharing `key`. */
   abort?: boolean;
   /** External parent AbortSignal cascaded down via native `AbortSignal.any`. */
   signal?: AbortSignal;
@@ -48,6 +75,7 @@ export interface OpOptions<TState extends Record<string, any> = Record<string, a
   state?: TState;
 }
 
+/** Callable signature for `lmn(source, attrs?, childrenOrSlots?)` across HTML, SVG, `#id`, markup, and `Element[]`. */
 export interface LmnFn {
   <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -76,21 +104,44 @@ export interface LmnFn {
   ): T;
 }
 
+/** Callable signature for `ssr(source, attrs?, childrenOrSlots?)` plus `ssr.tpl()`. */
+export interface SsrFn {
+  (
+    targets: readonly SsrNode[],
+    attrs?: LmnAttrs<SsrNode> | null,
+    childrenOrSlots?: ChildrenOrSlots,
+  ): SsrNode[];
+  (
+    source: string | SsrNode,
+    attrs?: LmnAttrs<SsrNode> | null,
+    childrenOrSlots?: ChildrenOrSlots,
+  ): SsrNode;
+  /** Register or clear (`null`) a server-side `#id` `<template>` or `<symbol>` markup blueprint. */
+  tpl(id: string, markup: string | null): void;
+}
+
+/** Callable overloads for isolated `op(fn)`, keyed `op(opts, fn)`, lane abort `op({ key })`, and global `op()`. */
 export interface OpFn {
-  /** Abort all active `op` lanes. */
+  /** Abort all active `op` scopes (both keyed lanes and isolated unkeyed scopes). */
   (): Promise<undefined>;
   /** Abort a specific active `op` lane (e.g. `await op({ key: "catalog" })`). */
   <TState extends Record<string, any> = Record<string, any>>(
     options: OpOptions<TState>,
   ): Promise<undefined>;
-  /** Run a sync or async callback in an `op` scope with options (`key`, `state`, `signal`, `abort`). */
+  /** Run a sync or async callback in an `op` scope with options (`key`, `state`, `signal`, `timeout`, `abort`). */
   <TResult, TState extends Record<string, any> = Record<string, any>>(
     options: OpOptions<TState>,
     fn: OpTask<TResult, TState>,
   ): Promise<Awaited<TResult> | undefined>;
-  /** Run a sync or async callback in the default `"*"` `op` lane. */
+  /** Run a sync or async callback in an isolated `op` scope. */
   <TResult>(fn: OpTask<TResult>): Promise<Awaited<TResult> | undefined>;
 }
 
+/** Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator (`lmnop/lmn`). */
 export declare const lmn: LmnFn;
+
+/** Zero-DOM scoped `AbortSignal` concurrency and `queueMicrotask` reactive state coordinator (`lmnop/op`). */
 export declare const op: OpFn;
+
+/** Zero-DOM server HTML/SVG serializer preserving `[data-lmn]` slots for client hydration (`lmnop/ssr`). */
+export declare const ssr: SsrFn;
