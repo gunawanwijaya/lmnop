@@ -11,21 +11,65 @@ import {
   writeFragment,
 } from "../scripts/sync-readme.mjs";
 
-const MAX_BROTLI_BYTES = 5450;
 const bundleDir = resolve(CACHE_ROOT, "bundle");
 mkdirSync(bundleDir, { recursive: true });
 
 beginFragment("bench-size.md");
 
+/** @type {import("esbuild").Plugin} */
+const externalKernelPlugin = {
+  name: "external-kernel",
+  setup(b) {
+    b.onResolve({ filter: /\/src\/(lmn|op|ssr)\.js$/ }, (args) => {
+      const m = args.path.match(/\/src\/(lmn|op|ssr)\.js$/);
+      return { path: `lmnop/${m?.[1] ?? "op"}`, external: true };
+    });
+  },
+};
+
 const ENTRIES = [
-  { name: "lmn", label: "`lmnop/lmn` (`src/lmn.js`)", entry: "src/lmn.js", budget: 2200 },
-  { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 1900 },
-  { name: "ssr", label: "`lmnop/ssr` (`src/ssr.js`)", entry: "src/ssr.js", budget: 2200 },
   {
-    name: "index",
-    label: "`lmnop` (`src/index.js`)",
-    entry: "src/index.js",
-    budget: MAX_BROTLI_BYTES,
+    name: "lmn",
+    label: "`lmnop/lmn` (`src/lmn.js`)",
+    entry: "src/lmn.js",
+    budget: 2200,
+    stage: false,
+  },
+  { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 1900, stage: false },
+  {
+    name: "ssr",
+    label: "`lmnop/ssr` (`src/ssr.js`)",
+    entry: "src/ssr.js",
+    budget: 2200,
+    stage: false,
+  },
+  {
+    name: "lmnop",
+    label: "`lmnop` (`src/lmnop.js`)",
+    entry: "src/lmnop.js",
+    budget: 5450,
+    stage: false,
+  },
+  {
+    name: "lay",
+    label: "`lmnop/lay` (`layar/src/lay.js`)",
+    entry: "layar/src/lay.js",
+    budget: 2600,
+    stage: true,
+  },
+  {
+    name: "ar",
+    label: "`lmnop/ar` (`layar/src/ar.js`)",
+    entry: "layar/src/ar.js",
+    budget: 2300,
+    stage: true,
+  },
+  {
+    name: "layar",
+    label: "`lmnop/layar` (`layar/src/layar.js`)",
+    entry: "layar/src/layar.js",
+    budget: 4400,
+    stage: true,
   },
 ];
 
@@ -42,6 +86,7 @@ for (const item of ENTRIES) {
     sourcemap: "external",
     format: "esm",
     target: "esnext",
+    plugins: item.stage ? [externalKernelPlugin] : [],
   });
 
   const jsBuf = readFileSync(outfile);

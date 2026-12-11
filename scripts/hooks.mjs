@@ -1,6 +1,13 @@
 // @ts-check
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { syncReadme } from "./sync-readme.mjs";
 
@@ -43,7 +50,7 @@ function installHooks() {
 }
 
 /** @param {boolean} [stagedOnly] */
-function verifyExertRules(stagedOnly = false) {
+export function verifyExertRules(stagedOnly = false) {
   const exertPath = resolve(ROOT, ".exert.jsonl");
   if (!existsSync(exertPath)) {
     throw new Error("Missing .exert.jsonl policy file at repository root.");
@@ -67,16 +74,55 @@ function verifyExertRules(stagedOnly = false) {
       `[X01] Runtime dependencies are forbidden in lmnop (found ${Object.keys(pkg.dependencies).join(", ")})`,
     );
   }
+  if (pkg.sideEffects !== false) {
+    throw new Error("[X01] package.json must set sideEffects: false");
+  }
+  if ((pkg.files ?? []).some((/** @type {string} */ f) => f.includes("widget"))) {
+    throw new Error("[X01] layar/widgets/ must remain dangling (excluded from package.json files)");
+  }
 
+  // Layer 1 (Kernel): lmn, op, ssr must have 0 cross-imports and 0 Node builtins
   for (const mod of ["src/lmn.js", "src/op.js", "src/ssr.js"]) {
     const code = readFileSync(resolve(ROOT, mod), "utf8");
-    if (/^\s*import\s+.*from\s+["']\.\/(lmn|op|ssr)\.js["']/m.test(code)) {
+    if (/^\s*import\s+.*from\s+/m.test(code)) {
       throw new Error(
-        `[X01] Cross-import detected inside ${mod}; lmn, op, and ssr must stay decoupled.`,
+        `[X01] Import detected inside kernel ${mod}; lmn, op, and ssr must stay zero-import.`,
       );
     }
     if (/from\s+["']node:|\bprocess\.|\bBuffer\b/.test(code)) {
       throw new Error(`[X02] Node-only builtin/global detected inside browser-safe ${mod}.`);
+    }
+  }
+
+  // Layer 2 (Stage): lay & ar may import kernel only, 0 cross-imports between lay & ar, ar stays zero-DOM
+  for (const mod of ["layar/src/ar.js", "layar/src/lay.js"]) {
+    const code = readFileSync(resolve(ROOT, mod), "utf8");
+    if (/^\s*import\s+.*from\s+["']\.\/(ar|lay)\.js["']/m.test(code)) {
+      throw new Error(`[X01] Cross-import detected inside ${mod}; lay and ar must stay decoupled.`);
+    }
+    if (/from\s+["']node:|\bprocess\.|\bBuffer\b/.test(code)) {
+      throw new Error(`[X02] Node-only builtin/global detected inside browser-safe ${mod}.`);
+    }
+  }
+
+  const arCode = readFileSync(resolve(ROOT, "layar/src/ar.js"), "utf8");
+  if (
+    /lmn\.js["']/.test(arCode) ||
+    /\b(window|HTMLElement|customElements|ResizeObserver)\b/.test(arCode)
+  ) {
+    throw new Error("[X01] layar/src/ar.js must remain zero-DOM.");
+  }
+
+  const widgetsDir = resolve(ROOT, "layar/widgets");
+  if (existsSync(widgetsDir)) {
+    for (const file of readdirSync(widgetsDir)) {
+      if (!file.endsWith(".js")) continue;
+      const wSrc = readFileSync(resolve(widgetsDir, file), "utf8");
+      if (/^\s*import\s+/m.test(wSrc)) {
+        throw new Error(
+          `[X01] layar/widgets/${file} must use injected ctx (zero runtime imports).`,
+        );
+      }
     }
   }
 
@@ -127,28 +173,30 @@ function checkCommitMsg(msgFile) {
 
 const cmd = process.argv[2] ?? "verify";
 
-if (cmd === "install") {
-  installHooks();
-} else if (cmd === "verify") {
-  verifyExertRules(false);
-} else if (cmd === "pre-commit") {
-  run("npm", ["run", "size"]);
-  const updatedReadme = syncReadme({ write: true, requireAllBenchmarks: true });
-  if (updatedReadme) {
-    run("git", ["add", "--", "README.md"]);
+if (import.meta.url === `file://${process.argv[1]}`) {
+  if (cmd === "install") {
+    installHooks();
+  } else if (cmd === "verify") {
+    verifyExertRules(false);
+  } else if (cmd === "pre-commit") {
+    run("npm", ["run", "size"]);
+    const updatedReadme = syncReadme({ write: true, requireAllBenchmarks: true });
+    if (updatedReadme) {
+      run("git", ["add", "--", "README.md"]);
+    }
+    verifyExertRules(true);
+    const staged = listGitFiles(true).filter((f) => /\.(?:m?js|d\.ts|json|html|md)$/.test(f));
+    if (staged.length > 0) {
+      run("npx", ["biome", "check", "--write", ...staged]);
+      run("git", ["add", "--", ...staged]);
+    }
+    run("npm", ["run", "typecheck"]);
+  } else if (cmd === "commit-msg") {
+    checkCommitMsg(process.argv[3]);
+  } else if (cmd === "pre-push") {
+    run("npm", ["run", "actions:check"]);
+    run("npm", ["run", "check"]);
+  } else {
+    throw new Error(`Unknown hooks command "${cmd}"`);
   }
-  verifyExertRules(true);
-  const staged = listGitFiles(true).filter((f) => /\.(?:m?js|d\.ts|json|html|md)$/.test(f));
-  if (staged.length > 0) {
-    run("npx", ["biome", "check", "--write", ...staged]);
-    run("git", ["add", "--", ...staged]);
-  }
-  run("npm", ["run", "typecheck"]);
-} else if (cmd === "commit-msg") {
-  checkCommitMsg(process.argv[3]);
-} else if (cmd === "pre-push") {
-  run("npm", ["run", "actions:check"]);
-  run("npm", ["run", "check"]);
-} else {
-  throw new Error(`Unknown hooks command "${cmd}"`);
 }

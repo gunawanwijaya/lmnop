@@ -1,7 +1,7 @@
 {
   "name": "lmnop",
-  "version": "0.3.0",
-  "description": "Lightweight zero-VDOM DOM, SSR, template, slot, and reactive op library",
+  "version": "0.4.0",
+  "description": "Lightweight zero-VDOM DOM, SSR, template, slot, reactive op, and spatial screen stage library",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -14,24 +14,37 @@
   },
   "exports": {
     ".": {
-      "types": "./src/index.d.ts",
-      "import": "./src/index.js"
+      "types": "./src/lmnop.d.ts",
+      "import": "./src/lmnop.js"
     },
     "./lmn": {
-      "types": "./src/index.d.ts",
+      "types": "./src/lmnop.d.ts",
       "import": "./src/lmn.js"
     },
     "./op": {
-      "types": "./src/index.d.ts",
+      "types": "./src/lmnop.d.ts",
       "import": "./src/op.js"
     },
     "./ssr": {
-      "types": "./src/index.d.ts",
+      "types": "./src/lmnop.d.ts",
       "import": "./src/ssr.js"
+    },
+    "./layar": {
+      "types": "./layar/src/layar.d.ts",
+      "import": "./layar/src/layar.js"
+    },
+    "./lay": {
+      "types": "./layar/src/layar.d.ts",
+      "import": "./layar/src/lay.js"
+    },
+    "./ar": {
+      "types": "./layar/src/layar.d.ts",
+      "import": "./layar/src/ar.js"
     }
   },
   "files": [
-    "src"
+    "src",
+    "layar/src"
   ],
   "scripts": {
     "prepare": "node scripts/hooks.mjs install",
@@ -41,18 +54,17 @@
     "typecheck": "tsc -p tsconfig.json",
     "sync": "node scripts/sync-readme.mjs --write",
     "verify": "node scripts/hooks.mjs verify",
-    "test": "node --test tests/*.test.mjs",
-    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.mjs",
-    "size": "node tests/bench-size.mjs",
-    "bench": "node tests/bench-cdp.mjs",
-    "bench:op": "node tests/bench-op.mjs",
-    "bench:ssr": "node tests/bench-ssr.mjs",
-    "bench:krausest": "node tests/bench-krausest-cdp.mjs",
-    "bench:all": "npm run size && npm run bench:op && npm run bench:ssr && npm run bench && npm run bench:krausest && npm run sync",
+    "test": "node --test tests/node-*.test.mjs tests/cdp-*.test.mjs",
+    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-include=\"layar/src/ar.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/node-*.test.mjs tests/cdp-*.test.mjs",
+    "size": "node tests/node-all-size.bench.mjs",
+    "bench": "node tests/cdp-all.bench.mjs",
+    "bench:node": "node tests/node-all.bench.mjs",
+    "bench:krausest": "node tests/cdp-lmnop-krausest.bench.mjs",
+    "bench:all": "npm run size && npm run bench:node && npm run bench && npm run bench:krausest && npm run sync",
     "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run verify",
     "actions:pin": "node scripts/check-actions.mjs --write",
     "actions:check": "node scripts/check-actions.mjs",
-    "ci": "npm run actions:check && npm run check && npm run bench"
+    "ci": "npm run actions:check && npm run check && npm run bench:node && npm run bench"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

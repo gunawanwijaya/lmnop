@@ -359,8 +359,8 @@ function setSsrAttr(el, key, val) {
 
 /**
  * @param {unknown} source
- * @param {import("./index.d.ts").LmnAttrs<any> | null | undefined} attrs
- * @param {import("./index.d.ts").ChildrenOrSlots | undefined} childrenOrSlots
+ * @param {import("./lmnop.d.ts").LmnAttrs<any> | null | undefined} attrs
+ * @param {import("./lmnop.d.ts").ChildrenOrSlots | undefined} childrenOrSlots
  * @param {number} [cloneOffset]
  * @returns {SsrEl}
  */
@@ -418,14 +418,14 @@ function buildOrMutateSsrOne(source, attrs, childrenOrSlots, cloneOffset = 0) {
 
 /**
  * Zero-dependency server-side HTML/SVG/template builder preserving `[data-lmn]` slots for client hydration.
- * @type {import("./index.d.ts").SsrFn}
+ * @type {import("./lmnop.d.ts").SsrFn}
  */
 export const ssr = /** @type {any} */ (
   Object.assign(
     function ssrBase(
       /** @type {unknown} */ source,
-      /** @type {import("./index.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
-      /** @type {import("./index.d.ts").ChildrenOrSlots | undefined} */ childrenOrSlots,
+      /** @type {import("./lmnop.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
+      /** @type {import("./lmnop.d.ts").ChildrenOrSlots | undefined} */ childrenOrSlots,
     ) {
       if (Array.isArray(source)) {
         if (source.length === 0) return [];

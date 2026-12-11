@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en" data-theme="slate">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>layar — Responsive Mobile-First &amp; Hot-Swap</title>
+    <script type="importmap">
+    {
+      "imports": {
+        "lmnop/lmn": "/src/lmn.js",
+        "lmnop/op": "/src/op.js",
+        "lmnop/layar": "/layar/src/layar.js",
+        "lmnop/lay": "/layar/src/lay.js",
+        "lmnop/ar": "/layar/src/ar.js"
+      }
+    }
+    </script>
+    <style>
+    /* Theme 1: Slate (default) */
+    :root,
+    [data-theme="slate"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --fg: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+    /* Theme 2: Paper (high-contrast daylight) */
+    [data-theme="paper"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #cbd5e1;
+      --fg: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px / 1.5 system-ui,
+        sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      padding: 1rem;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    button {
+      background: var(--surface);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--accent);
+    }
+    .tag {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    /* Mobile-first: default single-column `compact` view */
+    lay-ar {
+      --lay-view: compact;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    lay-ar[data-display="grid"] {
+      display: grid;
+      grid-template-columns: 1fr;
+    }
+    lay-ar > section[data-pane] {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    /* Desktop breakpoint: CSS automatically morphs `<lay-ar>` into `wide` view */
+    @media (min-width: 760px) {
+      lay-ar {
+        --lay-view: wide;
+      }
+      lay-ar[data-display="grid"] {
+        grid-template-columns: 2fr 1fr;
+      }
+    }
+    .nested-stage {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+    .nested-stage > section {
+      flex: 1;
+      padding: 0.5rem;
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+    }
+    </style>
+  </head>
+  <body>
+    <header>
+      <button id="btn-view" type="button">Toggle View (compact / wide)</button>
+      <button id="btn-swap" type="button">Hot-Swap Main Pane</button>
+      <button id="btn-theme" type="button">Switch CSS Theme</button>
+      <span class="tag" id="status-tag">resize window or click buttons</span>
+    </header>
+    <main id="app"></main>
+
+    <script type="module">
+    import { lay } from "lmnop/layar";
+
+    const kpiCard =
+      (label, value) =>
+      ({ lmn, bind, scope }) =>
+        lmn("div", null, [
+          lmn("small", { style: "color:var(--muted)" }, label),
+          lmn("div", {
+            style: "font-size:1.25rem;font-weight:700",
+            do: (el) =>
+              bind(() => {
+                el.textContent = `${value} (${scope.region})`;
+              }),
+          }),
+        ]);
+
+    const mainSummary = ({ lmn, bind, view, scope }) =>
+      lmn("div", null, [
+        lmn("h3", { style: "margin:0 0 0.5rem" }, "Summary Pane (Survives View Morph)"),
+        lmn("p", {
+          style: "margin:0;color:var(--muted)",
+          do: (el) =>
+            bind(() => {
+              el.textContent = `Region: ${scope.region} · Density: ${view.dense ? "compact" : "comfortable"}`;
+            }),
+        }),
+      ]);
+
+    const mainTable = ({ lmn, scope, bind }) =>
+      lmn("div", null, [
+        lmn("h3", { style: "margin:0 0 0.5rem" }, "Hot-Swapped Table Widget"),
+        lmn("pre", {
+          style: "margin:0;color:var(--accent)",
+          do: (el) =>
+            bind(() => {
+              el.textContent = JSON.stringify({ region: scope.region, mode: "table" }, null, 2);
+            }),
+        }),
+      ]);
+
+    // Nested LaySpec inherits `scope` reactively from the parent stage
+    const nestedMetrics = {
+      views: { strip: { $display: "flex", a: { index: 0 }, b: { index: 1 } } },
+      panes: {
+        a: { use: kpiCard("Orders/min", "142") },
+        b: { use: kpiCard("P95 Latency", "38ms") },
+      },
+    };
+
+    const stage = lay(
+      {
+        views: {
+          compact: { $display: "flex", main: { index: 0, dense: true }, metrics: { index: 1 } },
+          wide: {
+            $display: "grid",
+            main: { index: 0, dense: false },
+            sidebar: { index: 1 },
+            metrics: { index: 2 },
+          },
+        },
+        panes: {
+          main: { use: mainSummary },
+          sidebar: {
+            use: ({ lmn, scope }) =>
+              lmn("div", null, [
+                lmn("h4", { style: "margin:0 0 0.5rem" }, "Desktop-Only Sidebar"),
+                lmn(
+                  "button",
+                  {
+                    type: "button",
+                    do: (btn) =>
+                      btn.addEventListener("click", () => {
+                        scope.region = scope.region === "id-jkt" ? "sg-sin" : "id-jkt";
+                      }),
+                  },
+                  "Switch Region Scope",
+                ),
+              ]),
+          },
+          metrics: { use: nestedMetrics },
+        },
+      },
+      {},
+      { view: window.innerWidth >= 760 ? "wide" : "compact", scope: { region: "id-jkt" } },
+    );
+
+    document.getElementById("app").replaceChildren(stage);
+    await stage.ready;
+
+    let swapped = false;
+    document.getElementById("btn-view").addEventListener("click", () => {
+      stage.view = stage.view === "wide" ? "compact" : "wide";
+      document.getElementById("status-tag").textContent = `active view: ${stage.view}`;
+    });
+    document.getElementById("btn-swap").addEventListener("click", async () => {
+      swapped = !swapped;
+      await stage.swap("main", swapped ? mainTable : mainSummary);
+    });
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "paper" ? "slate" : "paper";
+      document.documentElement.dataset.theme = next;
+    });
+    </script>
+  </body>
+</html>

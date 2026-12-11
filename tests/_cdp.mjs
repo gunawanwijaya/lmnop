@@ -6,6 +6,16 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, resolve, sep } from "node:path";
 
+/**
+ * @typedef {{
+ *   Nodes: number,
+ *   JSEventListeners: number,
+ *   JSHeapUsedSize: number,
+ *   LayoutCount: number,
+ *   RecalcStyleCount: number,
+ * }} CdpSnapshot
+ */
+
 /** @returns {string} */
 export function findChromeBinary() {
   if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) {
@@ -42,34 +52,35 @@ export function findChromeBinary() {
   throw new Error("No Chrome/Chromium binary found. Set CHROME_BIN=/path/to/chromium.");
 }
 
+/** @param {string} pathname */
+function mimeFor(pathname) {
+  const ext = extname(pathname);
+  if (ext === ".json") return "application/json; charset=utf-8";
+  if (ext === ".js" || ext === ".mjs") return "text/javascript; charset=utf-8";
+  if (ext === ".html") return "text/html; charset=utf-8";
+  return "text/plain; charset=utf-8";
+}
+
 /**
- * Serve `/src/*` and custom route map over loopback HTTP.
  * @param {string} projectRoot
  * @param {Record<string, string>} pages
  */
 export function startLocalServer(projectRoot, pages) {
-  const srcRoot = resolve(projectRoot, "src");
+  const allowedRoots = ["src", "layar", "tests", "node_modules"].map((d) =>
+    resolve(projectRoot, d),
+  );
   const server = createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     if (Object.hasOwn(pages, reqUrl.pathname)) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.writeHead(200, { "content-type": mimeFor(reqUrl.pathname) });
       res.end(pages[reqUrl.pathname]);
       return;
     }
-    if (reqUrl.pathname.startsWith("/src/")) {
-      const targetPath = resolve(projectRoot, `.${reqUrl.pathname}`);
-      if (!targetPath.startsWith(`${srcRoot}${sep}`)) {
-        res.writeHead(403);
-        res.end("Forbidden");
-        return;
-      }
+    const targetPath = resolve(projectRoot, `.${reqUrl.pathname}`);
+    if (allowedRoots.some((root) => targetPath.startsWith(`${root}${sep}`))) {
       try {
         const body = await readFile(targetPath);
-        const mime =
-          extname(targetPath) === ".js"
-            ? "text/javascript; charset=utf-8"
-            : "text/plain; charset=utf-8";
-        res.writeHead(200, { "content-type": mime });
+        res.writeHead(200, { "content-type": mimeFor(targetPath) });
         res.end(body);
         return;
       } catch {
@@ -148,7 +159,6 @@ export async function connectCdp(wsUrl) {
 }
 
 /**
- * Compute exact line, function, and branch coverage percentages from V8 `ScriptCoverage` on `sourceText`.
  * @param {string} sourceText
  * @param {{ functions: Array<{ functionName: string, ranges: Array<{ startOffset: number, endOffset: number, count: number }> }> }} scriptCov
  */
@@ -229,15 +239,23 @@ export function computeV8Coverage(sourceText, scriptCov) {
 }
 
 /**
- * Run an async callback against a real headless Chromium tab with V8 Precise Coverage enabled.
  * @template T
  * @param {Record<string, string>} pages
- * @param {string} entryPath
- * @param {(ctx: { origin: string, evalPage: <R>(expr: string) => Promise<R>, takeCoverage: (urlSuffix: string) => Promise<any> }) => Promise<T>} fn
+ * @param {(ctx: {
+ *   chromeBin: string,
+ *   origin: string,
+ *   openTab: (entryPath: string, opts?: { coverage?: boolean }) => Promise<{
+ *     evalPage: <R>(expr: string) => Promise<R>,
+ *     callModule: <R>(moduleUrl: string, exportName?: string, ...args: unknown[]) => Promise<R>,
+ *     snapshotMetrics: (gc?: boolean) => Promise<CdpSnapshot>,
+ *     takeCoverage: (urlSuffix: string) => Promise<any>,
+ *     closeTab: () => Promise<void>
+ *   }>
+ * }) => Promise<T>} fn
  */
-export async function withChromiumPage(pages, entryPath, fn) {
+export async function withChromiumBrowser(pages, fn) {
   const chromeBin = findChromeBinary();
-  const profileDir = mkdtempSync(resolve(tmpdir(), "lmnop-cdp-test-"));
+  const profileDir = mkdtempSync(resolve(tmpdir(), "lmnop-cdp-"));
   const server = await startLocalServer(process.cwd(), pages);
 
   const args = [
@@ -248,9 +266,11 @@ export async function withChromiumPage(pages, entryPath, fn) {
     "--no-default-browser-check",
     "--disable-background-networking",
     "--disable-extensions",
+    "--disable-sync",
     "--disable-gpu",
     "--disable-dev-shm-usage",
     "--mute-audio",
+    "--js-flags=--expose-gc",
   ];
   if (process.env.CI || process.env.CHROME_NO_SANDBOX === "1" || process.getuid?.() === 0) {
     args.push("--no-sandbox", "--disable-setuid-sandbox");
@@ -284,51 +304,114 @@ export async function withChromiumPage(pages, entryPath, fn) {
 
     cdp = await connectCdp(String(wsUrl));
     const client = cdp;
-    const created = await client.send("Target.createTarget", { url: "about:blank" });
-    const attached = await client.send("Target.attachToTarget", {
-      targetId: String(created.targetId),
-      flatten: true,
-    });
-    const sessionId = String(attached.sessionId);
-
-    await client.send("Runtime.enable", {}, sessionId);
-    await client.send("Page.enable", {}, sessionId);
-    await client.send("Profiler.enable", {}, sessionId);
-    await client.send(
-      "Profiler.startPreciseCoverage",
-      { callCount: true, detailed: true },
-      sessionId,
-    );
-
-    await client.send("Page.navigate", { url: `${server.origin}${entryPath}` }, sessionId);
 
     /**
-     * @template R
-     * @param {string} expression
-     * @returns {Promise<R>}
+     * @param {string} entryPath
+     * @param {{ coverage?: boolean }} [opts]
      */
-    const evalPage = async (expression) => {
-      const out = await client.send(
-        "Runtime.evaluate",
-        { expression, awaitPromise: true, returnByValue: true },
-        sessionId,
-      );
-      if (out.exceptionDetails) {
-        throw new Error(`Browser exception: ${JSON.stringify(out.exceptionDetails)}`);
+    const openTab = async (entryPath, opts = {}) => {
+      const created = await client.send("Target.createTarget", { url: "about:blank" });
+      const targetId = String(created.targetId);
+      const attached = await client.send("Target.attachToTarget", { targetId, flatten: true });
+      const sessionId = String(attached.sessionId);
+
+      await client.send("Runtime.enable", {}, sessionId);
+      await client.send("Page.enable", {}, sessionId);
+      if (opts.coverage !== false) {
+        await client.send("Profiler.enable", {}, sessionId);
+        await client.send(
+          "Profiler.startPreciseCoverage",
+          { callCount: true, detailed: true },
+          sessionId,
+        );
       }
-      const resObj = /** @type {{ value?: R }} */ (out.result ?? {});
-      return /** @type {R} */ (resObj.value);
+
+      let metricsEnabled = false;
+      await client.send("Page.navigate", { url: `${server.origin}${entryPath}` }, sessionId);
+
+      /**
+       * @template R
+       * @param {string} expression
+       * @returns {Promise<R>}
+       */
+      const evalPage = async (expression) => {
+        const out = await client.send(
+          "Runtime.evaluate",
+          { expression, awaitPromise: true, returnByValue: true },
+          sessionId,
+        );
+        if (out.exceptionDetails) {
+          throw new Error(`Browser exception: ${JSON.stringify(out.exceptionDetails)}`);
+        }
+        const resObj = /** @type {{ value?: R }} */ (out.result ?? {});
+        return /** @type {R} */ (resObj.value);
+      };
+
+      await evalPage(`new Promise((ok) => {
+        const check = () => {
+          if (location.origin === ${JSON.stringify(server.origin)} && document.readyState === "complete") ok(true);
+          else setTimeout(check, 5);
+        };
+        check();
+      })`);
+
+      /**
+       * @template R
+       * @param {string} moduleUrl
+       * @param {string} [exportName]
+       * @param {unknown[]} callArgs
+       * @returns {Promise<R>}
+       */
+      const callModule = (moduleUrl, exportName = "runSuite", ...callArgs) =>
+        evalPage(
+          `import(${JSON.stringify(moduleUrl)}).then((m) => m[${JSON.stringify(exportName)}](...${JSON.stringify(callArgs)}))`,
+        );
+
+      /**
+       * @param {boolean} [gc]
+       * @returns {Promise<CdpSnapshot>}
+       */
+      const snapshotMetrics = async (gc = true) => {
+        if (!metricsEnabled) {
+          await client.send("Performance.enable", { timeDomain: "timeTicks" }, sessionId);
+          await client.send("HeapProfiler.enable", {}, sessionId);
+          metricsEnabled = true;
+        }
+        if (gc) {
+          await client.send("HeapProfiler.collectGarbage", {}, sessionId);
+          await evalPage("new Promise((r) => setTimeout(r, 12))");
+          await client.send("HeapProfiler.collectGarbage", {}, sessionId);
+        }
+        const raw = await client.send("Performance.getMetrics", {}, sessionId);
+        const list = /** @type {Array<{ name: string, value: number }>} */ (raw.metrics ?? []);
+        /** @type {Record<string, number>} */
+        const map = {};
+        for (const item of list) map[item.name] = item.value;
+        return {
+          Nodes: map.Nodes ?? 0,
+          JSEventListeners: map.JSEventListeners ?? 0,
+          JSHeapUsedSize: map.JSHeapUsedSize ?? 0,
+          LayoutCount: map.LayoutCount ?? 0,
+          RecalcStyleCount: map.RecalcStyleCount ?? 0,
+        };
+      };
+
+      /** @param {string} urlSuffix */
+      const takeCoverage = async (urlSuffix) => {
+        const snap = /** @type {{ result?: Array<any> }} */ (
+          await client.send("Profiler.takePreciseCoverage", {}, sessionId)
+        );
+        return (snap.result ?? []).find((entry) => String(entry.url).endsWith(urlSuffix)) ?? null;
+      };
+
+      const closeTab = async () => {
+        await client.send("Target.closeTarget", { targetId });
+      };
+
+      return { evalPage, callModule, snapshotMetrics, takeCoverage, closeTab };
     };
 
-    /** @param {string} urlSuffix */
-    const takeCoverage = async (urlSuffix) => {
-      const snap = /** @type {{ result?: Array<any> }} */ (
-        await client.send("Profiler.takePreciseCoverage", {}, sessionId)
-      );
-      return (snap.result ?? []).find((entry) => String(entry.url).endsWith(urlSuffix)) ?? null;
-    };
-
-    return await fn({ origin: server.origin, evalPage, takeCoverage });
+    return await fn({ chromeBin, origin: server.origin, openTab });
   } finally {
     cdp?.close();
     if (proc.exitCode === null) {

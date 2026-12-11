@@ -15,5 +15,13 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.js", "src/**/*.d.ts", "scripts/**/*.mjs", "tests/**/*.mjs"]
+  "include": [
+    "src/**/*.js",
+    "src/**/*.d.ts",
+    "layar/src/**/*.js",
+    "layar/src/**/*.d.ts",
+    "layar/widgets/**/*.js",
+    "scripts/**/*.mjs",
+    "tests/**/*.mjs"
+  ]
 }

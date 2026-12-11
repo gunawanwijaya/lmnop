@@ -1,33 +1,24 @@
 // @ts-check
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseDefinitions } from "./parser-definition.mjs";
+import { CACHE_ROOT, ensureFragmentsDir, FRAGMENTS_DIR } from "./paths.mjs";
 
 const ROOT = process.cwd();
 const README_PATH = resolve(ROOT, "README.md");
 const EXERT_PATH = resolve(ROOT, ".exert.jsonl");
-const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/bench-size.mjs");
-export const CACHE_ROOT = resolve(ROOT, "node_modules/.cache/lmnop");
-export const FRAGMENTS_DIR = resolve(CACHE_ROOT, "fragments");
+const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/node-all-size.bench.mjs");
 
-export function ensureFragmentsDir() {
-  mkdirSync(FRAGMENTS_DIR, { recursive: true });
-  return FRAGMENTS_DIR;
-}
+export { CACHE_ROOT, ensureFragmentsDir, FRAGMENTS_DIR };
 
-/**
- * Truncate `<filename>` inside `fragments/` at the start of a benchmark run
- * so an interrupted or crashed run leaves an empty file that `pre-commit` rejects.
- * @param {string} filename
- */
+/** @param {string} filename */
 export function beginFragment(filename) {
   const dir = ensureFragmentsDir();
   writeFileSync(resolve(dir, filename), "", "utf8");
 }
 
 /**
- * Format Markdown snippet canonically with Biome and write `fragments/<filename>`.
  * @param {string} filename
  * @param {string} markdown
  */
@@ -44,11 +35,7 @@ export function writeFragment(filename, markdown) {
   writeFileSync(resolve(dir, filename), `${formatted}\n`, "utf8");
 }
 
-/**
- * Safely format a Markdown table cell for GFM.
- * @param {string | number} val
- * @returns {string}
- */
+/** @param {string | number} val */
 function escapeCell(val) {
   const singleLine = String(val ?? "")
     .replace(/\r?\n/g, " ")
@@ -72,11 +59,9 @@ function escapeCell(val) {
 }
 
 /**
- * Render an array of row objects into a Markdown pipe table.
  * @param {string[]} columns
  * @param {Array<Record<string, string | number>>} rows
  * @param {Array<"left" | "right">} [align]
- * @returns {string}
  */
 export function renderMarkdownTable(columns, rows, align = []) {
   const sep = columns.map((_, i) => (align[i] === "right" ? "---:" : ":---"));
@@ -88,24 +73,22 @@ export function renderMarkdownTable(columns, rows, align = []) {
   return lines.join("\n");
 }
 
-/**
- * Parse canonical Brotli byte budgets from `tests/bench-size.mjs`.
- * @returns {{ lmn: number, op: number, ssr: number, index: number }}
- */
 function readCanonicalBudgets() {
   const src = readFileSync(SIZE_SCRIPT_PATH, "utf8");
-  const maxMatch = src.match(/MAX_BROTLI_BYTES\s*=\s*(\d+)/);
-  const lmnMatch = src.match(/name:\s*"lmn"[\s\S]*?budget:\s*(\d+)/);
-  const opMatch = src.match(/name:\s*"op"[\s\S]*?budget:\s*(\d+)/);
-  const ssrMatch = src.match(/name:\s*"ssr"[\s\S]*?budget:\s*(\d+)/);
-  if (!maxMatch || !lmnMatch || !opMatch || !ssrMatch) {
-    throw new Error("[X08] Could not parse Brotli budgets from tests/bench-size.mjs.");
-  }
+  /** @param {string} name */
+  const pick = (name) => {
+    const m = src.match(new RegExp(`name:\\s*"${name}"[\\s\\S]*?budget:\\s*(\\d+)`));
+    if (!m) throw new Error(`[X08] Missing budget for "${name}" in tests/node-all-size.bench.mjs.`);
+    return Number(m[1]);
+  };
   return {
-    lmn: Number(lmnMatch[1]),
-    op: Number(opMatch[1]),
-    ssr: Number(ssrMatch[1]),
-    index: Number(maxMatch[1]),
+    lmn: pick("lmn"),
+    op: pick("op"),
+    ssr: pick("ssr"),
+    lmnop: pick("lmnop"),
+    lay: pick("lay"),
+    ar: pick("ar"),
+    layar: pick("layar"),
   };
 }
 
@@ -117,10 +100,9 @@ function formatKB(bytes) {
 function generateRepoFragments() {
   const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
 
-  // 1. exports.md (from package.json "exports")
   const exportRows = Object.entries(pkg.exports ?? {}).map(([subpath, target]) => {
     const spec = subpath === "." ? pkg.name : `${pkg.name}/${subpath.slice(2)}`;
-    const imp = typeof target === "string" ? target : target.import;
+    const imp = typeof target === "string" ? target : (target.import ?? target.default);
     const types = typeof target === "string" ? "—" : target.types;
     return {
       "Import Specifier": `\`${spec}\``,
@@ -133,15 +115,27 @@ function generateRepoFragments() {
     renderMarkdownTable(["Import Specifier", "Runtime Entry", "Type Declarations"], exportRows),
   );
 
-  // 2. definitions.md (via scripts/parser-definition.mjs)
-  const dtsText = readFileSync(resolve(ROOT, "src/index.d.ts"), "utf8");
-  const defRows = parseDefinitions(dtsText);
+  const kernelDts = readFileSync(resolve(ROOT, "src/lmnop.d.ts"), "utf8");
   writeFragment(
     "definitions.md",
-    renderMarkdownTable(["Symbol", "Kind", "Signature", "Description"], defRows),
+    renderMarkdownTable(
+      ["Symbol", "Kind", "Signature", "Description"],
+      parseDefinitions(kernelDts, "src/lmnop.d.ts"),
+    ),
   );
 
-  // 3. scripts.md (from package.json "scripts")
+  const layarDtsPath = resolve(ROOT, "layar/src/layar.d.ts");
+  if (existsSync(layarDtsPath)) {
+    const layarDts = readFileSync(layarDtsPath, "utf8");
+    writeFragment(
+      "definitions-layar.md",
+      renderMarkdownTable(
+        ["Symbol", "Kind", "Signature", "Description"],
+        parseDefinitions(layarDts, "layar/src/layar.d.ts"),
+      ),
+    );
+  }
+
   const scriptsObj = /** @type {Record<string, string>} */ (pkg.scripts ?? {});
   const scriptRows = Object.entries(scriptsObj).map(([name, cmd]) => ({
     Script: name === "prepare" ? "`npm install` (`prepare`)" : `\`npm run ${name}\``,
@@ -151,15 +145,14 @@ function generateRepoFragments() {
 }
 
 /**
- * Sync or verify `.exert.jsonl` X03 rule against `tests/bench-size.mjs` budgets.
- * @param {{ lmn: number, op: number, ssr: number, index: number }} budgets
+ * @param {ReturnType<typeof readCanonicalBudgets>} budgets
  * @param {boolean} write
  */
 function syncExertBudgets(budgets, write) {
   if (!existsSync(EXERT_PATH)) return false;
   const raw = readFileSync(EXERT_PATH, "utf8");
   const lines = raw.trim().split("\n");
-  const expectedRule = `Minified+brotli bundles must stay <= ${budgets.index} B (index), <= ${budgets.lmn} B (lmn), <= ${budgets.op} B (op), and <= ${budgets.ssr} B (ssr) with external source maps under node_modules/.cache/lmnop/bundle/.`;
+  const expectedRule = `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.lmn} B (lmn), <= ${budgets.op} B (op), <= ${budgets.ssr} B (ssr), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), and <= ${budgets.ar} B (ar) with external source maps under node_modules/.cache/lmnop/bundle/.`;
 
   let changed = false;
   const nextLines = lines.map((line) => {
@@ -167,7 +160,7 @@ function syncExertBudgets(budgets, write) {
     if (obj.id === "X03" && obj.rule !== expectedRule) {
       if (!write) {
         throw new Error(
-          `[X08] .exert.jsonl X03 rule is out of sync with tests/bench-size.mjs budgets. Run "npm run sync".`,
+          `[X08] .exert.jsonl X03 rule is out of sync with tests/node-all-size.bench.mjs budgets. Run "npm run sync".`,
         );
       }
       obj.rule = expectedRule;
@@ -179,15 +172,14 @@ function syncExertBudgets(budgets, write) {
 
   if (changed) {
     writeFileSync(EXERT_PATH, `${nextLines.join("\n")}\n`, "utf8");
-    console.log("[sync-readme] updated .exert.jsonl X03 budgets from tests/bench-size.mjs");
+    console.log(
+      "[sync-readme] updated .exert.jsonl X03 budgets from tests/node-all-size.bench.mjs",
+    );
   }
   return changed;
 }
 
-/**
- * Sync or check `README.md` and `.exert.jsonl` against `tests/bench-size.mjs` and `fragments/*.md`.
- * @param {{ write: boolean, requireAllBenchmarks: boolean }} opts
- */
+/** @param {{ write: boolean, requireAllBenchmarks: boolean }} opts */
 export function syncReadme({ write, requireAllBenchmarks }) {
   const fragDir = ensureFragmentsDir();
   generateRepoFragments();
@@ -201,26 +193,24 @@ export function syncReadme({ write, requireAllBenchmarks }) {
   let readme = readFileSync(README_PATH, "utf8");
   let mutated = false;
 
-  // Sync Brotli Budgets badge in README.md
-  const expectedBadge = `[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D${formatKB(budgets.lmn)}%20lmn%20%7C%20%3C%3D${formatKB(budgets.op)}%20op%20%7C%20%3C%3D${formatKB(budgets.ssr)}%20ssr-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
+  const expectedBadge = `[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D${formatKB(budgets.lmn)}%20lmn%20%7C%20%3C%3D${formatKB(budgets.op)}%20op%20%7C%20%3C%3D${formatKB(budgets.ssr)}%20ssr%20%7C%20%3C%3D${formatKB(budgets.layar)}%20layar-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
   const badgeRe = /\[!\[Brotli Budgets\]\([^)]+\)\]\(#1-bundle-size-breakdown-bench-sizemd\)/;
   if (badgeRe.test(readme) && !readme.includes(expectedBadge)) {
     if (!write) {
       throw new Error(
-        `[X08] README.md Brotli Budgets badge is out of sync with tests/bench-size.mjs. Run "npm run sync".`,
+        `[X08] README.md Brotli Budgets badge is out of sync with tests/node-all-size.bench.mjs. Run "npm run sync".`,
       );
     }
     readme = readme.replace(badgeRe, expectedBadge);
     mutated = true;
   }
 
-  // Sync X03 bullet in README.md
-  const expectedX03 = `- **\`X03\` Brotli Budgets & External Maps:** \`index <= ${budgets.index.toLocaleString()} B\`, \`lmn <= ${budgets.lmn.toLocaleString()} B\`, \`op <= ${budgets.op.toLocaleString()} B\`, \`ssr <= ${budgets.ssr.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
+  const expectedX03 = `- **\`X03\` Brotli Budgets & External Maps:** \`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`lmn <= ${budgets.lmn.toLocaleString()} B\`, \`op <= ${budgets.op.toLocaleString()} B\`, \`ssr <= ${budgets.ssr.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, \`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
   const x03Re = /^- \*\*`X03` Brotli Budgets & External Maps:\*\* .+$/m;
   if (x03Re.test(readme) && !readme.includes(expectedX03)) {
     if (!write) {
       throw new Error(
-        `[X08] README.md X03 Brotli Budgets line is out of sync with tests/bench-size.mjs. Run "npm run sync".`,
+        `[X08] README.md X03 Brotli Budgets line is out of sync with tests/node-all-size.bench.mjs. Run "npm run sync".`,
       );
     }
     readme = readme.replace(x03Re, expectedX03);
@@ -274,10 +264,10 @@ export function syncReadme({ write, requireAllBenchmarks }) {
       continue;
     }
 
-    // Timing benchmarks vary across machines/CI runs; in check mode, only enforce exact parity on deterministic fragments
     const isDeterministic =
       markerName === "exports.md" ||
       markerName === "definitions.md" ||
+      markerName === "definitions-layar.md" ||
       markerName === "scripts.md" ||
       markerName === "bench-size.md";
     if (!write && !isDeterministic) {

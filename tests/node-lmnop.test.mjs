@@ -1,7 +1,7 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
-import { op, ssr } from "../src/index.js";
+import { op, ssr } from "../src/lmnop.js";
 
 /** @param {number} seed */
 function mulberry32(seed) {
@@ -111,7 +111,6 @@ test("op: isolated unkeyed scopes, abort:false opt-out, keyed race cancellation,
   ]);
   assert.deepEqual([u1, u2], ["u1", "u2"]);
 
-  // `abort: false` allows two runs under the same key without cancelling the earlier one
   const [na1, na2] = await Promise.all([
     op(
       { key: "shared-no-abort", abort: false },
@@ -127,12 +126,7 @@ test("op: isolated unkeyed scopes, abort:false opt-out, keyed race cancellation,
   await op();
   assert.equal(await hanging, undefined);
 
-  /**
-   * @param {string} label
-   * @param {number} ms
-   * @param {boolean} [unabortable]
-   */
-  const dispatch = (label, ms, unabortable = false) =>
+  const dispatch = (/** @type {string} */ label, /** @type {number} */ ms, unabortable = false) =>
     op({ key: "search" }, ({ signal }) => {
       return new Promise((resolve, reject) => {
         const t = setTimeout(() => resolve(label), ms);
@@ -200,7 +194,6 @@ test("op: isolated unkeyed scopes, abort:false opt-out, keyed race cancellation,
   });
   assert.equal(joined, true);
 
-  // Genuine (non-AbortError) rejections inside sync fn, async fn, and track() must propagate
   await assert.rejects(
     () =>
       op(() => {
@@ -230,7 +223,6 @@ test("ssr: strict source checks, batch SlotMap + SsrNode cloning, duplicate Node
     assert.throws(() => ssr(/** @type {any} */ (bad)), TypeError);
   }
 
-  // Empty batch returns []; invalid target inside batch throws TypeError
   assert.deepEqual(ssr([]), []);
   assert.throws(() => ssr(/** @type {any} */ ([ssr("span"), null])), TypeError);
 
@@ -270,7 +262,6 @@ test("ssr: strict source checks, batch SlotMap + SsrNode cloning, duplicate Node
   assert.match(html, /<svg aria-hidden="true" class="ic"><use href="#icon-star"><\/use><\/svg>/);
   assert.equal(/** @type {any} */ (card).textContent.includes("Rp 18.000"), true);
 
-  // Batch SsrNode[] + SlotMap containing a shared SsrNode must clone across targets (never steal!)
   const sCard1 = ssr('<div><span data-lmn="badge"></span></div>');
   const sCard2 = ssr('<div><span data-lmn="badge"></span></div>');
   const sBadge = ssr("b", null, "NEW");
@@ -278,7 +269,6 @@ test("ssr: strict source checks, batch SlotMap + SsrNode cloning, duplicate Node
   assert.equal(String(sCard1), '<div><span data-lmn="badge"><b>NEW</b></span></div>');
   assert.equal(String(sCard2), '<div><span data-lmn="badge"><b>NEW</b></span></div>');
 
-  // Duplicate SsrNode reference in a single children array ([dup, dup] -> 2 children)
   const sDup = ssr("i", null, "x");
   assert.equal(String(ssr("div", null, [sDup, sDup])), "<div><i>x</i><i>x</i></div>");
 
@@ -301,7 +291,6 @@ test("ssr: strict source checks, batch SlotMap + SsrNode cloning, duplicate Node
 
   assert.equal(String(ssr("<span>a</span>tail")), "<div><span>a</span>tail</div>");
 
-  // Reparenting across distinct calls + replaceWith + non-plain object / Symbol negative warnings
   const child = ssr("em", null, "move-me");
   const p1 = ssr("div", null, [child]);
   const p2 = ssr("div", null, [child]);
@@ -344,7 +333,7 @@ test("ssr: strict source checks, batch SlotMap + SsrNode cloning, duplicate Node
   assert.throws(() => ssr("#icon-star"), /not registered/);
 });
 
-test("seeded fuzz: op prototype-key safety and 300 concurrent lane storms", async () => {
+test("seeded fuzz: op prototype-key safety and 200 concurrent lane storms", async () => {
   const rand = mulberry32(0x9e3779b9);
   await op({ state: { safe: 1 } }, async ({ state, bind }) => {
     let out = "";
@@ -393,7 +382,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   const pane = op.state({ unlocked: false, extra: "keep" }, { signal: paneAc.signal });
   const unguarded = op.state();
 
-  // Standalone state without signal supports addEventListener (boolean + options)
   let unguardedEvs = 0;
   unguarded.addEventListener(
     "change",
@@ -406,7 +394,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   unguarded.k = 1;
   assert.equal(unguardedEvs, 1);
 
-  // Dynamic conditional re-tracking across multiple op.state proxies + op.untrack
   let runs = 0;
   let observed = "";
   const dispose = op.bind(
@@ -423,20 +410,17 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   assert.equal(runs, 1);
   assert.equal(observed, "locked:keep");
 
-  // Untracked `scope.window` and currently-unreached `scope.lateKey` must NOT trigger re-run
   scope.window = "1h";
   scope.lateKey = "v2";
   await Promise.resolve();
   assert.equal(runs, 1);
 
-  // deleteProperty notifies subscribers (and deleting missing key is a safe no-op)
   delete (/** @type {any} */ (pane).extra);
   delete (/** @type {any} */ (pane).neverExisted);
   await Promise.resolve();
   assert.equal(runs, 2);
   assert.equal(observed, "locked:none");
 
-  // Flipping `pane.unlocked = true` dynamically subscribes to `scope.lateKey`
   pane.unlocked = true;
   await Promise.resolve();
   assert.equal(runs, 3);
@@ -447,7 +431,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   assert.equal(runs, 4);
   assert.equal(observed, "1h:v3");
 
-  // Flipping back to `false` unsubscribes `scope.lateKey`
   pane.unlocked = false;
   await Promise.resolve();
   assert.equal(runs, 5);
@@ -455,14 +438,12 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   await Promise.resolve();
   assert.equal(runs, 5);
 
-  // Manual dispose() (idempotent) detaches cleanly
   dispose();
   dispose();
   pane.unlocked = true;
   await Promise.resolve();
   assert.equal(runs, 5);
 
-  // Pre-aborted signal returns no-op immediately without running effect
   const dead = new AbortController();
   dead.abort();
   let deadRan = false;
@@ -474,7 +455,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   );
   assert.equal(deadRan, false);
 
-  // 2-arg op.bind with combined scope + opt signal
   let derivedCount = 0;
   await op({ signal: rootAc.signal }, ({ bind }) => {
     const optAc = new AbortController();
@@ -491,7 +471,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   await Promise.resolve();
   assert.equal(derivedCount, 1);
 
-  // Reading an already-aborted op.state inside a live op.bind auto-disposes cleanly
   const abortedState = op.state({ x: 1 }, { signal: dead.signal });
   let abortedApplied = 0;
   op.bind(
@@ -502,7 +481,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
   );
   assert.equal(abortedApplied, 0);
 
-  // Standalone 2-arg op.bind(getter, applyFn) with Object.is skip
   const standalone = op.state({ n: 1 });
   let standaloneHits = 0;
   const stopStandalone = op.bind(
@@ -511,10 +489,10 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
       standaloneHits += 1;
     },
   );
-  standalone.n = 2; // derived boolean stays `true` -> skipped
+  standalone.n = 2;
   await Promise.resolve();
   assert.equal(standaloneHits, 1);
-  standalone.n = -1; // derived boolean flips -> applied
+  standalone.n = -1;
   await Promise.resolve();
   assert.equal(standaloneHits, 2);
   stopStandalone();
@@ -524,7 +502,6 @@ test("op v0.3: standalone op.state, op.bind (dynamic re-track + dispose), op.unt
 });
 
 test("op v0.3 hardening: self-trigger guard, batch error isolation, cycle breaker, and bounded ssrMarkupCache", async () => {
-  // 1. Synchronous self-trigger guard: mutating read key inside same bind() does not re-queue itself
   const selfState = op.state({ n: 0 });
   let selfRuns = 0;
   const stopSelf = op.bind(() => {
@@ -536,7 +513,6 @@ test("op v0.3 hardening: self-trigger guard, batch error isolation, cycle breake
   assert.equal(selfState.n, 1);
   stopSelf();
 
-  // 2. Batch error isolation + reactive cycle breaker (caught cleanly via uncaughtException)
   const origListeners = process.listeners("uncaughtException");
   process.removeAllListeners("uncaughtException");
   /** @type {unknown[]} */
@@ -562,7 +538,6 @@ test("op v0.3 hardening: self-trigger guard, batch error isolation, cycle breake
     d1();
     d2();
 
-    // Ping-pong reactive cycle between two effects triggers RangeError cycle breaker
     const cyc = op.state({ a: 0, b: 0 });
     const c1 = op.bind(() => {
       if (cyc.a > 0) cyc.b = cyc.a;
@@ -582,7 +557,6 @@ test("op v0.3 hardening: self-trigger guard, batch error isolation, cycle breake
     for (const l of origListeners) process.on("uncaughtException", l);
   }
 
-  // 3. Bounded ssrMarkupCache FIFO eviction (>500 unique markup strings)
   for (let i = 0; i < 505; i += 1) {
     assert.equal(String(ssr(`<i>${i}</i>`)), `<i>${i}</i>`);
   }
@@ -603,7 +577,6 @@ test("op v0.3: dispose.mute(), debounce, and custom schedule", async () => {
     siblingRuns += 1;
   });
 
-  // Self-write inside mute() suppresses only stopSelf while keeping its subscriptions intact
   const mutedVal = stopSelf.mute(() => {
     st.a = 2;
     return "ok";
@@ -613,14 +586,12 @@ test("op v0.3: dispose.mute(), debounce, and custom schedule", async () => {
   assert.equal(selfRuns, 1);
   assert.equal(siblingRuns, 2);
 
-  // Subscriptions survived mute(): subsequent unmuted write triggers stopSelf
   st.b = "y";
   await Promise.resolve();
   assert.equal(selfRuns, 2);
   stopSelf();
   stopSibling();
 
-  // Pre-aborted bind returns noop with working mute()
   const dead = new AbortController();
   dead.abort();
   const deadStop = op.bind(() => {}, { signal: dead.signal });
@@ -629,7 +600,6 @@ test("op v0.3: dispose.mute(), debounce, and custom schedule", async () => {
     42,
   );
 
-  // Trailing debounce + custom schedule coalesces rapid writes while preserving tracking
   const q = op.state({ text: "" });
   /** @type {string[]} */
   const seen = [];
@@ -657,7 +627,6 @@ test("op v0.3: dispose.mute(), debounce, and custom schedule", async () => {
   assert.deepEqual(seen, ["", "abc"]);
   assert.equal(schedCalls, 1);
 
-  // Disposing mid-debounce cancels the pending timer
   q.text = "cancelled";
   stopDebounced();
   await new Promise((r) => setTimeout(r, 30));

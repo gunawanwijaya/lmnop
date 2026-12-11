@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>layar — Remote Widgets &amp; ar.limit()</title>
+    <script type="importmap">
+    {
+      "imports": {
+        "lmnop/lmn": "/src/lmn.js",
+        "lmnop/op": "/src/op.js",
+        "lmnop/layar": "/layar/src/layar.js",
+        "lmnop/lay": "/layar/src/lay.js",
+        "lmnop/ar": "/layar/src/ar.js"
+      }
+    }
+    </script>
+    <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px / 1.5 system-ui,
+        sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 1rem;
+    }
+    .bar {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+      max-width: 900px;
+      margin-inline: auto;
+    }
+    input,
+    button {
+      padding: 0.45rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+    }
+    lay-ar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      align-items: start;
+      gap: 1rem;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    section[data-pane] {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 1rem;
+      color: #38bdf8;
+    }
+    .lay-heartbeat {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #f8fafc;
+    }
+    .lay-chart {
+      margin: 0;
+    }
+    .lay-chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.5rem;
+      color: #f8fafc;
+    }
+    .lay-chart svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <input id="svc" value="01-sla" placeholder="Service name (debounced 250ms)">
+      <button id="refresh" type="button">Refresh All</button>
+      <button id="kiosk" type="button">Toggle Kiosk View</button>
+    </div>
+    <div id="app"></div>
+
+    <script type="module">
+    import { ar, lay } from "lmnop/layar";
+
+    // Cap concurrent in-flight beats across all panes
+    ar.limit(2);
+
+    const now = Date.now();
+    const seedPoints = Array.from({ length: 20 }, (_, i) => ({
+      x: now - (20 - i) * 2500,
+      y: Number((0.06 + Math.random() * 0.09).toFixed(3)),
+    }));
+
+    const stage = lay(
+      {
+        views: {
+          ops: {
+            $display: "grid",
+            pill: { index: 0, showLatency: true },
+            chart: { index: 1, compact: false, showThreshold: true },
+          },
+          kiosk: { $display: "flex", chart: { index: 0, compact: true, showThreshold: false } },
+        },
+        panes: {
+          pill: {
+            use: "/layar/widgets/heartbeat-pill.js",
+            state: { service: "01-sla", up: true, rps: 42.0 },
+          },
+          chart: {
+            use: "/layar/widgets/chart-line.js",
+            state: { title: "01-sla p90", unit: "s", threshold: 0.12, points: seedPoints },
+          },
+        },
+      },
+      {
+        pill: ar(
+          async ({ scope }) => {
+            await new Promise((r) => setTimeout(r, 80));
+            return { service: scope.service, up: true, rps: 35 + Math.random() * 25 };
+          },
+          { every: 2500, debounce: 250, jitter: 0.1 },
+        ),
+        chart: ar(
+          async ({ scope }) => {
+            await new Promise((r) => setTimeout(r, 120));
+            return {
+              y: Number((0.05 + Math.random() * 0.11).toFixed(3)),
+              title: `${scope.service} p90`,
+            };
+          },
+          {
+            every: 2500,
+            debounce: 250,
+            reduce(state, raw) {
+              state.title = raw.title;
+              state.points = [...state.points.slice(-19), { x: Date.now(), y: raw.y }];
+            },
+          },
+        ),
+      },
+      { view: "ops", scope: { service: "01-sla" } },
+    );
+
+    document.getElementById("app").replaceChildren(stage);
+    document.getElementById("svc").addEventListener("input", (e) => {
+      stage.scope.service = e.target.value || "01-sla";
+    });
+    document.getElementById("refresh").addEventListener("click", () => void stage.refresh());
+    document.getElementById("kiosk").addEventListener("click", () => {
+      stage.view = stage.view === "ops" ? "kiosk" : "ops";
+    });
+    </script>
+  </body>
+</html>

@@ -367,8 +367,8 @@ function setAttrValue(el, key, val) {
 /**
  * Apply attributes, `[data-lmn]` slots or children, and sync/async `do(el, slots)` onto one target.
  * @param {unknown} source
- * @param {import("./index.d.ts").LmnAttrs<any> | null | undefined} attrs
- * @param {import("./index.d.ts").ChildrenOrSlots | undefined} childrenOrSlots
+ * @param {import("./lmnop.d.ts").LmnAttrs<any> | null | undefined} attrs
+ * @param {import("./lmnop.d.ts").ChildrenOrSlots | undefined} childrenOrSlots
  * @param {number} [cloneOffset]
  * @returns {Element}
  */
@@ -438,13 +438,13 @@ function buildOrMutateOne(source, attrs, childrenOrSlots, cloneOffset = 0) {
 
 /**
  * Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator.
- * @type {import("./index.d.ts").LmnFn}
+ * @type {import("./lmnop.d.ts").LmnFn}
  */
 export const lmn = /** @type {any} */ (
   function lmnBase(
     /** @type {unknown} */ source,
-    /** @type {import("./index.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
-    /** @type {import("./index.d.ts").ChildrenOrSlots | undefined} */ childrenOrSlots,
+    /** @type {import("./lmnop.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
+    /** @type {import("./lmnop.d.ts").ChildrenOrSlots | undefined} */ childrenOrSlots,
   ) {
     if (Array.isArray(source)) {
       const len = source.length;
@@ -460,7 +460,7 @@ export const lmn = /** @type {any} */ (
           attrs,
           childrenOrSlots === undefined || slotMode
             ? childrenOrSlots
-            : /** @type {import("./index.d.ts").ChildInput} */ (
+            : /** @type {import("./lmnop.d.ts").ChildInput} */ (
                 cloneChildInput(childrenOrSlots, i)
               ),
           i,

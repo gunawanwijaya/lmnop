@@ -44,36 +44,55 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist
-          key: ${{ runner.os }}-dist-maps-${{ hashFiles('src/**', 'package-lock.json') }}
+          key: ${{ runner.os }}-dist-maps-${{ hashFiles('src/**', 'layar/**', 'package-lock.json') }}
 
-      - name: Build minified bundles & external .map files (lmn, op, ssr, lmnop)
+      - name: Build kernel, stage & dangling widget bundles + external .map files
         if: steps.dist-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist
-          ./node_modules/.bin/esbuild src/lmn.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/lmn.min.js
-          ./node_modules/.bin/esbuild src/op.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/op.min.js
-          ./node_modules/.bin/esbuild src/ssr.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/ssr.min.js
-          ./node_modules/.bin/esbuild src/index.js --bundle --minify --sourcemap --format=esm --target=esnext --outfile=dist/lmnop.min.js
-          cp src/index.d.ts dist/lmnop.d.ts
-          (cd dist && sha256sum lmn.min.js lmn.min.js.map op.min.js op.min.js.map ssr.min.js ssr.min.js.map lmnop.min.js lmnop.min.js.map lmnop.d.ts > SHA256SUMS.txt)
+          node --input-type=module <<'EOF'
+          import { readdirSync } from "node:fs";
+          import { basename } from "node:path";
+          import { build } from "esbuild";
+
+          const siblingMinPlugin = {
+            name: "sibling-min",
+            setup(b) {
+              b.onResolve({ filter: /\/src\/(lmn|op|ssr)\.js$/ }, (args) => {
+                const m = args.path.match(/\/src\/(lmn|op|ssr)\.js$/);
+                return { path: `./${m[1]}.min.js`, external: true };
+              });
+            },
+          };
+
+          const common = { bundle: true, minify: true, sourcemap: "external", format: "esm", target: "esnext" };
+
+          for (const k of ["lmn", "op", "ssr", "lmnop"]) {
+            await build({ ...common, entryPoints: [`src/${k}.js`], outfile: `dist/${k}.min.js` });
+          }
+          for (const s of ["lay", "ar", "layar"]) {
+            await build({
+              ...common,
+              entryPoints: [`layar/src/${s}.js`],
+              outfile: `dist/${s}.min.js`,
+              plugins: [siblingMinPlugin],
+            });
+          }
+          for (const f of readdirSync("layar/widgets").filter((x) => x.endsWith(".js"))) {
+            const base = basename(f, ".js");
+            await build({ ...common, entryPoints: [`layar/widgets/${f}`], outfile: `dist/${base}.min.js` });
+          }
+          EOF
+          cp src/lmnop.d.ts dist/lmnop.d.ts
+          cp layar/src/layar.d.ts dist/layar.d.ts
+          (cd dist && sha256sum *.min.js *.min.js.map *.d.ts > SHA256SUMS.txt)
           ls -lh dist
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ASSETS=(
-            dist/lmn.min.js
-            dist/lmn.min.js.map
-            dist/op.min.js
-            dist/op.min.js.map
-            dist/ssr.min.js
-            dist/ssr.min.js.map
-            dist/lmnop.min.js
-            dist/lmnop.min.js.map
-            dist/lmnop.d.ts
-            dist/SHA256SUMS.txt
-          )
+          ASSETS=(dist/*.min.js dist/*.min.js.map dist/*.d.ts dist/SHA256SUMS.txt)
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" --clobber
           else

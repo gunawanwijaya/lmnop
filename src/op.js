@@ -155,10 +155,10 @@ function untrack(fn) {
  * Track `op.state()` properties read inside `getter`, re-tracking dynamically on every run,
  * skipping unchanged derived outputs via `Object.is`, and coalescing updates via `queueMicrotask`.
  * @param {() => any} getter
- * @param {((val: any) => void) | import("./index.d.ts").OpBindOptions | undefined} [applyOrOpts]
- * @param {import("./index.d.ts").OpBindOptions | undefined} [maybeOpts]
+ * @param {((val: any) => void) | import("./lmnop.d.ts").OpBindOptions | undefined} [applyOrOpts]
+ * @param {import("./lmnop.d.ts").OpBindOptions | undefined} [maybeOpts]
  * @param {AbortSignal | undefined} [scopeSignal]
- * @returns {import("./index.d.ts").BindDispose}
+ * @returns {import("./lmnop.d.ts").BindDispose}
  */
 function bindReactive(getter, applyOrOpts, maybeOpts, scopeSignal) {
   const applyFn = typeof applyOrOpts === "function" ? applyOrOpts : undefined;
@@ -172,7 +172,7 @@ function bindReactive(getter, applyOrOpts, maybeOpts, scopeSignal) {
       : (optSignal ?? scopeSignal);
 
   if (ownSignal?.aborted) {
-    return /** @type {import("./index.d.ts").BindDispose} */ (
+    return /** @type {import("./lmnop.d.ts").BindDispose} */ (
       Object.assign(() => {}, {
         mute: (/** @type {() => any} */ fn) => fn(),
       })
@@ -200,7 +200,7 @@ function bindReactive(getter, applyOrOpts, maybeOpts, scopeSignal) {
     buckets.clear();
   };
 
-  /** @type {import("./index.d.ts").BindDispose} */
+  /** @type {import("./lmnop.d.ts").BindDispose} */
   const dispose = /** @type {any} */ (
     Object.assign(
       () => {
@@ -312,7 +312,7 @@ function bindReactive(getter, applyOrOpts, maybeOpts, scopeSignal) {
  * @template {Record<string, any>} T
  * @param {T} init
  * @param {AbortSignal | undefined} [signal]
- * @returns {import("./index.d.ts").Stateful<T>}
+ * @returns {import("./lmnop.d.ts").Stateful<T>}
  */
 function createState(init, signal) {
   const existing = /** @type {StateCore | undefined} */ (/** @type {any} */ (init)?.[STATE_RAW]);
@@ -415,13 +415,13 @@ function abortLane(laneKey) {
 /**
  * Scoped async/reactive coordinator owning keyed concurrency lanes, isolated unkeyed scopes,
  * `AbortSignal.any` lifetimes, `EventTarget`-backed `state`, and `{ signal, abort, track, bind }`.
- * @type {import("./index.d.ts").OpFn}
+ * @type {import("./lmnop.d.ts").OpFn}
  */
 export const op = /** @type {any} */ (
   Object.assign(
     async function runOp(
-      /** @type {import("./index.d.ts").OpOptions<any> | import("./index.d.ts").OpTask<any, any> | undefined} */ optsOrFn,
-      /** @type {import("./index.d.ts").OpTask<any, any> | undefined} */ maybeFn,
+      /** @type {import("./lmnop.d.ts").OpOptions<any> | import("./lmnop.d.ts").OpTask<any, any> | undefined} */ optsOrFn,
+      /** @type {import("./lmnop.d.ts").OpTask<any, any> | undefined} */ maybeFn,
     ) {
       if (optsOrFn === undefined) {
         const controllers = [...activeScopes];
@@ -434,7 +434,7 @@ export const op = /** @type {any} */ (
       }
 
       const hasOpts = typeof optsOrFn === "object" && optsOrFn !== null;
-      /** @type {import("./index.d.ts").OpOptions<any>} */
+      /** @type {import("./lmnop.d.ts").OpOptions<any>} */
       const opts = hasOpts ? optsOrFn : {};
       const fn = hasOpts ? maybeFn : optsOrFn;
 
@@ -473,7 +473,7 @@ export const op = /** @type {any} */ (
         if (!controller.signal.aborted) controller.abort(reason);
       };
 
-      /** @type {import("./index.d.ts").Stateful<any> | undefined} */
+      /** @type {import("./lmnop.d.ts").Stateful<any> | undefined} */
       let scopedState = opts.state ? createState(opts.state, signal) : undefined;
 
       /** @type {Promise<unknown>[]} */
@@ -490,12 +490,12 @@ export const op = /** @type {any} */ (
         }
       };
 
-      /** @type {import("./index.d.ts").BindFn} */
+      /** @type {import("./lmnop.d.ts").BindFn} */
       const scopedBind = /** @type {any} */ (
         (
           /** @type {() => any} */ g,
           /** @type {any} */ a,
-          /** @type {import("./index.d.ts").OpBindOptions | undefined} */ o,
+          /** @type {import("./lmnop.d.ts").OpBindOptions | undefined} */ o,
         ) => bindReactive(g, a, o, signal)
       );
 
@@ -574,17 +574,17 @@ export const op = /** @type {any} */ (
        * Create a standalone reactive `Stateful<T>` proxy with optional `AbortSignal` cleanup.
        * @template {Record<string, any>} [T=Record<string, any>]
        * @param {T} [init]
-       * @param {import("./index.d.ts").OpSignalOptions} [options]
+       * @param {import("./lmnop.d.ts").OpSignalOptions} [options]
        */
       state(init = /** @type {T} */ ({}), options) {
         return createState(init, options?.signal);
       },
       /** Standalone auto-tracked reactive binding returning a manual `dispose()` callback. */
-      bind: /** @type {import("./index.d.ts").BindFn} */ (
+      bind: /** @type {import("./lmnop.d.ts").BindFn} */ (
         (
           /** @type {() => any} */ g,
           /** @type {any} */ a,
-          /** @type {import("./index.d.ts").OpBindOptions | undefined} */ o,
+          /** @type {import("./lmnop.d.ts").OpBindOptions | undefined} */ o,
         ) => bindReactive(g, a, o)
       ),
       untrack,

@@ -245,11 +245,11 @@ function findTopLevelBrace(text, startIdx) {
  * @param {string} srcText
  * @returns {Array<{ Symbol: string, Kind: string, Signature: string, Description: string }>}
  */
-export function parseDefinitions(srcText) {
+export function parseDefinitions(srcText, fileLabel = "src/lmnop.d.ts") {
   /** @type {Map<string, string>} */
   const constTypeToName = new Map();
   for (const m of srcText.matchAll(
-    /export\s+(?:declare\s+)?const\s+([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)\s*;/g,
+    /export\s+(?:declare\s+)?const\s+([A-Za-z0-9_$]+)\s*:\s*([A-Za-z0-9_$]+)\s*;/g,
   )) {
     constTypeToName.set(m[2], m[1]);
   }
@@ -260,7 +260,7 @@ export function parseDefinitions(srcText) {
   const missingDocs = [];
 
   const topExportRe =
-    /(?:\/\*\*([\s\S]*?)\*\/\s*)?export\s+(?:declare\s+)?(type|interface|const|function)\s+([A-Za-z0-9_]+)/g;
+    /(?:\/\*\*([\s\S]*?)\*\/\s*)?export\s+(?:declare\s+)?(type|interface|const|function)\s+([A-Za-z0-9_$]+)/g;
 
   let match = topExportRe.exec(srcText);
   while (match !== null) {
@@ -339,7 +339,7 @@ export function parseDefinitions(srcText) {
 
   if (missingDocs.length > 0) {
     throw new Error(
-      `[X08] Exported symbol(s) in src/index.d.ts missing /** ... */ JSDoc comments: ${missingDocs.join(", ")}`,
+      `[X08] Exported symbol(s) in ${fileLabel} missing /** ... */ JSDoc comments: ${missingDocs.join(", ")}`,
     );
   }
 

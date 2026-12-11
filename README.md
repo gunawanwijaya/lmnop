@@ -3,46 +3,39 @@
 [![CI](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml/badge.svg)](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop)](https://github.com/gunawanwijaya/lmnop/releases)
-[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D2.2KB%20lmn%20%7C%20%3C%3D1.9KB%20op%20%7C%20%3C%3D2.2KB%20ssr-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
+[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D2.2KB%20lmn%20%7C%20%3C%3D1.9KB%20op%20%7C%20%3C%3D2.2KB%20ssr%20%7C%20%3C%3D4.4KB%20layar-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
 [![Coverage](https://img.shields.io/badge/V8%20coverage-%3E%3D95%25%20lines%20%26%20funcs-brightgreen)](#development--architectural-verification-exertjsonl)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#why-lmnop-philosophy)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
 
-Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive state coordination (`op`), and isomorphic HTML/SVG server rendering (`ssr`) built directly on native Web APIs (`<template>`, `DOMParser`, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, `queueMicrotask`).
+Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive state coordination (`op`), isomorphic HTML/SVG server rendering (`ssr`), declarative spatial screen stage (`lay`), and zero-DOM async state relay (`ar`) built directly on native Web APIs (`<template>`, `DOMParser`, `CustomElements`, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, `URLPattern`, `queueMicrotask`).
 
-- **Strictly decoupled (`0` cross-imports):** Import `lmnop/lmn` for pure browser DOM/SVG work, `lmnop/op` for pure async concurrency and reactive state (Browser, Workers, or Node), `lmnop/ssr` for zero-DOM server HTML/SVG serialization, or `lmnop` (`"sideEffects": false`) for all three.
-- **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries so `childNodes` indices stay aligned), and host-preserving `[data-lmn]` slot mounting.
-- **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`) without requiring `<symbol>` wrappers.
-- **Zero-recreation SSR -> Client hydration:** `ssr` preserves `[data-lmn]` slot attributes in serialized HTML while client `lmn` binds directly to existing server nodes and consumes `data-lmn` in place.
+- **Two-layer strictly decoupled DAG (`0` cross-imports within layers, `"sideEffects": false`):**
+  - **Kernel (`src/`):** `lmnop/lmn` (browser DOM/SVG), `lmnop/op` (async concurrency + reactive state), `lmnop/ssr` (zero-DOM server HTML/SVG), or `lmnop` for all three.
+  - **Spatial Stage (`layar/src/`):** `lmnop/lay` (`<lay-ar>` declarative multi-view spatial stage), `lmnop/ar` (zero-DOM reactive polling, `AsyncIterable` streaming, concurrency pool & `URLPattern` sync), or `lmnop/layar` for both.
+- **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
+- **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`).
+- **Scale & tactile data correctness (`1,000+` panes):** $O(N)$ SSR host adoption, single `DocumentFragment` batch mounting, `dispose.mute()` self-write retention, stale in-flight beat preemption, `ar.limit(max)` FIFO concurrency shaping, and URL scheme hardening (`javascript:`/`data:`/`blob:` blocked by default).
 
 ---
 
 ## Table of Contents
 
-1. [Why `lmnop`? (Philosophy)](#why-lmnop-philosophy)
+1. [Why `lmnop`? (Philosophy & Two-Layer Architecture)](#why-lmnop-philosophy)
 2. [Install & Package Exports](#install--package-exports)
-3. [Exported Type & Runtime Definitions (`1:1` with `src/index.d.ts`)](#exported-type--runtime-definitions-11-with-srcindexdts)
+3. [Exported Type & Runtime Definitions (`src/lmnop.d.ts` & `layar/src/layar.d.ts`)](#exported-type--runtime-definitions)
 4. [Quick Start](#quick-start)
 5. [`lmn` — Deep-Dive Feature & API Reference](#lmn--deep-dive-feature--api-reference)
-   - [All `source` Forms (Creation vs. Cloning vs. In-Place Mutation)](#1-all-source-forms-creation-vs-cloning-vs-in-place-mutation)
-   - [`attrs` Contract & `do(el, slots)` Lifecycle](#2-attrs-contract--doel-slots-lifecycle)
-   - [`childrenOrSlots`: Strict `1:1` Children vs. Host-Preserving `[data-lmn]` Slots](#3-childrenorslots-strict-11-children-vs-host-preserving-data-lmn-slots)
-   - [Standalone & Animated SVG (Charts, Loaders & Icons)](#4-standalone--animated-svg-charts-loaders--icons)
 6. [`op` — Deep-Dive Feature & API Reference](#op--deep-dive-feature--api-reference)
-   - [All `op()` Call Overloads](#1-all-op-call-overloads)
-   - [`OpOptions` (`key`, `abort`, `signal`, `timeout`, `state`)](#2-opoptions-key-abort-signal-timeout-state)
-   - [`OpContext` (`signal`, `state`, `abort`, `track`, `bind`)](#3-opcontext-signal-state-abort-track-bind)
-   - [Standalone Primitives (`op.state`, `op.bind`, `op.untrack`) & Hardening](#4-standalone-primitives-opstate-opbind-opuntrack--hardening)
 7. [`ssr` — Deep-Dive Feature & Hydration Reference](#ssr--deep-dive-feature--hydration-reference)
-   - [Server Rendering & Template Registry (`ssr.tpl`)](#1-server-rendering--template-registry-ssrtpl)
-   - [`[data-lmn]` Slot Lifecycle: `ssr` vs. `lmn`](#2-data-lmn-slot-lifecycle-ssr-vs-lmn)
-8. [Composition Paradigms (`Patterns A–F`)](#composition-paradigms-patterns-af)
-9. [Examples](#examples)
-10. [Benchmarks & Bundle Budgets](#benchmarks--bundle-budgets)
-11. [Development & Architectural Verification (`.exert.jsonl`)](#development--architectural-verification-exertjsonl)
-12. [NPM Scripts (`1:1` with `package.json`)](#npm-scripts-11-with-packagejson)
+8. [`layar` (`lay` + `ar`) — Spatial Screen Stage & Async State Relay](#layar-lay--ar--spatial-screen-stage--async-state-relay)
+9. [Composition Paradigms (`Patterns A–I`)](#composition-paradigms-patterns-ai)
+10. [Examples](#examples)
+11. [Benchmarks & Bundle Budgets](#benchmarks--bundle-budgets)
+12. [Development & Architectural Verification (`.exert.jsonl`)](#development--architectural-verification-exertjsonl)
+13. [NPM Scripts (`1:1` with `package.json`)](#npm-scripts-11-with-packagejson)
 
 ---
 
@@ -50,23 +43,21 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 
 ### 1. Thin Kernel Over Platform Primitives
 
-Modern browsers and JavaScript runtimes already ship the hardest parts of UI engineering in native C++/Rust: `<template>` cloning, `DocumentFragment` batching, `DOMParser` foreign-content parsing, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, and `queueMicrotask`. Most UI frameworks re-implement those primitives in userland behind virtual DOM trees, custom template DSLs/compilers, synthetic event delegation, and bespoke subscription graphs.
-
-`lmnop` takes the opposite bet:
+Modern browsers and JavaScript runtimes ship `<template>` cloning, `DocumentFragment` batching, `DOMParser`, `CustomElements`, `ResizeObserver`, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, `URLPattern`, and `queueMicrotask` natively. Rather than re-implementing them behind virtual DOM trees, template compilers, or synthetic event delegation, `lmnop` exposes thin, composable primitives:
 
 - **Zero VDOM & zero diffing:** Direct element creation, cached `<template>` cloning (`importNode`), and in-place `TextNode.nodeValue` mutation keep DOM performance right around `1.0x` of hand-written `vanillajs`.
-- **Zero compiler & zero build step required:** Pure standard ESM with complete TypeScript declarations (`src/index.d.ts`). What you write is what executes in Chromium, Firefox, Safari, Node.js, and Edge Workers.
-- **1:1 transparency (no silent magic):** Attributes map 1:1 to `setAttribute`/`removeAttribute`. Child arrays map 1:1 to `childNodes` indices (warning loudly and inserting an empty `TextNode("")` on invalid holes rather than silently shifting sibling indices). Event listeners use native `addEventListener(type, fn, { signal })`.
+- **Zero compiler & zero build step:** Pure standard ESM with complete TypeScript declarations (`src/lmnop.d.ts` and `layar/src/layar.d.ts`).
+- **1:1 transparency:** Attributes map 1:1 to `setAttribute`/`removeAttribute`. Child arrays map 1:1 to `childNodes` indices. Event listeners use native `addEventListener(type, fn, { signal })`.
 
-### 2. Strict Orthogonal Separation (`lmn` vs. `op` vs. `ssr`)
+### 2. Two-Layer Orthogonal Separation (Kernel + Spatial Stage)
 
-DOM construction, async/reactive lifetime coordination, and server HTML string serialization are distinct problems that should not force each other into your bundle:
-
-| Module          | Environment                                                                | Responsibility                                                                                                                                                                                                   | Cross-Imports  |
-| :-------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------- |
-| **`lmnop/lmn`** | Browser / DOM realms (including cross-realm `<iframe>`)                    | Stateless HTML/SVG/SMIL/filter creation, cached markup/`<template>` cloning, `[data-lmn]` slot population, and in-place `Element \| Element[]` mutation.                                                         | **None (`0`)** |
-| **`lmnop/op`**  | Any JS runtime with `EventTarget` & `AbortSignal` (Browser, Workers, Node) | Isolated or keyed async concurrency lanes, cascaded `AbortSignal` + `timeout` lifetimes, standalone `op.state`/`op.bind`/`op.untrack`, `queueMicrotask` diamond coalescing, and `Object.is` derived memoization. | **None (`0`)** |
-| **`lmnop/ssr`** | Node.js, Cloudflare Workers, Deno, Bun                                     | Zero-DOM server HTML/SVG/template builder matching `lmn`'s call signature, automatic XSS escaping, HTML5 void-tag compliance, and `[data-lmn]` preservation for browser hydration.                               | **None (`0`)** |
+| Layer & Module          | Environment                                         | Responsibility                                                                                                                                                                         | Cross-Imports                            |
+| :---------------------- | :-------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------- |
+| **Kernel: `lmnop/lmn`** | Browser / DOM realms (incl. cross-realm `<iframe>`) | Stateless HTML/SVG/SMIL/filter creation, cached markup/`<template>` cloning, `[data-lmn]` slot population, in-place `Element \| Element[]` mutation.                                   | **`0`**                                  |
+| **Kernel: `lmnop/op`**  | Any JS runtime (Browser, Workers, Node)             | Isolated or keyed async lanes, cascaded `AbortSignal` + `timeout` lifetimes, standalone `op.state`/`op.bind`/`op.untrack`, `queueMicrotask` diamond batching, `Object.is` memoization. | **`0`**                                  |
+| **Kernel: `lmnop/ssr`** | Node.js, Cloudflare Workers, Deno, Bun              | Zero-DOM server HTML/SVG/template serializer matching `lmn`'s signature, XSS escaping, HTML5 void-tag compliance, `[data-lmn]` preservation for client hydration.                      | **`0`**                                  |
+| **Stage: `lmnop/lay`**  | Browser / DOM (`<lay-ar>` custom element)           | Declarative multi-source `LaySpec` merging, $O(N)$ SSR pane adoption, `DocumentFragment` batch mounting, CSS `--lay-view` morphing, hot `swap()`, nested stages.                       | Kernel `lmn` + `op` only (`0` to `ar`)   |
+| **Stage: `lmnop/ar`**   | Any JS runtime (Browser, Workers, Node)             | Auto-tracked reactive polling & `AsyncIterable` streaming, timeout/backoff/jitter/circuit-breaker, `ar.limit(max)` concurrency pool, two-way `ar.url()` sync.                          | Kernel `op` only (`0` DOM, `0` to `lay`) |
 
 ---
 
@@ -77,19 +68,22 @@ npm install lmnop
 ```
 
 <!-- exports.md -->
-| Import Specifier | Runtime Entry    | Type Declarations  |
-| :--------------- | :--------------- | :----------------- |
-| `lmnop`          | `./src/index.js` | `./src/index.d.ts` |
-| `lmnop/lmn`      | `./src/lmn.js`   | `./src/index.d.ts` |
-| `lmnop/op`       | `./src/op.js`    | `./src/index.d.ts` |
-| `lmnop/ssr`      | `./src/ssr.js`   | `./src/index.d.ts` |
+| Import Specifier | Runtime Entry          | Type Declarations        |
+| :--------------- | :--------------------- | :----------------------- |
+| `lmnop`          | `./src/lmnop.js`       | `./src/lmnop.d.ts`       |
+| `lmnop/lmn`      | `./src/lmn.js`         | `./src/lmnop.d.ts`       |
+| `lmnop/op`       | `./src/op.js`          | `./src/lmnop.d.ts`       |
+| `lmnop/ssr`      | `./src/ssr.js`         | `./src/lmnop.d.ts`       |
+| `lmnop/layar`    | `./layar/src/layar.js` | `./layar/src/layar.d.ts` |
+| `lmnop/lay`      | `./layar/src/lay.js`   | `./layar/src/layar.d.ts` |
+| `lmnop/ar`       | `./layar/src/ar.js`    | `./layar/src/layar.d.ts` |
 <!-- /exports.md -->
 
 ---
 
-## Exported Type & Runtime Definitions (`1:1` with `src/index.d.ts`)
+## Exported Type & Runtime Definitions
 
-Every exported type, interface, constant, and callable method in `src/index.d.ts` is parsed and verified 1:1 below:
+### 1. Kernel API Contract (`1:1` with `src/lmnop.d.ts`)
 
 <!-- definitions.md -->
 | Symbol                                                                                | Kind        | Signature                                                                                                                                       | Description                                                                                                                                                        |
@@ -119,49 +113,55 @@ Every exported type, interface, constant, and callable method in `src/index.d.ts
 | `ssr`                                                                                 | `const`     | `SsrFn`                                                                                                                                         | Zero-DOM server HTML/SVG serializer preserving `[data-lmn]` slots for client hydration (`lmnop/ssr`).                                                              |
 <!-- /definitions.md -->
 
+### 2. Spatial Stage & Relay API Contract (`1:1` with `layar/src/layar.d.ts`)
+
+<!-- definitions-layar.md -->
+| Symbol                                                                                                                                                                                                                            | Kind        | Signature                                                                                                                                                                                                                                                                      | Description                                                                                                                                                                                                                                                                        |
+| :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ArPhase`                                                                                                                                                                                                                         | `type`      | <code>"idle" &#124; "loading" &#124; "ready" &#124; "error"</code>                                                                                                                                                                                                             | Lifecycle phase for a pane's async state relay (`ar`).                                                                                                                                                                                                                             |
+| `PaneStatus`                                                                                                                                                                                                                      | `interface` | `{ phase, inflight, tick, errors, latencyMs, updatedAt, error }`                                                                                                                                                                                                               | Reactive telemetry & health state attached to every pane (`ctx.status`).                                                                                                                                                                                                           |
+| `ViewPaneOptions`                                                                                                                                                                                                                 | `interface` | `{ index, [key] }`                                                                                                                                                                                                                                                             | View-relative placement and custom per-view flags for a single pane.                                                                                                                                                                                                               |
+| `LayViewSpec`                                                                                                                                                                                                                     | `interface` | `{ $display, [key] }`                                                                                                                                                                                                                                                          | Map of active panes in a view plus optional `$`-prefixed display token.                                                                                                                                                                                                            |
+| `LayPaneSpec<TState extends Record<string, any> = Record<string, any>>`                                                                                                                                                           | `interface` | `{ use, state }`                                                                                                                                                                                                                                                               | Pane definition inside `layar.{json,js}` mapping a widget source and seed state.                                                                                                                                                                                                   |
+| `LaySpec`                                                                                                                                                                                                                         | `interface` | `{ $schema, views, panes }`                                                                                                                                                                                                                                                    | Pure declarative `layar.{json,js}` manifest.                                                                                                                                                                                                                                       |
+| `ScopeContext<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                          | `interface` | `{ scope, bind, signal }`                                                                                                                                                                                                                                                      | Screen-level shared scope context passed to `$scope` handlers and `ar.url()`.                                                                                                                                                                                                      |
+| `ScopeHandler<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                          | `type`      | `( ctx: ScopeContext<TScope>, ) => void`                                                                                                                                                                                                                                       | Screen-level `$scope` initializer or synchronizer function.                                                                                                                                                                                                                        |
+| `PaneContext< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends ViewPaneOptions = ViewPaneOptions, >`                                             | `interface` | `{ id, host, state, scope, view, status, lmn, bind, signal, refresh(), emit(), on() }`                                                                                                                                                                                         | Self-contained context injected into every widget and pane handler.                                                                                                                                                                                                                |
+| `LayarWidget< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends ViewPaneOptions = ViewPaneOptions, >`                                             | `type`      | <code>(ctx: PaneContext&lt;TState, TScope, TView&gt;) =&gt; Element &#124; undefined &#124; (() =&gt; void)</code>                                                                                                                                                             | Universal contract for remote CDN widgets, inline micro-UI, or legacy wrappers.                                                                                                                                                                                                    |
+| `ArRunContext< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends ViewPaneOptions = ViewPaneOptions, > extends PaneContext<TState, TScope, TView>` | `interface` | `{ attempt }`                                                                                                                                                                                                                                                                  | Per-beat context passed to `ar(loader)` and `onError` with composite signal and attempt count.                                                                                                                                                                                     |
+| `ArLoader< TRaw, TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends ViewPaneOptions = ViewPaneOptions, >`                                          | `type`      | <code>(ctx: ArRunContext&lt;TState, TScope, TView&gt;) =&gt; TRaw &#124; Promise&lt;TRaw&gt; &#124; AsyncIterable&lt;TRaw&gt;</code>                                                                                                                                           | Async loader or streaming generator consumed by `ar(loader, options)`.                                                                                                                                                                                                             |
+| `ArErrorDirective`                                                                                                                                                                                                                | `type`      | <code>undefined &#124; false &#124; number</code>                                                                                                                                                                                                                              | Return value from `onError`: - `false`: halt automatic retries (circuit-breaker) until `refresh()` or a dependency changes. - `number` (> 0): override the next retry delay in ms (e.g. HTTP `Retry-After`). - `void` / `undefined`: use standard `every` * exponential `backoff`. |
+| `ArOptions< TRaw, TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends ViewPaneOptions = ViewPaneOptions, >`                                         | `interface` | `{ every, timeout, debounce, backoff, jitter, immediate, background, reduce, onError }`                                                                                                                                                                                        | Heartbeat, timeout, debounce, backoff, jitter, reducer, and error recovery options for `ar`.                                                                                                                                                                                       |
+| `PaneHandler< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends ViewPaneOptions = ViewPaneOptions, >`                                             | `type`      | `(ctx: PaneContext<TState, TScope, TView>) => void`                                                                                                                                                                                                                            | Handler function attached to a pane slot inside `lay(sources, wiring)`.                                                                                                                                                                                                            |
+| `ArUrlOptions`                                                                                                                                                                                                                    | `interface` | `{ history, url, passthrough }`                                                                                                                                                                                                                                                | Options for `ar.url` two-way URLPattern and query synchronization.                                                                                                                                                                                                                 |
+| <code>ArUrlScope&lt;TDefaults extends Record&lt;string, string &#124; number &#124; boolean&gt;&gt;</code>                                                                                                                        | `type`      | `{ [K in keyof TDefaults]?: WidenScalar<TDefaults[K]>; } & Record<string, any>`                                                                                                                                                                                                | Inferred scope constraint produced by `ar.url(pattern, defaults)` for two-way sync.                                                                                                                                                                                                |
+| `ArNamespace`                                                                                                                                                                                                                     | `interface` | `{ (), url(), limit() }`                                                                                                                                                                                                                                                       | Zero-DOM async state relay, concurrency limiter, and URL synchronizer (`lmnop/ar`).                                                                                                                                                                                                |
+| `ar.url`                                                                                                                                                                                                                          | `method`    | `(pattern?: string, defaults?: TDefaults, options?: ArUrlOptions,) => ScopeHandler<ArUrlScope<TDefaults>>`                                                                                                                                                                     | Two-way URLPattern + URLSearchParams synchronizer for shared `scope`.                                                                                                                                                                                                              |
+| `ar.limit`                                                                                                                                                                                                                        | `method`    | `(max?: number) => number`                                                                                                                                                                                                                                                     | Get or set the max concurrent in-flight `ar` beats across all panes (defaults to `Infinity`).                                                                                                                                                                                      |
+| `LayElement<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                            | `interface` | `{ scope, view, ready, refresh(), swap(), destroy() }`                                                                                                                                                                                                                         | Root `<lay-ar>` custom element returned synchronously by `lay(...)`.                                                                                                                                                                                                               |
+| `LayWiring<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                             | `interface` | `{ $scope, [key] }`                                                                                                                                                                                                                                                            | Screen-level wiring map passed as the 2nd argument to `lay(...)`.                                                                                                                                                                                                                  |
+| `LayOptions<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                            | `interface` | `{ view, scope, signal, resolve }`                                                                                                                                                                                                                                             | Boot options passed as the 3rd argument to `lay(...)`.                                                                                                                                                                                                                             |
+| `lay`                                                                                                                                                                                                                             | `function`  | <code>&lt;TScope extends Record&lt;string, any&gt; = Record&lt;string, any&gt;&gt;( sources: string &#124; LaySpec &#124; ReadonlyArray&lt;string &#124; LaySpec&gt;, wiring?: LayWiring&lt;TScope&gt;, options?: LayOptions&lt;TScope&gt;, ): LayElement&lt;TScope&gt;</code> | Spatial stage builder (`lmnop/lay`).                                                                                                                                                                                                                                               |
+| `ar`                                                                                                                                                                                                                              | `const`     | `ArNamespace`                                                                                                                                                                                                                                                                  | Zero-DOM async state relay (`lmnop/ar`).                                                                                                                                                                                                                                           |
+<!-- /definitions-layar.md -->
+
 ---
 
 ## Quick Start
 
 ### 1. Standalone `lmn` (Pure DOM, Host-Preserving Slots & Animated SVG)
 
-```html
-<template id="price-tag">
-  <div class="tag">
-    <span class="currency" data-lmn="curr"></span>
-    <strong class="amount" data-lmn="amt"></strong>
-  </div>
-</template>
-```
-
 ```js
 import { lmn } from "lmnop/lmn";
 
-// 3rd-arg SlotMap populates `[data-lmn]` elements in place (keeping `<span class="currency">`
-// and `<strong class="amount">` intact) and consumes `data-lmn` on the live clone:
-const tag = lmn("#price-tag", null, { curr: "Rp", amt: "18.000" });
-// -> <div class="tag"><span class="currency">Rp</span><strong class="amount">18.000</strong></div>
+const tag = lmn(
+  '<div class="tag"><span class="currency" data-lmn="curr"></span><strong class="amount" data-lmn="amt"></strong></div>',
+  null,
+  { curr: "Rp", amt: "18.000" },
+);
 
-// In-place mutation on an existing live element reuses its single TextNode.nodeValue (0 allocations):
+// In-place mutation reuses single TextNode.nodeValue (0 node allocations):
 lmn(tag.querySelector(".amount"), { "data-updated": true }, "19.500");
-
-// Standalone animated SVG (no <symbol> required — full SMIL & filter tag support):
-const spinner = lmn("svg", { viewBox: "0 0 40 40", width: 24, height: 24 }, [
-  lmn(
-    "circle",
-    { cx: 20, cy: 20, r: 16, fill: "none", stroke: "currentColor", "stroke-width": 4 },
-    [
-      lmn("animateTransform", {
-        attributeName: "transform",
-        type: "rotate",
-        from: "0 20 20",
-        to: "360 20 20",
-        dur: "0.9s",
-        repeatCount: "indefinite",
-      }),
-    ],
-  ),
-]);
 ```
 
 ### 2. Standalone `op` (Zero DOM — Browser, Web Worker, or Node.js)
@@ -176,8 +176,7 @@ await op(
       () => `${state.status}:${state.synced}`,
       (summary) => console.log("[sync]", summary),
     );
-
-    const res = await fetch("[https://example.com/api/stock](https://example.com/api/stock)", {
+    const res = await fetch("https://example.com/api/stock", {
       signal,
     });
     const data = await res.json();
@@ -187,50 +186,9 @@ await op(
 );
 ```
 
-### 3. Composing `lmn` + `op` (DOM-First Template Mounting)
-
-```html
-<div id="app"></div>
-
-<template id="product-card">
-  <article class="card">
-    <h3 data-lmn="title"></h3>
-    <strong data-lmn="price"></strong>
-    <button type="button" data-lmn="addBtn">Add (+1)</button>
-  </article>
-</template>
-```
+### 3. Server Rendering (`ssr` + `op`) -> Browser Hydration (`lmn` + `op`)
 
 ```js
-import { lmn, op } from "lmnop";
-
-document.getElementById("app").replaceWith(
-  lmn("#product-card", {
-    do(_el, { title, price, addBtn }) {
-      lmn(title, null, "Es Kopi Susu");
-      return op({ state: { qty: 1, unitPrice: 18_000 } }, ({ state, signal, bind }) => {
-        addBtn[0].addEventListener(
-          "click",
-          () => {
-            state.qty += 1;
-          },
-          { signal },
-        );
-
-        bind(
-          () => `Rp ${(state.qty * state.unitPrice).toLocaleString("id-ID")}`,
-          (label) => lmn(price, null, label),
-        );
-      });
-    },
-  }),
-);
-```
-
-### 4. Server Rendering (`ssr` + `op`) -> Browser Hydration (`lmn` + `op`)
-
-```js
-// --- Server (Node.js / Cloudflare Worker) ---
 import { op, ssr } from "lmnop";
 
 ssr.tpl(
@@ -242,7 +200,6 @@ let cardNode;
 await op({ key: "req-42", timeout: 3000 }, ({ signal, track }) => {
   cardNode = ssr("#product-card", {
     id: "card-42",
-    "data-ssr": true,
     do(_el, { title, price }) {
       track(
         fetchItem(42, signal).then((item) => {
@@ -253,29 +210,71 @@ await op({ key: "req-42", timeout: 3000 }, ({ signal, track }) => {
     },
   });
 });
-
-// Emits XSS-escaped HTML with `data-lmn` intact for zero-recreation client hydration:
-// <article class="card" id="card-42" data-ssr><h3 data-lmn="title">Kopi Susu</h3><strong data-lmn="price">Rp 18.000</strong></article>
 const html = String(cardNode);
 ```
 
-```js
-// --- Browser Hydration (Zero DOM Recreation) ---
-import { lmn, op } from "lmnop";
+### 4. Spatial Screen Stage + Async State Relay (`lmnop/layar`)
 
-// Finds live `#card-42`, keeps server-rendered `<h3>` text untouched, consumes `data-lmn`,
-// and attaches live reactive bindings in place:
-lmn("#card-42", {
-  "data-hydrated": true,
-  do(_el, { price }) {
-    return op({ state: { qty: 1 } }, ({ state, bind }) => {
-      bind(
-        () => `Rp ${(18_000 * state.qty).toLocaleString("id-ID")}`,
-        (formatted) => lmn(price, null, formatted),
-      );
-    });
+```js
+import { ar, lay } from "lmnop/layar";
+
+ar.limit(6); // Optional global concurrency cap across all mounted panes
+
+const stage = lay(
+  {
+    views: {
+      ops: { $display: "grid", pill: { index: 0, showLatency: true }, feed: { index: 1 } },
+      kiosk: { $display: "flex", pill: { index: 0, showLatency: false } },
+    },
+    panes: {
+      pill: {
+        state: { up: true, rps: 0 },
+        use: ({ lmn, bind, state, status, view }) =>
+          lmn("div", {
+            do: (el) =>
+              bind(() => {
+                el.textContent = `${state.up ? "UP" : "DOWN"} · ${state.rps} req/s${
+                  view.showLatency ? ` (${status.latencyMs}ms)` : ""
+                }`;
+              }),
+          }),
+      },
+      feed: {
+        state: { items: [] },
+        use: ({ lmn, bind, state }) =>
+          lmn("ul", {
+            do: (el) =>
+              bind(() => el.replaceChildren(...state.items.map((x) => lmn("li", null, x)))),
+          }),
+      },
+    },
   },
-});
+  {
+    $scope: ar.url("/d/:service", { service: "sla", window: "15m" }),
+    pill: ar(
+      async ({ scope, signal }) => {
+        const res = await fetch(`/api/health/${scope.service}?w=${scope.window}`, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      },
+      { every: 5_000, timeout: 3_000, debounce: 100, jitter: 0.15 },
+    ),
+    feed: ar(
+      async function* ({ scope, signal }) {
+        for await (const chunk of streamEvents(scope.service, { signal })) yield chunk;
+      },
+      {
+        reduce: (state, chunk) => {
+          state.items = [chunk, ...state.items].slice(0, 50);
+        },
+      },
+    ),
+  },
+  { view: "ops" },
+);
+
+document.getElementById("app").replaceChildren(stage);
+await stage.ready;
 ```
 
 ---
@@ -286,129 +285,21 @@ lmn("#card-42", {
 lmn(source, attrs?, childrenOrSlots?) => Element | Element[]
 ```
 
-### 1. All `source` Forms (Creation vs. Cloning vs. In-Place Mutation)
-
-`lmn` validates `source` strictly: passing `undefined`, `null`, `""`, whitespace-only strings, numbers, booleans, or plain objects throws a `TypeError` immediately (preventing silent `<undefined>` elements when a slot variable is misspelled).
-
-| `source` Input                               | Example                                                          | Mode                   | Exact Runtime Behavior                                                                                                                                                                                                                                                                                                                                                                                                    |
-| :------------------------------------------- | :--------------------------------------------------------------- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **HTML tag name**                            | `lmn("div")`, `lmn("button")`                                    | **Create**             | Calls `doc.createElement(tag)`. Appends normalized children.                                                                                                                                                                                                                                                                                                                                                              |
-| **Custom Element tag**                       | `lmn("pos-receipt")`, `lmn("x-card")`                            | **Create**             | Standard `doc.createElement(tag)`, triggering registered `customElements` upgrades normally.                                                                                                                                                                                                                                                                                                                              |
-| **SVG / SMIL / Filter tag**                  | `lmn("svg")`, `lmn("animateTransform")`, `lmn("feGaussianBlur")` | **Create (SVG NS)**    | Recognizes HTML-embedded SVG geometry, gradient, clip/mask, SMIL animation (`animate`, `animateTransform`, `animateMotion`, `set`, `mpath`), text (`textPath`), and filter primitives (`feGaussianBlur`, `feDropShadow`, `feOffset`, `feBlend`, `feColorMatrix`, `feMerge`, `feMergeNode`), creating them in `http://www.w3.org/2000/svg` with preserved camelCase tag names.                                             |
-| **`"#id"` -> `<template>`**                  | `lmn("#card-tpl")`                                               | **Clone & Adopt**      | Resolves `doc.getElementById("card-tpl")`, adopts `tpl.content` into `doc` via `doc.importNode(..., true)` (upgrading custom elements and fixing inert template `ownerDocument`), and unwraps a single root `Element` (or wraps multi-root fragments in `<div>`). Throws if `#id` is missing.                                                                                                                             |
-| **`"#id"` -> `<symbol>`**                    | `lmn("#icon-bolt")`                                              | **Wrap SVG `<use>`**   | Case-insensitively detects SVG `<symbol>` and returns `<svg aria-hidden="true"><use href="#icon-bolt"></use></svg>` in the SVG namespace.                                                                                                                                                                                                                                                                                 |
-| **`"#id"` -> Live `Element`**                | `lmn("#card-42", { "data-hydrated": true })`                     | **Mutate / Hydrate**   | Mutates the live element in place. When `childrenOrSlots` is `undefined`, existing DOM/SSR children remain untouched while `do(el, slots)` harvests and strips `[data-lmn]`.                                                                                                                                                                                                                                              |
-| **Markup string (`"<..."`)**                 | `lmn('<tr class="r"><td data-lmn="c"></td></tr>')`               | **Parse once & Clone** | Parsed once via `DOMParser("text/html")` (never `innerHTML`), cached in `markupCache` (FIFO-bounded at `500` entries), and cloned/adopted on subsequent calls. Automatically places inline `<svg>...</svg>` in the SVG namespace without requiring `xmlns`, unwraps top-level `<template>...</template>`, and recovers orphan table elements (`td`, `th`, `tr`, `col`, `thead`, `tbody`, `tfoot`, `caption`, `colgroup`). |
-| **`HTMLTemplateElement`**                    | `lmn(tplEl)`                                                     | **Clone & Adopt**      | Adopts `tplEl.content` into `doc` (`importNode`) and unwraps single-element roots.                                                                                                                                                                                                                                                                                                                                        |
-| **`SVGSymbolElement`**                       | `lmn(symbolEl)`                                                  | **Wrap SVG `<use>`**   | Returns `<svg aria-hidden="true"><use href="#..."></use></svg>`.                                                                                                                                                                                                                                                                                                                                                          |
-| **`DocumentFragment`**                       | `lmn(frag, { class: "group" })`                                  | **Unwrap / Wrap**      | Unwraps single root `Element` (ignoring surrounding whitespace text nodes) or wraps multi-root fragments in a `<div>`.                                                                                                                                                                                                                                                                                                    |
-| **Live `Element` (or `<iframe>` `Element`)** | `lmn(el, { hidden: false }, "Next")`                             | **Mutate in place**    | Cross-realm safe (`nodeType` duck-typing + `el.ownerDocument`). Updates single `TextNode` via `firstChild.nodeValue = text` with `0` node allocations.                                                                                                                                                                                                                                                                    |
-| **`readonly Element[]`**                     | `lmn(slots.price, { class: "sale" }, "Rp 10.000")`               | **Batch mutate**       | Applies attributes, slots, or children across every target in the array (`Element[]`), deep-cloning `Node` inputs for targets at `index > 0`.                                                                                                                                                                                                                                                                             |
-
-> **ID Lookup Note:** `lmn("#foo")` calls `getElementById("foo")` directly for speed and determinism—it is not a CSS selector engine. For arbitrary selectors, pass `document.querySelector(...)` or `[...document.querySelectorAll(...)]` directly to `lmn()`.
-
----
-
-### 2. `attrs` Contract & `do(el, slots)` Lifecycle
-
-Pass `null` or `undefined` when no attributes are needed. Every key in `attrs` except `do` maps **1:1 to DOM attributes**:
-
-| `attrs[key]` Value                     | DOM Operation                                           | Notes                                                                                                                                                                                                                                                                                                                         |
-| :------------------------------------- | :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`string \| number`**                 | `el.setAttribute(key, String(val))`                     | Works uniformly across HTML, SVG (`viewBox`, `stroke-width`), and ARIA/data attributes.                                                                                                                                                                                                                                       |
-| **`true`**                             | `el.setAttribute(key, "")`                              | Presence-based boolean HTML attributes (`disabled`, `hidden`, `checked`, `data-loading`).                                                                                                                                                                                                                                     |
-| **`false \| null \| undefined`**       | `el.removeAttribute(key)`                               | Cleanly strips boolean or state attributes.                                                                                                                                                                                                                                                                                   |
-| **`object \| function` (except `do`)** | **Ignored + `console.warn`**                            | Guards against `[object Object]` attributes or mistaken `{ onclick }` props. Attach listeners and DOM properties (`.value`, `.indeterminate`) inside `do(el)`.                                                                                                                                                                |
-| **`do(el, slots)`**                    | Synchronously invoked after attributes & children/slots | **Arity optimization (`do.length >= 2`):** 1-arg `do(el)` skips `[data-lmn]` DOM scanning altogether. 2-arg `do(el, slots)` collects remaining `[data-lmn]` descendants into frozen `readonly Element[]` arrays and removes `data-lmn` from the live DOM. Async `AbortError` rejections from `async do()` are safely ignored. |
-
----
-
-### 3. `childrenOrSlots`: Strict `1:1` Children vs. Host-Preserving `[data-lmn]` Slots
-
-1. **Primitive text (`string | number`):**
-   - On newly created/cloned elements (or empty elements), appends a `TextNode`.
-   - On existing live elements with a single `TextNode` child, mutates `firstChild.nodeValue` directly (`0` allocations). Otherwise calls `replaceChildren(TextNode)`.
-2. **Child `Node` or nested `ChildInput[]` array (Strict `1:1` Index Parity):**
-   - Flattens nested arrays and appends (on creation) or `replaceChildren` (on live element mutation).
-   - **No silent falsy holes:** Every flattened array item produces a DOM node at that exact index. Passing `null`, `undefined`, `boolean`, objects, or functions emits `console.warn("lmn: invalid child at index N ...")` and inserts `doc.createTextNode("")` so `el.childNodes[i]` never shifts unexpectedly.
-   - For intentional conditional children without warnings, spread arrays: `[header, ...(isAdmin ? [adminBadge] : []), footer]`.
-3. **Plain Object (`SlotMap` — `{ slotName: ChildInput }`):**
-   - Matches `[data-lmn="<slotName>"]` descendants (escaping quotes and backslashes safely), **keeps the host element and its classes/attributes intact**, populates its children via `replaceChildren`, removes `data-lmn` from the live element, and forwards the matched `Element[]` references into `slots` if `do(el, slots)` is also present.
-
-#### Batch Mutation (`Element[]`) & Edge-Case Guarantees
-
-| Scenario                          | Input Example                                    | Behavior                                                                                                                                                                         |
-| :-------------------------------- | :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Empty batch**                   | `lmn([], attrs, children)`                       | Returns `[]` immediately; `attrs.do` is not invoked.                                                                                                                             |
-| **Batch + `SlotMap` + `Node`**    | `lmn([card1, card2], null, { badge: pillNode })` | `card1` receives `pillNode` (adopted into `card1.ownerDocument` if cross-realm); `card2` receives a deep clone so `card2` does not detach `pillNode` from `card1`.               |
-| **Duplicate `Node` in one array** | `lmn("div", null, [chip, chip])`                 | Auto-clones the second reference so `el.childNodes.length === 2` (`1:1` parity preserved).                                                                                       |
-| **Non-plain objects as 3rd arg**  | `lmn("p", null, new Date())`                     | Only plain objects (`{}` / `Object.create(null)`) act as a `SlotMap`. Instances like `Date`, `RegExp`, `Map`, or `Set` emit a `console.warn` and insert an empty `TextNode("")`. |
-| **Invalid item inside batch**     | `lmn([validEl, null], ...)`                      | Throws `TypeError` deterministically.                                                                                                                                            |
-
----
-
-### 4. Standalone & Animated SVG (Charts, Loaders & Icons)
-
-Use `<symbol>` + `lmn("#icon-id")` when stamping static icons across a page, and use **standalone SVG** (`lmn("svg", ...)` or `lmn("<svg>...</svg>")`) whenever you need to style, filter, or animate internal `<path>`, `<circle>`, or `<g>` elements (since `<use>` shadow trees isolate internal nodes):
-
-- **Declarative SMIL animations:** Build `<animate>`, `<animateTransform>`, `<animateMotion>`, `<set>`, and `<mpath>` directly via `lmn("animate", { ... })`.
-- **Chart glow & shadow filters:** Build `<defs>`, `<linearGradient>`, `<radialGradient>`, `<filter>`, `<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`, and `<feMergeNode>` programmatically in the real SVG namespace.
-- **Reactive `op` + WAAPI animations:** Combine `op` state bindings (`lmn(pathEl, { d })`) or `el.animate(keyframes, options)` cancelled via `signal.addEventListener("abort", () => anim.cancel(), { once: true })`.
+- **Strict `source` forms:** HTML tag names, Custom Elements, SVG/SMIL/filter tags (`animate`, `animateTransform`, `animateMotion`, `feGaussianBlur`, `feDropShadow`, `feMerge`), `#id` (`<template>` clone, `<symbol>` `<use>` wrap, or live `Element` hydration), cached `<markup>` strings (`DOMParser`, FIFO-capped at `500`, orphan table recovery), `HTMLTemplateElement`, `SVGSymbolElement`, `DocumentFragment`, live `Element` (cross-realm `<iframe>` safe), and `Element[]` batch mutation.
+- **1:1 `attrs` & `do(el, slots)`:** `string | number` sets attribute; `true` sets empty boolean attribute; `false | null | undefined` removes attribute; objects/functions (except `do`) warn and skip. 1-arg `do(el)` skips `[data-lmn]` scanning; 2-arg `do(el, slots)` harvests and consumes `[data-lmn]` into frozen `readonly Element[]` arrays.
+- **Strict `1:1` children & host-preserving `SlotMap`:** Primitive text reuses `firstChild.nodeValue` in place (`0` allocations). Child arrays preserve `1:1` `childNodes` indices (warning and inserting `TextNode("")` on invalid entries, auto-cloning duplicate `Node` references). Plain `SlotMap` objects populate `[data-lmn="key"]` descendants while preserving host tags and deep-cloning `Node` values across `Element[]` batches.
 
 ---
 
 ## `op` — Deep-Dive Feature & API Reference
 
-`op` coordinates **isolated or keyed async concurrency**, **cascaded `AbortSignal` lifetimes**, and **microtask-batched reactive state** with zero DOM dependencies.
+```ts
+op(fn) | op(options, fn) | op({ key }) | op()
+op.state(init?, { signal? }) | op.bind(getter, applyFn?, opts?) | op.untrack(fn)
+```
 
-### 1. All `op()` Call Overloads
-
-| Overload                  | Return Value                       | Runtime Semantics                                                                                                                                                                                                            |
-| :------------------------ | :--------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`op(fn)`**              | `Promise<Awaited<T> \| undefined>` | Executes `fn(ctx)` inside a fresh **isolated** scope (never cancels concurrent unkeyed `op()` scopes).                                                                                                                       |
-| **`op(options, fn)`**     | `Promise<Awaited<T> \| undefined>` | Executes `fn(ctx)` in an isolated scope (when `key` is omitted) or in concurrency lane `options.key` (aborting any prior active run in `key` unless `abort: false`). Resolves to `undefined` whenever aborted or superseded. |
-| **`op({ key: "lane" })`** | `Promise<undefined>`               | **Targeted lane abort:** Immediately aborts the active scope in `"lane"` and detaches its listeners/bindings.                                                                                                                |
-| **`op()`**                | `Promise<undefined>`               | **Global teardown:** Immediately aborts all active keyed lanes _and_ all active isolated unkeyed scopes.                                                                                                                     |
-
----
-
-### 2. `OpOptions` (`key`, `abort`, `signal`, `timeout`, `state`)
-
-| Option    | Type          | Default                 | Behavior                                                                                                                                                                                                                                                          |
-| :-------- | :------------ | :---------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`     | `string`      | `undefined`             | Optional concurrency lane name. Same-key calls supersede prior runs automatically (`0` stale out-of-order commits).                                                                                                                                               |
-| `abort`   | `boolean`     | `true` (when `key` set) | Set `abort: false` to run under `key` without cancelling an earlier in-flight scope on that key.                                                                                                                                                                  |
-| `signal`  | `AbortSignal` | `undefined`             | External parent `AbortSignal` composed via native `AbortSignal.any`. If already aborted on entry, `op` short-circuits and resolves to `undefined`.                                                                                                                |
-| `timeout` | `number` (ms) | `undefined`             | Composes native `AbortSignal.timeout(ms)` into `ctx.signal`.                                                                                                                                                                                                      |
-| `state`   | `TState`      | `{}` (lazy)             | Plain object (copied into a prototype-pollution-safe `Object.create(null)` store) **or** an existing parent `ctx.state` proxy (shares the underlying reactive store while scoping all new `bind()` and `addEventListener()` calls to the child scope's `signal`). |
-
----
-
-### 3. `OpContext` (`signal`, `state`, `abort`, `track`, `bind`)
-
-- **`ctx.signal` (`AbortSignal`):** Pass directly to `fetch(url, { signal })`, `addEventListener(evt, fn, { signal })`, or child `op({ signal }, ...)` calls.
-- **`ctx.abort(reason?)`:** Imperatively aborts the current scope.
-- **`ctx.state` (`Stateful<TState>`):** Native `EventTarget` wrapped in a `Proxy`:
-  - Writes check `Object.is(prev, next)`—identical assignments emit zero events and schedule zero microtasks.
-  - Supports `deleteProperty` (`delete state.key`) notifications alongside `set`.
-  - Emits `"change:<prop>"` `CustomEvent`s (`state.addEventListener("change:qty", fn)` is auto-bound to `ctx.signal`) and supports custom `state.dispatchEvent(new CustomEvent(...))`.
-- **`ctx.bind(getter, applyFn, opts?)` & `ctx.bind(effectFn, opts?) => dispose`:**
-  - **Auto-tracked dependencies:** Tracks every `state.prop` read dynamically on each evaluation (across single or multiple `state` proxies, cleaning up stale branch dependencies when conditionals flip).
-  - **Diamond-safe `queueMicrotask` batching:** Synchronous bursts (`state.first = "Alan"; state.last = "Turing"`) coalesce into a single microtask evaluation.
-  - **`Object.is` derived memoization:** 2-arg `bind(getter, applyFn)` compares the new derived result with the previous value via `Object.is(lastVal, nextVal)` and **skips `applyFn` when unchanged** (e.g., `1,000` rows watching `() => state.selectedId === rowId` only invoke `applyFn` on the 2 rows whose selection boolean actually flipped).
-  - **Manual teardown:** Returns an idempotent `dispose()` callback that immediately detaches the effect from all state keys and `AbortSignal` buckets.
-- **`ctx.track(promise)`:** Attaches background async work (such as `do(el)` slot hydration promises) to the current `op` lifecycle so `await op(...)` waits for completion while swallowing `AbortError`.
-
----
-
-### 4. Standalone Primitives (`op.state`, `op.bind`, `op.untrack`) & Hardening
-
-Use standalone reactive primitives when coordinating shared state across multiple components or screens without wrapping each in a lexical `op(opts, fn)` coroutine:
-
-- **`op.state(init?, { signal? }) => Stateful<T>`:** Creates a reactive `EventTarget` proxy directly. Supports `set` and `deleteProperty` notifications and auto-detaches listeners on `signal` abort.
-- **`op.bind(fn, { signal? })` / `op.bind(getter, applyFn, { signal? }) => dispose`:** Tracks reads across **any** `op.state()` proxies dynamically on each evaluation (cleaning up stale branch subscriptions and pruning empty subscriber buckets), and returns an idempotent `dispose()` callback.
-- **`op.untrack(fn) => R`:** Executes `fn()` with dependency tracking paused so state reads inside writes or reducers do not subscribe the active effect.
-- **Batch error isolation, self-trigger guard & cycle breaker:** Synchronous self-writes inside a `bind()` pass do not re-queue the same effect; throwing effects do not drop sibling effects in the same microtask batch; infinite reactive ping-pong loops abort with `RangeError("op: reactive cycle detected")`.
+- **Concurrency & cascaded lifetimes:** Isolated unkeyed scopes (`op(fn)`), keyed superseding lanes (`op({ key }, fn)` with `abort: false` opt-out), targeted lane abort (`op({ key })`), global teardown (`op()`), external `signal` composition (`AbortSignal.any`), and `timeout` (`AbortSignal.timeout`).
+- **Reactive `Stateful<T>` & `BindDispose`:** `EventTarget`-backed proxies with `Object.is` write deduping, `deleteProperty` notifications, `queueMicrotask` diamond coalescing, `Object.is` 2-arg derived memoization, dynamic branch re-tracking, `dispose.mute(fn)` self-write suppression, `debounce` + custom `schedule`, per-effect batch error isolation, and a 100-pass `RangeError` cycle breaker.
 
 ---
 
@@ -419,44 +310,58 @@ ssr(source, attrs?, childrenOrSlots?) => SsrNode | SsrNode[]
 ssr.tpl(id, markup | null) => void
 ```
 
-### 1. Server Rendering & Template Registry (`ssr.tpl`)
-
-- **1:1 call parity with `lmn`:** Supports tag names, registered `#id` `<template>` and `<symbol>` blueprints (`ssr.tpl("card", "<template>...</template>")`), inline `<markup>` strings (cached in `ssrMarkupCache`, FIFO-bounded at `500` entries), `SsrNode` in-place mutation, and `SsrNode[]` batching.
-- **Security & HTML5 compliance:** Escapes `&`, `<`, `>`, and `"` across text content and attribute values (with a regex fast-path for clean strings), validates attribute names against injection, formats boolean `true` attributes as bare attributes (`disabled`), and omits closing tags on HTML5 void elements (`area`, `base`, `br`, `col`, `embed`, `hr`, `img`, `input`, `link`, `meta`, `param`, `source`, `track`, `wbr`).
-
-### 2. `[data-lmn]` Slot Lifecycle: `ssr` vs. `lmn`
-
-| Stage               | Call                                         | Host Tag Preserved? | `data-lmn` Attribute             | Why                                                                                                                                                  |
-| :------------------ | :------------------------------------------- | :------------------ | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server (`ssr`)**  | `ssr("#card-tpl", { id: "c-1", do }, slots)` | **Yes**             | **Preserved** in HTML output     | Allows the browser to locate named slots inside server-rendered HTML without shipping a duplicate JSON VDOM payload.                                 |
-| **Browser (`lmn`)** | `lmn("#c-1", { do }, slots)`                 | **Yes**             | **Consumed** (`removeAttribute`) | Binds directly to existing server DOM nodes (`0` node recreation) and strips `data-lmn` so live components cannot collide with ancestor slot passes. |
+- **1:1 call parity with `lmn`:** Tag names, `ssr.tpl()` `#id` `<template>`/`<symbol>` blueprints, cached `<markup>` strings (FIFO `500`), `SsrNode` mutation, and `SsrNode[]` batching.
+- **XSS safety & zero-recreation hydration:** Escapes `&`, `<`, `>`, `"`, omits closing tags on HTML5 void elements, and **preserves** `[data-lmn]` attributes in serialized HTML so browser `lmn("#id", ...)` hydrates server nodes in place with zero DOM recreation.
 
 ---
 
-## Composition Paradigms (`Patterns A–F`)
+## `layar` (`lay` + `ar`) — Spatial Screen Stage & Async State Relay
 
-- **Pattern A — Inside-Out / DOM-First (`lmn -> op`):** Stamp `<template>` shells synchronously on frame 0 and return `op(...)` from `do(el, slots)` so each widget owns its local state and abort lifetime.
-- **Pattern B — Outside-In / Route Coordinator (`op -> lmn`):** Wrap page or screen transitions in `await op({ key: "route", timeout: 10_000 }, ({ signal, track }) => ...)` so navigating away aborts every in-flight fetch, timer, and DOM listener atomically.
-- **Pattern C — Shared State Re-Scoping:** Pass a parent `ctx.state` into `op({ state: parentState, signal: modalSignal }, ...)` so modal/drawer `bind()` effects read and mutate parent state directly and auto-detach when the modal closes.
-- **Pattern D — Keyed Typeahead / Race Cancellation:** Wrap search/filter requests in `op({ key: "typeahead" }, async ({ signal }) => ...)`; superseded requests abort immediately and resolve to `undefined`, guaranteeing `0` out-of-order UI commits.
-- **Pattern E — Isomorphic SSR -> In-Place Hydration:** Render initial HTML on Node/Workers with `op` + `ssr` (`track()`), send pure HTML over the wire, and attach interactivity in place with `lmn("#id", { do })`.
-- **Pattern F — Headless Worker / Server `op`:** Run `lmnop/op` inside Web Workers, Service Workers, or Node background queues for timeout-bounded, abortable state machines with zero DOM overhead.
+```ts
+lay(sources, wiring?, options?) => LayElement<TScope>
+ar(loader, options?) => PaneHandler
+ar.url(pattern?, defaults?, options?) => ScopeHandler
+ar.limit(max?) => number
+```
+
+### Architectural Decisions & Findings
+
+- **Zero-import refresh handshake (`Symbol.for("layar.onRefresh")`):** `lmnop/ar` stays 100% zero-DOM for Web Workers and Node services while hooking automatically into `stage.refresh(paneId?)` when mounted inside `<lay-ar>`.
+- **Self-write subscription retention (`dispose.mute`):** `ar` commits `ctx.state` and `ctx.status` inside `stop.mute(() => op.untrack(...))`, updating sibling UI bindings without wiping `scope` or `view` subscriptions on the active relay.
+- **Lazy allocation for 1,000-pane scale:** `<lay-ar>` pre-indexes existing SSR `[data-pane]` hosts in $O(N)$, appends new panes in a single `DocumentFragment`, allocates `ctx.status` lazily on first read, and attaches `ResizeObserver` (`--lay-view`) only when `Object.keys(spec.views).length > 1`.
+- **Cooperative & uncooperative timeout safety:** `ar` races `loader()` and `AsyncIterable.next()` against the composite `AbortSignal` (`raceAbort`) and guarantees `iter.return?.()` cleanup even when a generator resolves after abort.
+- **Remote manifest security:** `lay` blocks `javascript:`, `data:`, and `blob:` spec/widget URLs by default, supports `options.resolve(url, kind)` allowlists, strips `__proto__`/`constructor`/`prototype` across merged manifests, and caps `moduleCache` at 128 entries (evicting transient HTTP errors automatically).
+
+---
+
+## Composition Paradigms (`Patterns A–I`)
+
+- **Pattern A — Inside-Out / DOM-First (`lmn -> op`):** Stamp `<template>` shells synchronously and return `op(...)` from `do(el, slots)`.
+- **Pattern B — Outside-In / Route Coordinator (`op -> lmn`):** Wrap route transitions in `op({ key: "route", timeout: 10_000 }, ...)` for atomic cancellation.
+- **Pattern C — Shared State Re-Scoping:** Pass parent `state` into child `op({ state, signal })` scopes for modal/drawer lifetimes.
+- **Pattern D — Keyed Typeahead / Race Cancellation:** Supersede stale search requests via `op({ key: "typeahead" }, ...)` (`0` out-of-order commits).
+- **Pattern E — Isomorphic SSR -> In-Place Hydration:** Render on Node/Workers with `ssr` + `op`, hydrate existing DOM nodes in place with `lmn("#id", ...)`.
+- **Pattern F — Mobile-First CSS-Driven Views (`lay`):** Toggle `--lay-view: compact | wide` in CSS `@media` queries so CSS drives pane mounting/unmounting while surviving panes preserve state.
+- **Pattern G — Multi-Tenant Manifest Overlays (`lay`):** Merge `lay(["/base.layar.json", "/tenant.layar.json"], wiring)` left-to-right.
+- **Pattern H — Concurrency-Capped Telemetry Wall (`lay` + `ar.limit`):** Cap global in-flight beats with `ar.limit(6)` across hundreds of polling panes.
+- **Pattern I — Headless Worker / Node Relays (`op` / `ar`):** Run `lmnop/op` or `lmnop/ar` inside Web Workers or Node processes with zero DOM overhead.
 
 ---
 
 ## Examples
 
-Three zero-build browser applications live under `examples/`:
+Six zero-build browser applications live flat under `examples/`:
 
-- **`examples/todo/index.html`** — `<template>` shell (`lmn -> op`), `[data-lmn]` live slot binding, reactive `bind()` list filtering, and `{ signal }` listener teardown.
-- **`examples/chat/index.html`** — Multi-room switching with nested keyed `op` lanes (`chat-shell` -> `room-load` + `reply`), token-by-token streaming via `TextNode.nodeValue`, and instant `Stop` cancellation.
-- **`examples/chart/index.html`** — Standalone animated SVG area/line chart built programmatically with `<feGaussianBlur>`, `<linearGradient>`, SMIL `<animate>`, and reactive `op` time-series updates.
+- **`examples/todo.html`** — `<template>` shell (`lmn -> op`), `[data-lmn]` live slots, and reactive filtering.
+- **`examples/chat.html`** — Multi-room chat with nested keyed `op` lanes and `TextNode.nodeValue` streaming.
+- **`examples/chart.html`** — Standalone animated SVG chart with `<feGaussianBlur>`, `<linearGradient>`, and SMIL `<animate>`.
+- **`examples/responsive.html`** — Mobile-first CSS `--lay-view` morphing (`compact` ↔ `wide`), theme switching, `stage.swap()`, and nested `LaySpec`.
+- **`examples/layar-chat.html`** — Multi-room streaming chat stage using `lay` + `ar` (`AsyncIterable` + `ar.url`).
+- **`examples/widgets.html`** — Telemetry dashboard loading dangling `/layar/widgets/*.js` with `ar.limit(2)`, `debounce`, and rolling 20-point preloaded SVG window.
 
 ```sh
 python3 -m http.server 8080
-# Open http://localhost:8080/examples/todo/
-#      http://localhost:8080/examples/chat/
-#      http://localhost:8080/examples/chart/
+# Browse all 6 directly at http://localhost:8080/examples/
 ```
 
 ---
@@ -468,12 +373,15 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 ### 1. Bundle Size Breakdown (`bench-size.md`)
 
 <!-- bench-size.md -->
-| Entry                      |   Minified | Gzip (L9) |  Brotli (Q11) | Source Map |       Budget |
-| :------------------------- | ---------: | --------: | ------------: | ---------: | -----------: |
-| `lmnop/lmn` (`src/lmn.js`) |  `5,406 B` | `2,362 B` | **`2,102 B`** | `23,475 B` | `<= 2,200 B` |
-| `lmnop/op` (`src/op.js`)   |  `4,450 B` | `2,018 B` | **`1,872 B`** | `26,164 B` | `<= 1,900 B` |
-| `lmnop/ssr` (`src/ssr.js`) |  `5,768 B` | `2,409 B` | **`2,192 B`** | `23,058 B` | `<= 2,200 B` |
-| `lmnop` (`src/index.js`)   | `15,701 B` | `5,933 B` | **`5,343 B`** | `72,539 B` | `<= 5,450 B` |
+| Entry                                |   Minified | Gzip (L9) |  Brotli (Q11) | Source Map |       Budget |
+| :----------------------------------- | ---------: | --------: | ------------: | ---------: | -----------: |
+| `lmnop/lmn` (`src/lmn.js`)           |  `5,406 B` | `2,362 B` | **`2,102 B`** | `23,475 B` | `<= 2,200 B` |
+| `lmnop/op` (`src/op.js`)             |  `4,450 B` | `2,018 B` | **`1,872 B`** | `26,164 B` | `<= 1,900 B` |
+| `lmnop/ssr` (`src/ssr.js`)           |  `5,768 B` | `2,409 B` | **`2,192 B`** | `23,058 B` | `<= 2,200 B` |
+| `lmnop` (`src/lmnop.js`)             | `15,701 B` | `5,933 B` | **`5,343 B`** | `72,539 B` | `<= 5,450 B` |
+| `lmnop/lay` (`layar/src/lay.js`)     |  `5,521 B` | `2,552 B` | **`2,297 B`** | `24,768 B` | `<= 2,600 B` |
+| `lmnop/ar` (`layar/src/ar.js`)       |  `5,412 B` | `2,519 B` | **`2,276 B`** | `25,631 B` | `<= 2,300 B` |
+| `lmnop/layar` (`layar/src/layar.js`) | `10,966 B` | `4,691 B` | **`4,248 B`** | `50,317 B` | `<= 4,400 B` |
 <!-- /bench-size.md -->
 
 ### 2. Krausest-Style Keyed Table vs. Vanilla JS (`bench-krausest.md`)
@@ -481,57 +389,83 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 <!-- bench-krausest.md -->
 | Operation          | lmnop (ms) | vanillajs (ms) | Ratio (lmnop/vanilla) |
 | :----------------- | ---------: | -------------: | --------------------: |
-| `create1k`         |    `50.50` |        `48.90` |               `1.03x` |
-| `replace1k`        |    `45.40` |        `46.60` |               `0.97x` |
-| `partialUpdate`    |     `5.90` |         `7.70` |               `0.77x` |
-| `selectRow`        |     `0.70` |        `10.40` |               `0.07x` |
-| `swapRows`         |    `20.40` |        `20.20` |               `1.01x` |
-| `removeRow`        |    `21.80` |        `21.60` |               `1.01x` |
-| `append1k`         |    `46.30` |        `55.80` |               `0.83x` |
-| `clear`            |     `5.70` |         `6.70` |               `0.85x` |
-| `create10k`        |   `525.10` |       `394.30` |               `1.33x` |
-| **Geometric mean** |          — |              — |           **`0.72x`** |
+| `create1k`         |    `35.40` |        `35.30` |               `1.00x` |
+| `replace1k`        |    `26.00` |        `21.70` |               `1.20x` |
+| `partialUpdate`    |     `3.30` |         `4.00` |               `0.83x` |
+| `selectRow`        |     `1.60` |         `6.30` |               `0.25x` |
+| `swapRows`         |    `18.20` |        `18.60` |               `0.98x` |
+| `removeRow`        |    `18.90` |        `18.10` |               `1.04x` |
+| `append1k`         |    `32.00` |        `31.20` |               `1.03x` |
+| `clear`            |     `3.90` |        `14.90` |               `0.26x` |
+| `create10k`        |   `269.80` |       `190.50` |               `1.42x` |
+| **Geometric mean** |          — |              — |           **`0.77x`** |
 <!-- /bench-krausest.md -->
 
 ### 3. Standalone `op` Reactivity & Concurrency (`bench-op.md`)
 
 <!-- bench-op.md -->
-| Workload                                 |        Throughput |   Elapsed | Check                         |
-| :--------------------------------------- | ----------------: | --------: | :---------------------------- |
-| 1. Wide fan-out (1->1000 x 50)           | `1,338,018 upd/s` | `37.4 ms` | `sink=1275000`                |
-| 2. Diamond coalescing (4->1 x 2000)      | `306,582 ticks/s` |  `6.5 ms` | `evals=2000/2000, last=20000` |
-| 3. Dynamic branch switch (5000 ticks)    | `582,476 ticks/s` |  `8.6 ms` | `last=5000`                   |
-| 4. Scope create/bind/abort (5000)        |    `92,451 ops/s` | `54.1 ms` | `heapDelta=0.46 MiB`          |
-| 5. Keyed race storm (5000 ops, 4 lanes)  |    `96,426 ops/s` | `51.9 ms` | `stale=0`                     |
-| 6. Derived memo skip (1000 x 100)        | `1,994,826 chk/s` | `50.1 ms` | `applies=199/199`             |
-| 7. Standalone state/bind/dispose (10000) |   `473,074 ops/s` | `21.1 ms` | `heapDelta=-9.75 MiB`         |
+| Workload                                 |          Throughput |   Elapsed | Check                         |
+| :--------------------------------------- | ------------------: | --------: | :---------------------------- |
+| 1. Wide fan-out (1->1000 x 50)           |   `2,950,997 upd/s` | `16.9 ms` | `sink=1275000`                |
+| 2. Diamond coalescing (4->1 x 2000)      |   `468,571 ticks/s` |  `4.3 ms` | `evals=2000/2000, last=20000` |
+| 3. Dynamic branch switch (5000 ticks)    | `1,002,461 ticks/s` |  `5.0 ms` | `last=5000`                   |
+| 4. Scope create/bind/abort (5000)        |     `176,482 ops/s` | `28.3 ms` | `heapDelta=-2.34 MiB`         |
+| 5. Keyed race storm (5000 ops, 4 lanes)  |     `157,403 ops/s` | `31.8 ms` | `stale=0`                     |
+| 6. Derived memo skip (1000 x 100)        |   `3,162,744 chk/s` | `31.6 ms` | `applies=199/199`             |
+| 7. Standalone state/bind/dispose (10000) |     `885,927 ops/s` | `11.3 ms` | `heapDelta=19.92 MiB`         |
 <!-- /bench-op.md -->
 
 ### 4. Standalone `ssr` Serialization & Async Hydration (`bench-ssr.md`)
 
 <!-- bench-ssr.md -->
-| Workload                                  |        Throughput |    Elapsed | Check             |
-| :---------------------------------------- | ----------------: | ---------: | :---------------- |
-| 1. Template table render (1000 rows x 10) |   `80,734 rows/s` | `123.9 ms` | `bytes=135,703`   |
-| 2. Clean text tree (10,000 nodes)         | `790,808 nodes/s` |  `12.6 ms` | `bytes=648,899`   |
-| 3. XSS-escaped tree (10,000 nodes)        | `242,903 nodes/s` |  `41.2 ms` | `bytes=1,238,899` |
-| 4. Async op + ssr track() (2,000 reqs)    |    `45,334 req/s` |  `44.1 ms` | `bytes=105`       |
+| Workload                                  |          Throughput |   Elapsed | Check             |
+| :---------------------------------------- | ------------------: | --------: | :---------------- |
+| 1. Template table render (1000 rows x 10) |    `189,728 rows/s` | `52.7 ms` | `bytes=135,703`   |
+| 2. Clean text tree (10,000 nodes)         | `2,198,402 nodes/s` |  `4.5 ms` | `bytes=648,899`   |
+| 3. XSS-escaped tree (10,000 nodes)        |   `721,111 nodes/s` | `13.9 ms` | `bytes=1,238,899` |
+| 4. Async op + ssr track() (2,000 reqs)    |     `144,234 req/s` | `13.9 ms` | `bytes=105`       |
 <!-- /bench-ssr.md -->
 
-### 5. Headless Chromium CDP & Leak Gate (`bench-cdp.md`)
+### 5. Standalone `ar` Async State Relay & Pool (`bench-ar.md`)
+
+<!-- bench-ar.md -->
+| Workload                                     |         Throughput |   Elapsed | Check                |
+| :------------------------------------------- | -----------------: | --------: | :------------------- |
+| 1. Cold hydrate + commit (1,000 panes)       |   `49,610 panes/s` | `20.2 ms` | `last=999`           |
+| 2. Pool-shaped refresh (500 panes, limit=16) |   `71,881 beats/s` |  `7.0 ms` | `peakInflight=16/16` |
+| 3. AsyncIterable stream (2,500 chunks)       | `754,946 chunks/s` |  `3.3 ms` | `final=2500`         |
+| 4. ar.url parse & coerce (2,000 cycles)      |     `71,711 ops/s` | `27.9 ms` | `limit=50`           |
+<!-- /bench-ar.md -->
+
+### 6. Headless Chromium CDP: Kernel `lmn` + `op` (`bench-cdp.md`)
 
 <!-- bench-cdp.md -->
-| Phase                                 |       Throughput |     Elapsed |  Nodes | Listeners | HeapUsed | Layouts |
-| :------------------------------------ | ---------------: | ----------: | -----: | --------: | -------: | ------: |
-| 0. Baseline (idle)                    |                — |           — |     19 |         0 | 0.51 MiB |       2 |
-| 1. Burst prepend (25,000 rows)        |  `15,631 rows/s` | `1599.4 ms` | 175020 |         0 | 1.13 MiB |       1 |
-| 2. async do(el) stream (100,000 rows) | `419,992 rows/s` |  `238.1 ms` |  35020 |         1 | 1.09 MiB |       2 |
-| 3. State + do() click (10,000x10)     |  `356,506 upd/s` |  `280.5 ms` |  20019 |     10001 | 6.56 MiB |       1 |
-| 4. Async race storm (2,500 ops)       |   `26,042 ops/s` |   `96.0 ms` |     20 |         3 | 0.80 MiB |       2 |
-| 5. Post-teardown + GC                 |                — |           — |     19 |         0 | 0.78 MiB |       1 |
+| Phase                                 |       Throughput |    Elapsed |  Nodes | Listeners | HeapUsed | Layouts |
+| :------------------------------------ | ---------------: | ---------: | -----: | --------: | -------: | ------: |
+| 0. Baseline (idle)                    |                — |          — |      7 |         0 | 0.52 MiB |       0 |
+| 1. Burst prepend (25,000 rows)        |  `27,406 rows/s` | `912.2 ms` | 175008 |         0 | 1.06 MiB |       1 |
+| 2. async do(el) stream (100,000 rows) | `709,723 rows/s` | `140.9 ms` |  35008 |         1 | 1.09 MiB |       2 |
+| 3. State + do() click (10,000x10)     |  `713,776 upd/s` | `140.1 ms` |  20007 |     10001 | 6.57 MiB |       1 |
+| 4. Async race storm (2,500 ops)       |   `37,651 ops/s` |  `66.4 ms` |      8 |         3 | 0.80 MiB |       2 |
+| 5. Post-teardown + GC                 |                — |          — |      7 |         0 | 0.78 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /bench-cdp.md -->
+
+### 7. Headless Chromium CDP: Spatial Stage `lay` + `ar` (`bench-lay-cdp.md`)
+
+<!-- bench-lay-cdp.md -->
+| Phase                        |        Throughput |   Elapsed | Nodes | Listeners | HeapUsed | Layouts |
+| :--------------------------- | ----------------: | --------: | ----: | --------: | -------: | ------: |
+| 0. Baseline (idle)           |                 — |         — |     6 |         0 | 0.57 MiB |       0 |
+| 1. Mount stage (1,000 panes) |  `35,461 panes/s` | `28.2 ms` |  3008 |      3002 | 3.78 MiB |       1 |
+| 2. Scope fan-out (1,000x10)  |   `487,805 upd/s` | `20.5 ms` | 13008 |      3002 | 5.23 MiB |       1 |
+| 3. View morph (1,000 -> 500) | `123,457 panes/s` |  `8.1 ms` | 13009 |      3002 | 6.97 MiB |       0 |
+| 4. ar race storm (500 ops)   |    `43,860 ops/s` | `11.4 ms` | 13012 |      4513 | 7.03 MiB |       1 |
+| 5. Post-teardown + GC        |                 — |         — |     6 |         0 | 0.81 MiB |       1 |
+
+Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
+<!-- /bench-lay-cdp.md -->
 
 ---
 
@@ -539,41 +473,40 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
 Requires **Node.js >= 26** and a local Chrome/Chromium binary for real-browser CDP coverage and benchmarks. Repository invariants are enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI via `.exert.jsonl` + `scripts/hooks.mjs`:
 
-- **`X01` Decoupled Zero-Dep Kernel:** `0` runtime dependencies in `package.json` and `0` cross-imports between `src/lmn.js`, `src/op.js`, and `src/ssr.js`.
-- **`X02` Browser-Safe Sources:** `src/*.js` never references `node:*` builtins, `process`, or `Buffer`.
-- **`X03` Brotli Budgets & External Maps:** `index <= 5,450 B`, `lmn <= 2,200 B`, `op <= 1,900 B`, `ssr <= 2,200 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
-- **`X04` Dual-Runtime V8 Coverage:** `>= 95%` lines, `>= 95%` functions, and `>= 90%` branches across Node V8 (`op.js`, `ssr.js`) and headless Chromium CDP V8 (`lmn.js`).
-- **`X05` Formatting, LF & Single-Config TS 7:** LF-only line endings, Biome lint/format clean, and strict `tsc -p tsconfig.json` across `src/`, `scripts/`, and `tests/`.
+- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `0` cross-imports inside kernel (`src/{lmn,op,ssr}.js`) or stage (`layar/src/{lay,ar}.js`), zero-DOM `layar/src/ar.js`, and dangling zero-import `layar/widgets/*.js`.
+- **`X02` Browser-Safe Sources:** `src/*.js` and `layar/src/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
+- **`X03` Brotli Budgets & External Maps:** `lmnop <= 5,450 B`, `lmn <= 2,200 B`, `op <= 1,900 B`, `ssr <= 2,200 B`, `layar <= 4,400 B`, `lay <= 2,600 B`, `ar <= 2,300 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
+- **`X04` Dual-Runtime V8 Coverage:** `>= 95%` lines, `>= 95%` functions, and `>= 90%` branches across Node V8 (`src/op.js`, `src/ssr.js`, `layar/src/ar.js`) and parallel 2-tab headless Chromium CDP V8 (`src/lmn.js`, `layar/src/lay.js`).
+- **`X05` Formatting, LF & Single-Config TS 7:** LF-only line endings, Biome lint/format clean, and strict `tsc -p tsconfig.json` across `src/`, `layar/`, `scripts/`, and `tests/` (including real browser ESM test/benchmark modules).
 - **`X06` SHA-Pinned Workflows:** External GitHub Actions pinned to 40-char commit SHAs matching the latest stable SemVer tag (`npm run actions:check`).
 - **`X07` Clean Workspace Root:** All ephemeral bundles, maps, and markdown fragments stay isolated under `node_modules/.cache/lmnop/`.
-- **`X08` 1:1 Living Documentation:** `README.md` named markers (`<!-- *.md -->`), Brotli budget badge, and `.exert.jsonl` `X03` rule match `package.json`, `src/index.d.ts`, `tests/bench-size.mjs`, and benchmark fragments 1:1.
+- **`X08` 1:1 Living Documentation:** `README.md` named markers (`<!-- *.md -->`), Brotli budget badge, and `.exert.jsonl` `X03` rule match `package.json`, `src/lmnop.d.ts`, `layar/src/layar.d.ts`, `tests/node-all-size.bench.mjs`, and benchmark fragments 1:1.
 
 ---
 
 ## NPM Scripts (`1:1` with `package.json`)
 
 <!-- scripts.md -->
-| Script                    | Command                                                                                                                                                                                                                |
-| :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm install` (`prepare`) | `node scripts/hooks.mjs install`                                                                                                                                                                                       |
-| `npm run format`          | `biome check --write .`                                                                                                                                                                                                |
-| `npm run lint`            | `biome check .`                                                                                                                                                                                                        |
-| `npm run lint:fix`        | `biome check --write .`                                                                                                                                                                                                |
-| `npm run typecheck`       | `tsc -p tsconfig.json`                                                                                                                                                                                                 |
-| `npm run sync`            | `node scripts/sync-readme.mjs --write`                                                                                                                                                                                 |
-| `npm run verify`          | `node scripts/hooks.mjs verify`                                                                                                                                                                                        |
-| `npm run test`            | `node --test tests/*.test.mjs`                                                                                                                                                                                         |
-| `npm run test:cov`        | `node --test --experimental-test-coverage --test-coverage-include="src/op.js" --test-coverage-include="src/ssr.js" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.mjs` |
-| `npm run size`            | `node tests/bench-size.mjs`                                                                                                                                                                                            |
-| `npm run bench`           | `node tests/bench-cdp.mjs`                                                                                                                                                                                             |
-| `npm run bench:op`        | `node tests/bench-op.mjs`                                                                                                                                                                                              |
-| `npm run bench:ssr`       | `node tests/bench-ssr.mjs`                                                                                                                                                                                             |
-| `npm run bench:krausest`  | `node tests/bench-krausest-cdp.mjs`                                                                                                                                                                                    |
-| `npm run bench:all`       | `npm run size && npm run bench:op && npm run bench:ssr && npm run bench && npm run bench:krausest && npm run sync`                                                                                                     |
-| `npm run check`           | `npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run verify`                                                                                                                              |
-| `npm run actions:pin`     | `node scripts/check-actions.mjs --write`                                                                                                                                                                               |
-| `npm run actions:check`   | `node scripts/check-actions.mjs`                                                                                                                                                                                       |
-| `npm run ci`              | `npm run actions:check && npm run check && npm run bench`                                                                                                                                                              |
+| Script                    | Command                                                                                                                                                                                                                                                                                    |
+| :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm install` (`prepare`) | `node scripts/hooks.mjs install`                                                                                                                                                                                                                                                           |
+| `npm run format`          | `biome check --write .`                                                                                                                                                                                                                                                                    |
+| `npm run lint`            | `biome check .`                                                                                                                                                                                                                                                                            |
+| `npm run lint:fix`        | `biome check --write .`                                                                                                                                                                                                                                                                    |
+| `npm run typecheck`       | `tsc -p tsconfig.json`                                                                                                                                                                                                                                                                     |
+| `npm run sync`            | `node scripts/sync-readme.mjs --write`                                                                                                                                                                                                                                                     |
+| `npm run verify`          | `node scripts/hooks.mjs verify`                                                                                                                                                                                                                                                            |
+| `npm run test`            | `node --test tests/node-*.test.mjs tests/cdp-*.test.mjs`                                                                                                                                                                                                                                   |
+| `npm run test:cov`        | `node --test --experimental-test-coverage --test-coverage-include="src/op.js" --test-coverage-include="src/ssr.js" --test-coverage-include="layar/src/ar.js" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/node-*.test.mjs tests/cdp-*.test.mjs` |
+| `npm run size`            | `node tests/node-all-size.bench.mjs`                                                                                                                                                                                                                                                       |
+| `npm run bench`           | `node tests/cdp-all.bench.mjs`                                                                                                                                                                                                                                                             |
+| `npm run bench:node`      | `node tests/node-all.bench.mjs`                                                                                                                                                                                                                                                            |
+| `npm run bench:krausest`  | `node tests/cdp-lmnop-krausest.bench.mjs`                                                                                                                                                                                                                                                  |
+| `npm run bench:all`       | `npm run size && npm run bench:node && npm run bench && npm run bench:krausest && npm run sync`                                                                                                                                                                                            |
+| `npm run check`           | `npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run verify`                                                                                                                                                                                                  |
+| `npm run actions:pin`     | `node scripts/check-actions.mjs --write`                                                                                                                                                                                                                                                   |
+| `npm run actions:check`   | `node scripts/check-actions.mjs`                                                                                                                                                                                                                                                           |
+| `npm run ci`              | `npm run actions:check && npm run check && npm run bench:node && npm run bench`                                                                                                                                                                                                            |
 <!-- /scripts.md -->
 
 ## License

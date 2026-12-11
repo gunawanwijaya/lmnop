@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>layar — Streaming Chat Stage</title>
+    <script type="importmap">
+    {
+      "imports": {
+        "lmnop/lmn": "/src/lmn.js",
+        "lmnop/op": "/src/op.js",
+        "lmnop/layar": "/layar/src/layar.js",
+        "lmnop/lay": "/layar/src/lay.js",
+        "lmnop/ar": "/layar/src/ar.js"
+      }
+    }
+    </script>
+    <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font:
+        14px / 1.5 system-ui,
+        sans-serif;
+      background: #0b1020;
+      color: #e2e8f0;
+      padding: 1rem;
+    }
+
+    lay-ar {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 1rem;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 640px) {
+      lay-ar {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    section[data-pane] {
+      background: #131c31;
+      border: 1px solid #24324d;
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    .room-btn {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin-bottom: 0.4rem;
+      padding: 0.5rem;
+      background: #1e293b;
+      color: inherit;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .room-btn[data-active="true"] {
+      border-color: #38bdf8;
+    }
+
+    .log {
+      min-height: 180px;
+      white-space: pre-wrap;
+      background: #0b1020;
+      padding: 0.75rem;
+      border-radius: 8px;
+      margin-bottom: 0.75rem;
+    }
+
+    form {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    input {
+      flex: 1;
+      padding: 0.5rem;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0b1020;
+      color: inherit;
+    }
+
+    button {
+      padding: 0.5rem 0.9rem;
+      border-radius: 6px;
+      border: 1px solid #38bdf8;
+      background: #0284c7;
+      color: #fff;
+      cursor: pointer;
+    }
+    </style>
+  </head>
+
+  <body>
+    <div id="app"></div>
+    <script type="module">
+    import { ar, lay } from "lmnop/layar";
+
+    const ROOMS = ["general", "ops", "design"];
+
+    const stage = lay(
+      {
+        views: { chat: { $display: "grid", rooms: { index: 0 }, thread: { index: 1 } } },
+        panes: {
+          rooms: {
+            use: ({ lmn, scope, bind, signal }) =>
+              lmn("nav", null, [
+                lmn("h3", { style: "margin:0 0 0.6rem" }, "Rooms"),
+                ...ROOMS.map((room) =>
+                  lmn(
+                    "button",
+                    {
+                      type: "button",
+                      class: "room-btn",
+                      do: (btn) => {
+                        btn.addEventListener(
+                          "click",
+                          () => {
+                            scope.room = room;
+                            scope.prompt = `Latest status in #${room}`;
+                          },
+                          { signal },
+                        );
+                        bind(() => {
+                          btn.dataset.active = String(scope.room === room);
+                        });
+                      },
+                    },
+                    `# ${room}`,
+                  ),
+                ),
+              ]),
+          },
+          thread: {
+            state: { text: "" },
+            use: ({ lmn, state, status, scope, bind, signal }) => {
+              const input = lmn("input", {
+                placeholder: "Ask anything (switching rooms aborts stream)...",
+              });
+              return lmn("div", null, [
+                lmn("div", {
+                  style: "font-size:12px;color:#94a3b8;margin-bottom:0.5rem",
+                  do: (el) =>
+                    bind(() => {
+                      el.textContent = `#${scope.room} · ${status.inflight ? "streaming..." : status.phase}`;
+                    }),
+                }),
+                lmn("div", {
+                  class: "log",
+                  do: (el) =>
+                    bind(() => {
+                      el.textContent = state.text || "Waiting...";
+                    }),
+                }),
+                lmn(
+                  "form",
+                  {
+                    do: (form) =>
+                      form.addEventListener(
+                        "submit",
+                        (ev) => {
+                          ev.preventDefault();
+                          const q = input.value.trim();
+                          if (!q) return;
+                          input.value = "";
+                          scope.prompt = q;
+                        },
+                        { signal },
+                      ),
+                  },
+                  [input, lmn("button", { type: "submit" }, "Send")],
+                ),
+              ]);
+            },
+          },
+        },
+      },
+      {
+        $scope: ar.url(undefined, { room: "general" }),
+        thread: ar(
+          async function* ({ scope, signal }) {
+            const tokens =
+              `[#${scope.room}] Reply to "${scope.prompt}": All systems nominal — streaming token by token with automatic AbortSignal preemption.`.split(
+                " ",
+              );
+            let acc = "";
+            for (const tok of tokens) {
+              if (signal.aborted) return;
+              await new Promise((r) => setTimeout(r, 45));
+              acc += (acc ? " " : "") + tok;
+              yield acc;
+            }
+          },
+          {
+            reduce(state, chunk) {
+              state.text = chunk;
+            },
+          },
+        ),
+      },
+      { scope: { room: "general", prompt: "Latest status in #general" } },
+    );
+
+    document.getElementById("app").replaceChildren(stage);
+    </script>
+  </body>
+</html>
