@@ -6,26 +6,15 @@
   "required": ["views", "panes"],
   "additionalProperties": false,
   "properties": {
-    "$schema": {
-      "type": "string"
-    },
+    "$schema": { "type": "string" },
     "views": {
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "properties": {
-          "$display": {
-            "type": "string",
-            "enum": ["grid", "flex", "block"]
-          }
-        },
         "additionalProperties": {
           "type": "object",
           "properties": {
-            "index": {
-              "type": "integer",
-              "minimum": 0
-            }
+            "index": { "type": "integer", "minimum": 0 }
           },
           "additionalProperties": true
         }
@@ -37,17 +26,6 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "use": {
-            "oneOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "$ref": "#"
-              }
-            ]
-          },
           "state": {
             "type": "object",
             "additionalProperties": true

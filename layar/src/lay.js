@@ -4,46 +4,11 @@ import { op } from "../../src/op.js";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const ON_REFRESH = Symbol.for("layar.onRefresh");
-const BLOCKED_PROTO = /^(?:javascript|data|blob):/i;
-const MAX_MODULE_CACHE = 128;
+const ON_WAKE = Symbol.for("layar.wake");
+const ON_INSPECT = Symbol.for("lmnop.inspect");
 
-/** @type {Map<string, Promise<any>>} */
-const moduleCache = new Map();
-
-/**
- * @param {string} rawUrl
- * @param {"spec" | "ext"} kind
- * @param {((url: string, kind: "spec" | "ext") => string) | undefined} resolveUrl
- */
-function loadRemote(rawUrl, kind, resolveUrl) {
-  const url = resolveUrl ? resolveUrl(rawUrl, kind) : rawUrl;
-  const parsed = new URL(url, globalThis.location?.href ?? "http://localhost");
-  if (BLOCKED_PROTO.test(parsed.protocol)) {
-    throw new TypeError(`lay: blocked unsafe ${kind} URL "${url}"`);
-  }
-  let hit = moduleCache.get(url);
-  if (!hit) {
-    const job = parsed.pathname.endsWith(".json")
-      ? fetch(url).then((r) => {
-          if (!r.ok) throw new Error(`lay fetch ${r.status}: ${url}`);
-          return r.json();
-        })
-      : import(/* @vite-ignore */ url).then((m) => m.default ?? m);
-    hit = job.catch((err) => {
-      moduleCache.delete(url);
-      throw err;
-    });
-    if (moduleCache.size >= MAX_MODULE_CACHE) {
-      const oldest = moduleCache.keys().next().value;
-      if (oldest !== undefined) moduleCache.delete(oldest);
-    }
-    moduleCache.set(url, hit);
-  }
-  return hit;
-}
-
-/** @param {unknown} v @returns {v is import("./layar.d.ts").LaySpec} */
-const isLaySpec = (v) => typeof v === "object" && v !== null && "views" in v && "panes" in v;
+/** @param {unknown} v @returns {v is import("./layar.d.ts").StageSpec} */
+const isStageSpec = (v) => typeof v === "object" && v !== null && "views" in v && "panes" in v;
 
 /** @param {Record<string, any> | undefined} src */
 function pickSafe(src) {
@@ -57,7 +22,25 @@ function pickSafe(src) {
 }
 
 /**
- * Create a scoped `bind` helper bound to `signal` (cascading caller options such as `debounce` & `schedule`).
+ * Fast shallow copy for flat primitive seed state; falls back to `structuredClone` for nested values.
+ * @param {Record<string, any> | undefined} src
+ * @returns {Record<string, any>}
+ */
+function cloneSeedState(src) {
+  if (!src) return {};
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const key in src) {
+    if (!Object.hasOwn(src, key)) continue;
+    const val = src[key];
+    if (val !== null && typeof val === "object") return structuredClone(src);
+    out[key] = val;
+  }
+  return out;
+}
+
+/**
+ * Create a scoped `bind` helper bound to `signal`.
  * @param {AbortSignal} signal
  * @returns {import("../../src/lmnop.d.ts").BindFn}
  */
@@ -79,22 +62,42 @@ function makeScopedBind(signal) {
 }
 
 /**
- * @param {ReadonlyArray<string | import("./layar.d.ts").LaySpec>} list
- * @param {((url: string, kind: "spec" | "ext") => string) | undefined} resolveUrl
- * @returns {Promise<import("./layar.d.ts").LaySpec>}
+ * Create a scoped `computed` helper bound to `signal`.
+ * @param {AbortSignal} signal
  */
-async function resolveSpecs(list, resolveUrl) {
-  /** @type {import("./layar.d.ts").LaySpec} */
+function makeScopedComputed(signal) {
+  /**
+   * @template TVal
+   * @param {() => TVal} g
+   * @param {import("../../src/lmnop.d.ts").OpSignalOptions} [o]
+   */
+  return (g, o) => {
+    const sig = o?.signal ? AbortSignal.any([signal, o.signal]) : signal;
+    return op.computed(g, { signal: sig });
+  };
+}
+
+/**
+ * Synchronously merge one or more `StageSpec` overlays left-to-right.
+ * @param {ReadonlyArray<import("./layar.d.ts").StageSpec>} list
+ * @returns {import("./layar.d.ts").StageSpec}
+ */
+function mergeSpecs(list) {
+  if (list.length === 0) {
+    throw new TypeError("lay(sources): at least one StageSpec is required");
+  }
+  /** @type {import("./layar.d.ts").StageSpec} */
   const merged = { views: {}, panes: {} };
-  const loaded = await Promise.all(
-    list.map((s) => (typeof s === "string" ? loadRemote(s, "spec", resolveUrl) : s)),
-  );
-  for (const spec of loaded) {
-    for (const [vName, vDef] of Object.entries(spec?.views ?? {})) {
+  for (let i = 0; i < list.length; i += 1) {
+    const spec = list[i];
+    if (!spec || typeof spec !== "object") {
+      throw new TypeError("lay(sources): each source must be a StageSpec object");
+    }
+    for (const [vName, vDef] of Object.entries(spec.views ?? {})) {
       if (UNSAFE_KEYS.has(vName)) continue;
       merged.views[vName] = { ...merged.views[vName], ...pickSafe(vDef) };
     }
-    for (const [pName, pDef] of Object.entries(spec?.panes ?? {})) {
+    for (const [pName, pDef] of Object.entries(spec.panes ?? {})) {
       if (UNSAFE_KEYS.has(pName)) continue;
       const prevState = merged.panes[pName]?.state;
       const nextState = pDef?.state ? pickSafe(pDef.state) : undefined;
@@ -138,80 +141,195 @@ function applyOrder(host, idx) {
 }
 
 /**
+ * Pause or resume CSS/Web Animations and SVG SMIL animations inside a pane host.
+ * @param {HTMLElement} host
+ * @param {boolean} pause
+ */
+function setPaneAnimations(host, pause) {
+  if (typeof host.getAnimations === "function") {
+    const anims = host.getAnimations({ subtree: true });
+    for (let i = 0; i < anims.length; i += 1) {
+      if (pause) anims[i].pause();
+      else anims[i].play();
+    }
+  }
+  const svgs = host.querySelectorAll("svg");
+  for (let i = 0; i < svgs.length; i += 1) {
+    const svg = /** @type {SVGSVGElement} */ (svgs[i]);
+    if (pause) svg.pauseAnimations?.();
+    else svg.unpauseAnimations?.();
+  }
+}
+
+/** @param {HTMLElement} host */
+function countPaneAnimations(host) {
+  let total = 0;
+  let paused = 0;
+  if (typeof host.getAnimations === "function") {
+    const anims = host.getAnimations({ subtree: true });
+    total += anims.length;
+    for (let i = 0; i < anims.length; i += 1) {
+      if (anims[i].playState === "paused") paused += 1;
+    }
+  }
+  const svgs = host.querySelectorAll("svg");
+  for (let i = 0; i < svgs.length; i += 1) {
+    const svg = /** @type {SVGSVGElement} */ (svgs[i]);
+    if (
+      typeof svg.animationsPaused === "function" &&
+      svg.querySelector("animate,animateTransform,animateMotion")
+    ) {
+      total += 1;
+      if (svg.animationsPaused()) paused += 1;
+    }
+  }
+  return { total, paused };
+}
+
+/**
  * @template {Record<string, any>} [TScope=Record<string, any>]
- * @param {string | import("./layar.d.ts").LaySpec | ReadonlyArray<string | import("./layar.d.ts").LaySpec>} sources
- * @param {import("./layar.d.ts").LayWiring<TScope>} [wiring]
- * @param {import("./layar.d.ts").LayOptions<TScope> & {
+ * @param {import("./layar.d.ts").StageSpec | ReadonlyArray<import("./layar.d.ts").StageSpec>} sources
+ * @param {import("./layar.d.ts").StageWiring<TScope>} [wiring]
+ * @param {import("./layar.d.ts").StageOptions<TScope> & {
  *   _parentScope?: import("../../src/lmnop.d.ts").Stateful<TScope>
  * }} [options]
- * @returns {import("./layar.d.ts").LayElement<TScope>}
+ * @returns {import("./layar.d.ts").Stage<TScope>}
  */
 export function lay(sources, wiring = {}, options = {}) {
   ensureCustomElement();
   const srcList = Array.isArray(sources) ? sources : [sources];
-  if (srcList.length === 0) {
-    throw new TypeError("lay(sources): at least one source is required");
-  }
+  let spec = mergeSpecs(srcList);
 
-  const resolveUrl = options.resolve;
   const rootCtrl = new AbortController();
   if (options.signal) {
     if (options.signal.aborted) rootCtrl.abort();
     else {
-      options.signal.addEventListener("abort", () => rootCtrl.abort(), {
+      options.signal.addEventListener("abort", () => destroy(), {
         once: true,
         signal: rootCtrl.signal,
       });
     }
   }
 
-  const root =
-    /** @type {import("./layar.d.ts").LayElement<TScope> & { _teardown?: () => void }} */ (
-      document.createElement("lay-ar")
-    );
+  const root = /** @type {import("./layar.d.ts").Stage<TScope> & { _teardown?: () => void }} */ (
+    document.createElement("lay-ar")
+  );
 
   const scope =
     options._parentScope ??
     op.state(/** @type {TScope} */ ({ ...options.scope }), { signal: rootCtrl.signal });
   const rootBind = makeScopedBind(rootCtrl.signal);
+  const rootComputed = makeScopedComputed(rootCtrl.signal);
 
   if (wiring.$scope) {
     const scopeHandlers = Array.isArray(wiring.$scope) ? wiring.$scope : [wiring.$scope];
-    const sCtx = { scope, bind: rootBind, signal: rootCtrl.signal };
-    for (const sh of scopeHandlers) sh(sCtx);
+    const sCtx = { scope, bind: rootBind, computed: rootComputed, signal: rootCtrl.signal };
+    for (let i = 0; i < scopeHandlers.length; i += 1) scopeHandlers[i](sCtx);
   }
 
-  /** @type {import("./layar.d.ts").LaySpec} */
-  let spec = { views: {}, panes: {} };
-  let specLoaded = false;
   let activeView = options.view ?? "";
-  let viewEpoch = 0;
+  let visibleCount = 0;
+  let hibernatedCount = 0;
+  let killedCount = 0;
 
   /**
-   * @type {Map<string, {
+   * @typedef {{
+   *   id: string,
    *   ctrl: AbortController,
    *   host: HTMLElement,
-   *   viewProxy: import("../../src/lmnop.d.ts").Stateful<import("./layar.d.ts").ViewPaneOptions>,
-   *   refresh: () => Promise<void>
-   * }>}
+   *   mountRef: unknown,
+   *   viewProxy: import("../../src/lmnop.d.ts").Stateful<import("./layar.d.ts").PanePlacement>,
+   *   visible: boolean,
+   *   visState: import("../../src/lmnop.d.ts").Stateful<{ v: boolean }> | null,
+   *   statusBag: import("../../src/lmnop.d.ts").Stateful<import("./layar.d.ts").JobStatus> | null,
+   *   killed: boolean,
+   *   killReason: string | null,
+   *   refreshers: Set<() => Promise<void>> | null,
+   *   wakeListeners: Set<(visible: boolean) => void> | null,
+   *   inspectors: Map<string, () => unknown> | null,
+   *   refresh: () => Promise<void>,
+   * }} MountedPane
    */
+
+  /** @type {Map<string, MountedPane>} */
   const mounted = new Map();
+  /** @type {WeakMap<Element, MountedPane>} */
+  const hostToPane = new WeakMap();
+
+  /** @type {ResizeObserver | null} */
+  let ro = null;
+  /** @type {IntersectionObserver | null} */
+  let io = null;
+
+  const ensureIntersectionObserver = () => {
+    if (io || typeof IntersectionObserver !== "function") return;
+    io = new IntersectionObserver((entries) => {
+      for (let i = 0; i < entries.length; i += 1) {
+        const rec = entries[i];
+        const entry = hostToPane.get(rec.target);
+        if (!entry || entry.killed || entry.ctrl.signal.aborted) continue;
+        const nextVis = rec.isIntersecting;
+        if (nextVis === entry.visible) continue;
+        entry.visible = nextVis;
+        if (nextVis) {
+          visibleCount += 1;
+          hibernatedCount = Math.max(0, hibernatedCount - 1);
+        } else {
+          visibleCount = Math.max(0, visibleCount - 1);
+          hibernatedCount += 1;
+        }
+        entry.host.dataset.visible = String(nextVis);
+        if (entry.visState) entry.visState.v = nextVis;
+        setPaneAnimations(entry.host, !nextVis);
+        if (entry.wakeListeners) {
+          for (const fn of entry.wakeListeners) fn(nextVis);
+        }
+      }
+    });
+  };
+
+  const syncResizeObserver = () => {
+    const multiView = Object.keys(spec.views).length > 1;
+    if (multiView && !ro && typeof ResizeObserver === "function") {
+      ro = new ResizeObserver(() => {
+        const cssView = getComputedStyle(root).getPropertyValue("--lay-view").trim();
+        if (cssView && cssView !== activeView && spec.views[cssView]) {
+          applyView(cssView);
+        }
+      });
+      ro.observe(root);
+    } else if (!multiView && ro) {
+      ro.disconnect();
+      ro = null;
+    }
+  };
+
+  /** @param {MountedPane} entry */
+  const teardownEntry = (entry) => {
+    io?.unobserve(entry.host);
+    hostToPane.delete(entry.host);
+    if (entry.killed) killedCount = Math.max(0, killedCount - 1);
+    else if (entry.visible) visibleCount = Math.max(0, visibleCount - 1);
+    else hibernatedCount = Math.max(0, hibernatedCount - 1);
+    entry.ctrl.abort();
+    entry.refreshers?.clear();
+    entry.wakeListeners?.clear();
+    entry.inspectors?.clear();
+  };
 
   /**
    * @param {string} paneId
-   * @param {import("./layar.d.ts").ViewPaneOptions} viewOpts
-   * @param {number} epoch
+   * @param {import("./layar.d.ts").PanePlacement} viewOpts
    * @param {Map<string, HTMLElement> | null} existingHosts
    * @param {DocumentFragment | null} batchFrag
-   * @param {unknown} [overrideUse]
    */
-  const mountPane = async (paneId, viewOpts, epoch, existingHosts, batchFrag, overrideUse) => {
-    if (rootCtrl.signal.aborted || epoch !== viewEpoch) return;
+  const mountPane = (paneId, viewOpts, existingHosts, batchFrag) => {
+    if (rootCtrl.signal.aborted) return;
     const paneSpec = spec.panes[paneId] ?? {};
-    const useTarget = overrideUse !== undefined ? overrideUse : paneSpec.use;
+    const mountTarget = paneSpec.mount;
     const existing = mounted.get(paneId);
 
-    if (existing && overrideUse === undefined) {
+    if (existing && !existing.killed && existing.mountRef === mountTarget) {
       for (const k of Object.keys(existing.viewProxy)) {
         if (!(k in viewOpts)) delete existing.viewProxy[k];
       }
@@ -226,12 +344,14 @@ export function lay(sources, wiring = {}, options = {}) {
       /** @type {HTMLElement} */ (lmn("section", { "data-pane": paneId }));
 
     if (existing) {
-      existing.ctrl.abort();
+      teardownEntry(existing);
       host.replaceChildren();
       mounted.delete(paneId);
     }
 
     applyOrder(host, viewOpts.index);
+    host.dataset.visible = "true";
+    delete host.dataset.phase;
     if (!host.parentElement) {
       if (batchFrag) batchFrag.append(host);
       else root.append(host);
@@ -239,36 +359,46 @@ export function lay(sources, wiring = {}, options = {}) {
 
     const paneCtrl = new AbortController();
     const signal = paneCtrl.signal;
-    rootCtrl.signal.addEventListener("abort", () => paneCtrl.abort(), { once: true, signal });
 
-    const state = op.state(
-      /** @type {Record<string, any>} */ (paneSpec.state ? structuredClone(paneSpec.state) : {}),
-      { signal },
-    );
-    const view = op.state(/** @type {import("./layar.d.ts").ViewPaneOptions} */ ({ ...viewOpts }), {
+    const state = op.state(cloneSeedState(paneSpec.state), { signal });
+    const view = op.state(/** @type {import("./layar.d.ts").PanePlacement} */ ({ ...viewOpts }), {
       signal,
     });
-    /** @type {import("../../src/lmnop.d.ts").Stateful<import("./layar.d.ts").PaneStatus> | null} */
-    let statusBag = null;
 
-    /** @type {Set<() => Promise<void>>} */
-    const refreshers = new Set();
-    const runRefresh = async () => {
-      await Promise.all([...refreshers].map((fn) => fn()));
-    };
-    signal.addEventListener("abort", () => refreshers.clear(), { once: true });
-
-    mounted.set(paneId, {
+    /** @type {MountedPane} */
+    const entry = {
+      id: paneId,
       ctrl: paneCtrl,
       host,
+      mountRef: mountTarget,
       viewProxy: view,
-      refresh: runRefresh,
-    });
+      visible: true,
+      visState: null,
+      statusBag: null,
+      killed: false,
+      killReason: null,
+      refreshers: null,
+      wakeListeners: null,
+      inspectors: null,
+      refresh: async () => {
+        if (!entry.refreshers || entry.refreshers.size === 0) return;
+        await Promise.all([...entry.refreshers].map((fn) => fn()));
+      },
+    };
+
+    mounted.set(paneId, entry);
+    hostToPane.set(host, entry);
+    visibleCount += 1;
+    ensureIntersectionObserver();
+    io?.observe(host);
 
     const bind = makeScopedBind(signal);
+    const computed = makeScopedComputed(signal);
 
     /** @type {import("./layar.d.ts").PaneContext & {
-     *   [ON_REFRESH]: (fn: () => Promise<void>) => void
+     *   [ON_REFRESH]: (fn: () => Promise<void>) => void,
+     *   [ON_WAKE]: (fn: (visible: boolean) => void) => void,
+     *   [ON_INSPECT]: (name: string, fn: () => unknown) => void,
      * }} */
     const ctx = {
       id: paneId,
@@ -276,61 +406,59 @@ export function lay(sources, wiring = {}, options = {}) {
       state,
       scope,
       view,
+      get visible() {
+        if (!entry.visState) entry.visState = op.state({ v: entry.visible }, { signal });
+        return entry.visState.v;
+      },
       get status() {
-        if (!statusBag) {
-          statusBag = op.state(
-            /** @type {import("./layar.d.ts").PaneStatus} */ ({
+        if (!entry.statusBag) {
+          entry.statusBag = op.state(
+            /** @type {import("./layar.d.ts").JobStatus} */ ({
               phase: "idle",
-              inflight: false,
+              busy: false,
               tick: 0,
-              errors: 0,
-              latencyMs: 0,
-              updatedAt: 0,
+              retries: 0,
               error: null,
             }),
             { signal },
           );
         }
-        return statusBag;
+        return entry.statusBag;
       },
       lmn,
       bind,
+      computed,
       signal,
-      refresh: runRefresh,
+      refresh: entry.refresh,
       [ON_REFRESH]: (fn) => {
-        refreshers.add(fn);
+        if (!entry.refreshers) entry.refreshers = new Set();
+        entry.refreshers.add(fn);
       },
-      emit(type, detail) {
-        host.dispatchEvent(new CustomEvent(`lay:${type}`, { detail }));
+      [ON_WAKE]: (fn) => {
+        if (!entry.wakeListeners) entry.wakeListeners = new Set();
+        entry.wakeListeners.add(fn);
       },
-      on(type, handler) {
-        host.addEventListener(
-          `lay:${type}`,
-          (ev) => handler(/** @type {CustomEvent} */ (ev).detail),
-          { signal },
-        );
+      [ON_INSPECT]: (name, fn) => {
+        if (!entry.inspectors) entry.inspectors = new Map();
+        entry.inspectors.set(name, fn);
       },
     };
 
     const rawHandlers = wiring[paneId];
     if (rawHandlers && paneId !== "$scope") {
       const list = Array.isArray(rawHandlers) ? rawHandlers : [rawHandlers];
-      for (const h of list) {
-        /** @type {import("./layar.d.ts").PaneHandler} */ (h)(ctx);
+      for (let i = 0; i < list.length; i += 1) {
+        /** @type {import("./layar.d.ts").PaneTask} */ (list[i])(ctx);
       }
     }
 
-    if (!useTarget) return;
-    const resolved =
-      typeof useTarget === "string" ? await loadRemote(useTarget, "ext", resolveUrl) : useTarget;
-    if (signal.aborted || epoch !== viewEpoch) return;
+    if (!mountTarget || signal.aborted) return;
 
-    if (isLaySpec(resolved)) {
-      const nested = lay(resolved, undefined, { signal, resolve: resolveUrl, _parentScope: scope });
+    if (isStageSpec(mountTarget)) {
+      const nested = lay(mountTarget, undefined, { signal, _parentScope: scope });
       host.replaceChildren(nested);
-      await nested.ready;
-    } else {
-      const out = /** @type {import("./layar.d.ts").LayarExt} */ (resolved)(ctx);
+    } else if (typeof mountTarget === "function") {
+      const out = mountTarget(ctx);
       if (out instanceof Element) host.replaceChildren(out);
       else if (typeof out === "function") {
         signal.addEventListener("abort", () => out(), { once: true });
@@ -339,22 +467,17 @@ export function lay(sources, wiring = {}, options = {}) {
   };
 
   /** @param {string} nextView */
-  const applyView = async (nextView) => {
+  const applyView = (nextView) => {
     const viewDef = spec.views[nextView];
     if (!viewDef || rootCtrl.signal.aborted) return;
-    viewEpoch += 1;
-    const epoch = viewEpoch;
     activeView = nextView;
     root.dataset.view = nextView;
-    root.dataset.display = String(viewDef.$display ?? "grid");
 
-    const activePaneIds = new Set(
-      Object.keys(viewDef).filter((k) => !k.startsWith("$") && !UNSAFE_KEYS.has(k)),
-    );
+    const activePaneIds = new Set(Object.keys(viewDef).filter((k) => !UNSAFE_KEYS.has(k)));
 
     for (const [id, entry] of mounted.entries()) {
       if (!activePaneIds.has(id)) {
-        entry.ctrl.abort();
+        teardownEntry(entry);
         entry.host.remove();
         mounted.delete(id);
       }
@@ -368,94 +491,180 @@ export function lay(sources, wiring = {}, options = {}) {
     }
 
     const batchFrag = document.createDocumentFragment();
-    const tasks = [...activePaneIds].map((id) =>
+    for (const id of activePaneIds) {
       mountPane(
         id,
-        /** @type {import("./layar.d.ts").ViewPaneOptions} */ (viewDef[id] ?? {}),
-        epoch,
+        /** @type {import("./layar.d.ts").PanePlacement} */ (viewDef[id] ?? {}),
         existingHosts,
         batchFrag,
-      ),
-    );
+      );
+    }
     if (batchFrag.childNodes.length > 0) root.append(batchFrag);
-    await Promise.all(tasks);
   };
 
-  const ready = (async () => {
-    spec = await resolveSpecs(srcList, resolveUrl);
-    specLoaded = true;
-    if (rootCtrl.signal.aborted) return;
-
-    const viewNames = Object.keys(spec.views);
-    if (viewNames.length > 1) {
-      const ro = new ResizeObserver(() => {
-        const cssView = getComputedStyle(root).getPropertyValue("--lay-view").trim();
-        if (cssView && cssView !== activeView && spec.views[cssView]) {
-          void applyView(cssView);
-        }
+  /** @returns {import("./layar.d.ts").StageSnapshot} */
+  const buildSnapshot = () => {
+    /** @type {import("./layar.d.ts").PaneSnapshot[]} */
+    const panes = [];
+    for (const entry of mounted.values()) {
+      /** @type {Record<string, unknown>} */
+      const engines = {};
+      if (entry.inspectors) {
+        for (const [name, fn] of entry.inspectors) engines[name] = fn();
+      }
+      panes.push({
+        id: entry.id,
+        phase: entry.killed ? "killed" : (entry.statusBag?.phase ?? "idle"),
+        visible: entry.visible,
+        killed: entry.killed,
+        killReason: entry.killReason,
+        animations: countPaneAnimations(entry.host),
+        engines,
       });
-      ro.observe(root);
-      rootCtrl.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
     }
-
-    const firstView = activeView && spec.views[activeView] ? activeView : viewNames[0];
-    if (firstView) await applyView(firstView);
-  })();
-  ready.catch(() => {});
+    const views = Object.keys(spec.views);
+    return {
+      view: activeView,
+      views,
+      counts: {
+        total: Object.keys(spec.panes).length,
+        mounted: mounted.size,
+        visible: visibleCount,
+        hibernated: hibernatedCount,
+        killed: killedCount,
+      },
+      observers: {
+        resize: ro !== null,
+        intersection: io !== null,
+      },
+      panes,
+    };
+  };
 
   const destroy = () => {
-    viewEpoch += 1;
+    if (ro) {
+      ro.disconnect();
+      ro = null;
+    }
+    if (io) {
+      io.disconnect();
+      io = null;
+    }
     for (const entry of mounted.values()) {
-      entry.ctrl.abort();
+      teardownEntry(entry);
       entry.host.remove();
     }
     mounted.clear();
-    rootCtrl.abort();
+    visibleCount = 0;
+    hibernatedCount = 0;
+    killedCount = 0;
+    if (!rootCtrl.signal.aborted) rootCtrl.abort();
   };
 
   root._teardown = destroy;
+
+  // Synchronous boot
+  if (!rootCtrl.signal.aborted) {
+    syncResizeObserver();
+    const viewNames = Object.keys(spec.views);
+    const firstView = activeView && spec.views[activeView] ? activeView : viewNames[0];
+    if (firstView) applyView(firstView);
+  }
 
   Object.defineProperties(root, {
     scope: { get: () => scope, enumerable: true },
     view: {
       get: () => activeView,
       set: (v) => {
-        const next = String(v);
-        if (!specLoaded) {
-          activeView = next;
-          return;
-        }
-        void applyView(next);
+        applyView(String(v));
       },
       enumerable: true,
     },
-    ready: { value: ready, enumerable: true },
-    refresh: {
-      value: async (/** @type {string | undefined} */ paneId) => {
-        await ready;
-        if (paneId !== undefined) {
-          await mounted.get(paneId)?.refresh();
-          return;
+    morph: {
+      value: (
+        /** @type {import("./layar.d.ts").StageSpec | ReadonlyArray<import("./layar.d.ts").StageSpec>} */ nextSources,
+      ) => {
+        if (rootCtrl.signal.aborted) return;
+        const list = Array.isArray(nextSources) ? nextSources : [nextSources];
+        spec = mergeSpecs(list);
+        syncResizeObserver();
+        const viewNames = Object.keys(spec.views);
+        const targetView = activeView && spec.views[activeView] ? activeView : viewNames[0];
+        if (targetView) applyView(targetView);
+        else {
+          for (const entry of mounted.values()) {
+            teardownEntry(entry);
+            entry.host.remove();
+          }
+          mounted.clear();
+          activeView = "";
+          delete root.dataset.view;
         }
-        await Promise.all([...mounted.values()].map((m) => m.refresh()));
       },
     },
-    swap: {
-      value: async (/** @type {string} */ paneId, /** @type {any} */ nextUse) => {
-        await ready;
-        if (UNSAFE_KEYS.has(paneId)) return;
-        spec.panes[paneId] = { ...spec.panes[paneId], use: nextUse };
-        const vDef = spec.views[activeView];
-        if (vDef && Object.hasOwn(vDef, paneId)) {
-          await mountPane(
-            paneId,
-            /** @type {import("./layar.d.ts").ViewPaneOptions} */ (vDef[paneId] ?? {}),
-            viewEpoch,
-            null,
-            null,
-            nextUse,
+    refresh: {
+      value: async (/** @type {string[]} */ ...paneIds) => {
+        if (paneIds.length === 0) {
+          throw new TypeError("lay: stage.refresh(...paneIds) requires at least one paneId");
+        }
+        await Promise.all(paneIds.map((id) => mounted.get(id)?.refresh()));
+      },
+    },
+    kill: {
+      value: (/** @type {string} */ paneId, /** @type {string | Error} */ reason) => {
+        const msg =
+          reason instanceof Error
+            ? reason.message || reason.name
+            : typeof reason === "string"
+              ? reason.trim()
+              : "";
+        if (!msg) {
+          throw new TypeError(
+            "lay: stage.kill(paneId, reason) requires a non-empty string or Error",
           );
         }
+        const entry = mounted.get(paneId);
+        if (!entry || entry.killed) return;
+        if (entry.visible) visibleCount = Math.max(0, visibleCount - 1);
+        else hibernatedCount = Math.max(0, hibernatedCount - 1);
+        entry.killed = true;
+        entry.killReason = msg;
+        killedCount += 1;
+        entry.host.dataset.phase = "killed";
+        setPaneAnimations(entry.host, true);
+        if (entry.statusBag) {
+          entry.statusBag.phase = "killed";
+          entry.statusBag.busy = false;
+          entry.statusBag.error = reason;
+        }
+        entry.ctrl.abort(reason instanceof Error ? reason : new Error(msg));
+        entry.refreshers?.clear();
+        entry.wakeListeners?.clear();
+      },
+    },
+    inspect: {
+      value: (/** @type {import("./layar.d.ts").InspectOptions | undefined} */ opts) => {
+        if (!opts) return buildSnapshot();
+        const sig = opts.signal ? AbortSignal.any([rootCtrl.signal, opts.signal]) : rootCtrl.signal;
+        const snap = op.state(buildSnapshot(), { signal: sig });
+        const every = typeof opts.every === "number" && opts.every > 0 ? opts.every : 250;
+        const maxTicks =
+          typeof opts.maxTicks === "number" && opts.maxTicks >= 0
+            ? opts.maxTicks
+            : Number.POSITIVE_INFINITY;
+        if (sig.aborted || maxTicks === 0) return snap;
+        let ticks = 0;
+        const iv = setInterval(() => {
+          if (sig.aborted) {
+            clearInterval(iv);
+            return;
+          }
+          ticks += 1;
+          Object.assign(snap, buildSnapshot());
+          if (ticks >= maxTicks) clearInterval(iv);
+        }, every);
+        sig.addEventListener("abort", () => clearInterval(iv), { once: true });
+        return snap;
       },
     },
     destroy: { value: destroy },

@@ -320,6 +320,8 @@ export function flushBenchTables() {
 
 /** @param {AbortSignal} sig */
 export function arHarness(sig) {
+  const ON_WAKE = Symbol.for("layar.wake");
+  const ON_INSPECT = Symbol.for("lmnop.inspect");
   const state = op.state(
     {
       count: 0,
@@ -339,17 +341,20 @@ export function arHarness(sig) {
   const status = op.state(
     {
       phase: "idle",
-      inflight: false,
+      busy: false,
       tick: 0,
-      errors: 0,
-      latencyMs: 0,
-      updatedAt: 0,
+      retries: 0,
       error: null,
     },
     { signal: sig },
   );
   /** @type {Set<() => Promise<void>>} */
   const refreshers = new Set();
+  /** @type {Set<(vis: boolean) => void>} */
+  const wakeListeners = new Set();
+  /** @type {Map<string, () => unknown>} */
+  const inspectors = new Map();
+  let visible = true;
   const ctx = /** @type {any} */ ({
     id: "p1",
     host: null,
@@ -357,11 +362,16 @@ export function arHarness(sig) {
     scope,
     view,
     status,
+    get visible() {
+      return visible;
+    },
     lmn: () => null,
     bind: (/** @type {() => any} */ g, /** @type {any} */ a, /** @type {any} */ o) =>
       typeof a === "function"
         ? op.bind(g, a, { ...o, signal: sig })
         : op.bind(g, { ...a, signal: sig }),
+    computed: (/** @type {() => any} */ g, /** @type {any} */ o) =>
+      op.computed(g, { ...o, signal: sig }),
     signal: sig,
     refresh: async () => {
       await Promise.all([...refreshers].map((fn) => fn()));
@@ -369,10 +379,29 @@ export function arHarness(sig) {
     [ON_REFRESH]: (/** @type {() => Promise<void>} */ fn) => {
       refreshers.add(fn);
     },
-    emit() {},
-    on() {},
+    [ON_WAKE]: (/** @type {(vis: boolean) => void} */ fn) => {
+      wakeListeners.add(fn);
+    },
+    [ON_INSPECT]: (/** @type {string} */ name, /** @type {() => unknown} */ fn) => {
+      inspectors.set(name, fn);
+    },
   });
-  return { ctx, state, scope, status };
+  return {
+    ctx,
+    state,
+    scope,
+    status,
+    setVisible: (/** @type {boolean} */ vis) => {
+      visible = vis;
+      for (const fn of wakeListeners) fn(vis);
+    },
+    inspectEngines: () => {
+      /** @type {Record<string, unknown>} */
+      const out = {};
+      for (const [k, fn] of inspectors) out[k] = fn();
+      return out;
+    },
+  };
 }
 
 /**
@@ -997,5 +1026,75 @@ if (process.argv.includes("--report")) {
       printReportTable(JSON.parse(readFileSync(join(REPORT_DIR, f), "utf8")));
     }
     rmSync(REPORT_DIR, { recursive: true, force: true });
+  }
+}
+
+if (process.argv.includes("--tee-node-cov")) {
+  const { renderMarkdownTable, writeFragment } = await import("../scripts/sync-readme.mjs");
+  let raw = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) {
+    process.stdout.write(chunk);
+    raw += chunk;
+  }
+  const { stripVTControlCharacters } = await import("node:util");
+  const clean = stripVTControlCharacters(raw);
+  const m = clean.match(/start of coverage report([\s\S]*?)end of coverage report/);
+  if (m) {
+    /** @type {string[]} */
+    const stack = [];
+    /** @type {Array<Record<string, string>>} */
+    const rows = [];
+    for (const line of m[1].split("\n")) {
+      const stripped = line.replace(/^[^a-zA-Z0-9|/-]*\s*/, "");
+      if (!stripped.includes("|") || stripped.startsWith("file ") || stripped.startsWith("---"))
+        continue;
+      const parts = stripped.split("|");
+      if (parts.length < 5) continue;
+      const rawName = parts[0];
+      const indent = (rawName.match(/^\s*/) ?? [""])[0].length;
+      const name = rawName.trim();
+      const l = parts[1].trim();
+      const b = parts[2].trim();
+      const f = parts[3].trim();
+      const u = parts[4].trim();
+      if (!name) continue;
+      if (!l && !b && !f) {
+        stack.length = indent;
+        stack[indent] = name;
+        continue;
+      }
+      if (name === "all files") {
+        rows.push({
+          File: "**all node files**",
+          "Line %": `**${l}%**`,
+          "Branch %": `**${b}%**`,
+          "Funcs %": `**${f}%**`,
+          "Uncovered Lines": "—",
+        });
+      } else {
+        const prefix = stack.slice(0, indent).filter(Boolean);
+        const fullPath = [...prefix, name].join("/");
+        rows.push({
+          File: `\`${fullPath}\``,
+          "Line %": `${l}%`,
+          "Branch %": `${b}%`,
+          "Funcs %": `${f}%`,
+          "Uncovered Lines": u || "—",
+        });
+      }
+    }
+    if (rows.length > 0) {
+      writeFragment(
+        "unit-cover-node.md",
+        renderMarkdownTable(["File", "Line %", "Branch %", "Funcs %", "Uncovered Lines"], rows, [
+          "left",
+          "right",
+          "right",
+          "right",
+          "left",
+        ]),
+      );
+    }
   }
 }

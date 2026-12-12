@@ -1,122 +1,120 @@
-import type { BindFn, LmnFn, Stateful } from "../../src/lmnop.d.ts";
+import type {
+  BindFn,
+  ComputedSignal,
+  LmnFn,
+  OpSignalOptions,
+  Stateful,
+} from "../../src/lmnop.d.ts";
 
-type WidenScalar<V> = V extends boolean
-  ? boolean
-  : V extends number
-    ? number
-    : V extends string
-      ? string
-      : V;
+/** Lifecycle phase for a pane and its scheduled jobs. */
+export type ArPhase = "idle" | "loading" | "ready" | "error" | "killed";
 
-/** Lifecycle phase for a pane's async state relay (`ar`). */
-export type ArPhase = "idle" | "loading" | "ready" | "error";
-
-/** Reactive telemetry & health state attached to every pane (`ctx.status`). */
-export interface PaneStatus {
+/** Lean reactive job telemetry attached to a pane (`ctx.status`). */
+export interface JobStatus {
   phase: ArPhase;
-  inflight: boolean;
+  busy: boolean;
   tick: number;
-  errors: number;
-  latencyMs: number;
-  updatedAt: number;
+  retries: number;
   error: unknown;
 }
 
-/** View-relative placement and custom per-view flags for a single pane. */
-export interface ViewPaneOptions {
+/** View-relative placement and per-view flags for a single pane. */
+export interface PanePlacement {
   index?: number;
   [key: string]: unknown;
 }
 
-/** Map of active panes in a view plus optional `$`-prefixed display token. */
-export interface LayViewSpec {
-  $display?: "grid" | "flex" | "block";
-  [paneId: string]: ViewPaneOptions | "grid" | "flex" | "block" | undefined;
+/** Map of active panes and their placements inside a single view. */
+export interface ViewSpec {
+  [paneId: string]: PanePlacement | undefined;
 }
 
-/** Pane definition inside `layar.{json,js}` mapping a widget source and seed state. */
-export interface LayPaneSpec<TState extends Record<string, any> = Record<string, any>> {
-  use?: string | LayarExt<TState, any, any> | LaySpec;
+/** Pane definition inside a `StageSpec` mapping an inline mount/nested stage and seed state. */
+export interface PaneSpec<TState extends Record<string, any> = any> {
+  mount?: PaneMount<TState, any, any> | StageSpec;
   state?: TState;
 }
 
-/** Pure declarative `layar.{json,js}` manifest. */
-export interface LaySpec {
+/** Pure synchronous declarative topology (`views` x `panes`). */
+export interface StageSpec {
   $schema?: string;
-  views: Record<string, LayViewSpec>;
-  panes: Record<string, LayPaneSpec>;
+  views: Record<string, ViewSpec>;
+  panes: Record<string, PaneSpec<any>>;
 }
 
-/** Screen-level shared scope context passed to `$scope` handlers and `ar.url()`. */
+/** Screen-level shared scope context passed to `$scope` tasks. */
 export interface ScopeContext<TScope extends Record<string, any> = Record<string, any>> {
   readonly scope: Stateful<TScope>;
   readonly bind: BindFn;
+  computed<TVal>(getter: () => TVal, options?: OpSignalOptions): ComputedSignal<TVal>;
   readonly signal: AbortSignal;
 }
 
-/** Screen-level `$scope` initializer or synchronizer function. */
-export type ScopeHandler<TScope extends Record<string, any> = Record<string, any>> = (
+/** Screen-level `$scope` initializer or synchronizer task. */
+export type ScopeTask<TScope extends Record<string, any> = Record<string, any>> = (
   ctx: ScopeContext<TScope>,
 ) => void;
 
-/** Self-contained context injected into every widget and pane handler. */
+/** Self-contained context injected into every pane mount and task. */
 export interface PaneContext<
   TState extends Record<string, any> = Record<string, any>,
   TScope extends Record<string, any> = Record<string, any>,
-  TView extends ViewPaneOptions = ViewPaneOptions,
+  TView extends PanePlacement = PanePlacement,
 > {
   readonly id: string;
   readonly host: HTMLElement;
   readonly state: Stateful<TState>;
   readonly scope: Stateful<TScope>;
   readonly view: Stateful<TView>;
-  readonly status: Stateful<PaneStatus>;
+  readonly status: Stateful<JobStatus>;
+  readonly visible: boolean;
   readonly lmn: LmnFn;
   readonly bind: BindFn;
+  computed<TVal>(getter: () => TVal, options?: OpSignalOptions): ComputedSignal<TVal>;
   readonly signal: AbortSignal;
   refresh(): Promise<void>;
-  emit<T = unknown>(type: string, detail?: T): void;
-  on<T = unknown>(type: string, handler: (detail: T) => void): void;
 }
 
-/** Universal contract for remote CDN widgets, inline micro-UI, or legacy wrappers. */
-export type LayarExt<
+/** Synchronous UI mount contract returning an Element, cleanup callback, or void. */
+export type PaneMount<
   TState extends Record<string, any> = Record<string, any>,
   TScope extends Record<string, any> = Record<string, any>,
-  TView extends ViewPaneOptions = ViewPaneOptions,
+  TView extends PanePlacement = PanePlacement,
 > = (ctx: PaneContext<TState, TScope, TView>) => Element | undefined | (() => void);
 
-/** Per-beat context passed to `ar(loader)` and `onError` with composite signal and attempt count. */
-export interface ArRunContext<
+/** Task function attached to a pane slot inside `lay(sources, wiring)`. */
+export type PaneTask<
   TState extends Record<string, any> = Record<string, any>,
   TScope extends Record<string, any> = Record<string, any>,
-  TView extends ViewPaneOptions = ViewPaneOptions,
+  TView extends PanePlacement = PanePlacement,
+> = (ctx: PaneContext<TState, TScope, TView>) => void;
+
+/** Per-beat context passed to `ar(job)` and `onError` with composite signal and attempt count. */
+export interface JobContext<
+  TState extends Record<string, any> = Record<string, any>,
+  TScope extends Record<string, any> = Record<string, any>,
+  TView extends PanePlacement = PanePlacement,
 > extends PaneContext<TState, TScope, TView> {
   readonly attempt: number;
 }
 
-/** Async loader or streaming generator consumed by `ar(loader, options)`. */
-export type ArLoader<
+/** Sync/async task or streaming AsyncIterable consumed by `ar(job, options)`. */
+export type JobFn<
   TRaw,
   TState extends Record<string, any> = Record<string, any>,
   TScope extends Record<string, any> = Record<string, any>,
-  TView extends ViewPaneOptions = ViewPaneOptions,
-> = (ctx: ArRunContext<TState, TScope, TView>) => TRaw | Promise<TRaw> | AsyncIterable<TRaw>;
+  TView extends PanePlacement = PanePlacement,
+> = (ctx: JobContext<TState, TScope, TView>) => TRaw | Promise<TRaw> | AsyncIterable<TRaw>;
 
-/**
- * Return value from `onError`:
- * - `false`: halt automatic retries (circuit-breaker) until `refresh()` or a dependency changes.
- * - `number` (> 0): override the next retry delay in ms (e.g. HTTP `Retry-After`).
- * - `void` / `undefined`: use standard `every` * exponential `backoff`.
- */
-export type ArErrorDirective = undefined | false | number;
+/** Error recovery directive: `false` halts retries, `number > 0` sets retry delay ms, `undefined` uses backoff. */
+export type JobErrorDirective = undefined | false | number;
 
-/** Heartbeat, timeout, debounce, backoff, jitter, reducer, and error recovery options for `ar`. */
-export interface ArOptions<
+/** Cadence, timeout, debounce, backoff, jitter, reducer, and error options for `ar`. */
+export interface JobOptions<
   TRaw,
   TState extends Record<string, any> = Record<string, any>,
   TScope extends Record<string, any> = Record<string, any>,
-  TView extends ViewPaneOptions = ViewPaneOptions,
+  TView extends PanePlacement = PanePlacement,
 > {
   every?: number | false | ((ctx: PaneContext<TState, TScope, TView>) => number | false);
   timeout?: number;
@@ -127,88 +125,108 @@ export interface ArOptions<
   background?: boolean;
   reduce?: (state: Stateful<TState>, raw: TRaw, ctx: PaneContext<TState, TScope, TView>) => void;
   // biome-ignore lint/suspicious/noConfusingVoidType: ergonomic callback return without explicit return
-  onError?: (error: unknown, ctx: ArRunContext<TState, TScope, TView>) => void | ArErrorDirective;
+  onError?: (error: unknown, ctx: JobContext<TState, TScope, TView>) => void | JobErrorDirective;
 }
 
-/** Handler function attached to a pane slot inside `lay(sources, wiring)`. */
-export type PaneHandler<
-  TState extends Record<string, any> = Record<string, any>,
-  TScope extends Record<string, any> = Record<string, any>,
-  TView extends ViewPaneOptions = ViewPaneOptions,
-> = (ctx: PaneContext<TState, TScope, TView>) => void;
-
-/** Options for `ar.url` two-way URLPattern and query synchronization. */
-export interface ArUrlOptions {
-  history?: "replace" | "push";
-  url?: string | URL;
-  passthrough?: boolean;
+/** Point-in-time concurrency pool telemetry returned by `ar.inspect()`. */
+export interface ArPoolSnapshot {
+  readonly limit: number;
+  readonly active: number;
+  readonly queued: number;
 }
 
-/** Inferred scope constraint produced by `ar.url(pattern, defaults)` for two-way sync. */
-export type ArUrlScope<TDefaults extends Record<string, string | number | boolean>> = {
-  [K in keyof TDefaults]?: WidenScalar<TDefaults[K]>;
-} & Record<string, any>;
-
-/** Zero-DOM async state relay, concurrency limiter, and URL synchronizer (`lmnop/ar`). */
+/** Zero-DOM attention-aware job scheduler and concurrency pool (`lmnop/ar`). */
 export interface ArNamespace {
   <
     TRaw,
     TState extends Record<string, any> = Record<string, any>,
     TScope extends Record<string, any> = Record<string, any>,
-    TView extends ViewPaneOptions = ViewPaneOptions,
+    TView extends PanePlacement = PanePlacement,
   >(
-    loader: ArLoader<TRaw, TState, TScope, TView>,
-    options?: ArOptions<TRaw, TState, TScope, TView>,
-  ): PaneHandler<TState, TScope, TView>;
-
-  /** Two-way URLPattern + URLSearchParams synchronizer for shared `scope`. */
-  url<TDefaults extends Record<string, string | number | boolean> = Record<string, never>>(
-    pattern?: string,
-    defaults?: TDefaults,
-    options?: ArUrlOptions,
-  ): ScopeHandler<ArUrlScope<TDefaults>>;
+    job: JobFn<TRaw, TState, TScope, TView>,
+    options?: JobOptions<TRaw, TState, TScope, TView>,
+  ): PaneTask<TState, TScope, TView>;
 
   /** Get or set the max concurrent in-flight `ar` beats across all panes (defaults to `Infinity`). */
   limit(max?: number): number;
+
+  /** Return a lightweight point-in-time snapshot of the `ar` concurrency pool. */
+  inspect(): ArPoolSnapshot;
+}
+
+/** Sampling options for reactive `stage.inspect(options)` telemetry. */
+export interface InspectOptions {
+  every?: number;
+  maxTicks?: number;
+  signal?: AbortSignal;
+}
+
+/** Point-in-time per-pane process row inside `StageSnapshot`. */
+export interface PaneSnapshot {
+  readonly id: string;
+  readonly phase: ArPhase;
+  readonly visible: boolean;
+  readonly killed: boolean;
+  readonly killReason: string | null;
+  readonly animations: { readonly total: number; readonly paused: number };
+  readonly engines: Readonly<Record<string, unknown>>;
+}
+
+/** Point-in-time task-manager snapshot returned by `stage.inspect()`. */
+export interface StageSnapshot {
+  readonly view: string;
+  readonly views: readonly string[];
+  readonly counts: {
+    readonly total: number;
+    readonly mounted: number;
+    readonly visible: number;
+    readonly hibernated: number;
+    readonly killed: number;
+  };
+  readonly observers: {
+    readonly resize: boolean;
+    readonly intersection: boolean;
+  };
+  readonly panes: readonly PaneSnapshot[];
 }
 
 /** Root `<lay-ar>` custom element returned synchronously by `lay(...)`. */
-export interface LayElement<TScope extends Record<string, any> = Record<string, any>>
+export interface Stage<TScope extends Record<string, any> = Record<string, any>>
   extends HTMLElement {
   readonly scope: Stateful<TScope>;
   view: string;
-  readonly ready: Promise<void>;
-  refresh(paneId?: string): Promise<void>;
-  swap(paneId: string, nextUse: string | LayarExt<any, TScope, any> | LaySpec): Promise<void>;
+  morph(nextSources: StageSpec | ReadonlyArray<StageSpec>): void;
+  refresh(paneId: string, ...morePaneIds: string[]): Promise<void>;
+  kill(paneId: string, reason: string | Error): void;
+  inspect(): StageSnapshot;
+  inspect(options: InspectOptions): Stateful<StageSnapshot>;
   destroy(): void;
 }
 
 /** Screen-level wiring map passed as the 2nd argument to `lay(...)`. */
-export interface LayWiring<TScope extends Record<string, any> = Record<string, any>> {
-  $scope?: ScopeHandler<TScope> | ReadonlyArray<ScopeHandler<TScope>>;
+export interface StageWiring<TScope extends Record<string, any> = Record<string, any>> {
+  $scope?: ScopeTask<TScope> | ReadonlyArray<ScopeTask<TScope>>;
   [paneId: string]:
-    | PaneHandler<any, TScope, any>
-    | ReadonlyArray<PaneHandler<any, TScope, any>>
-    | ScopeHandler<TScope>
-    | ReadonlyArray<ScopeHandler<TScope>>
+    | PaneTask<any, TScope, any>
+    | ReadonlyArray<PaneTask<any, TScope, any>>
+    | ScopeTask<TScope>
+    | ReadonlyArray<ScopeTask<TScope>>
     | undefined;
 }
 
 /** Boot options passed as the 3rd argument to `lay(...)`. */
-export interface LayOptions<TScope extends Record<string, any> = Record<string, any>> {
+export interface StageOptions<TScope extends Record<string, any> = Record<string, any>> {
   view?: string;
   scope?: TScope;
   signal?: AbortSignal;
-  /** Optional URL normalizer / origin allowlist hook for remote specs and widgets. */
-  resolve?: (url: string, kind: "spec" | "ext") => string;
 }
 
-/** Spatial stage builder (`lmnop/lay`). */
+/** Synchronous spatial stage and viewport governor (`lmnop/lay`). */
 export declare function lay<TScope extends Record<string, any> = Record<string, any>>(
-  sources: string | LaySpec | ReadonlyArray<string | LaySpec>,
-  wiring?: LayWiring<TScope>,
-  options?: LayOptions<TScope>,
-): LayElement<TScope>;
+  sources: StageSpec | ReadonlyArray<StageSpec>,
+  wiring?: StageWiring<TScope>,
+  options?: StageOptions<TScope>,
+): Stage<TScope>;
 
-/** Zero-DOM async state relay (`lmnop/ar`). */
+/** Zero-DOM attention-aware job scheduler (`lmnop/ar`). */
 export declare const ar: ArNamespace;

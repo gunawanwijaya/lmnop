@@ -3,7 +3,7 @@
  * @param {import("../../layar/src/layar.d.ts").PaneContext<
  *   { service: string; up: boolean; rps: number },
  *   Record<string, unknown>,
- *   { index?: number; showLatency?: boolean }
+ *   { index?: number; showTick?: boolean }
  * >} ctx
  * @returns {Element}
  */
@@ -16,7 +16,7 @@ export default function heartbeatPill({ lmn, bind, state, view, status }) {
         bind(() => {
           const node = /** @type {HTMLElement} */ (el);
           node.dataset.up = String(state.up && status.phase !== "error");
-          node.dataset.pulse = String(status.inflight);
+          node.dataset.pulse = String(status.busy);
         }),
     },
     [
@@ -31,8 +31,8 @@ export default function heartbeatPill({ lmn, bind, state, view, status }) {
           bind(() => {
             const health = status.phase === "error" ? "DEGRADED" : state.up ? "UP" : "DOWN";
             const rps = `${state.rps.toFixed(1)} req/s`;
-            el.textContent = view.showLatency
-              ? `${health} · ${rps} · #${status.tick} (${status.latencyMs}ms)`
+            el.textContent = view.showTick
+              ? `${health} · ${rps} · #${status.tick}`
               : `${health} · ${rps}`;
           }),
       }),

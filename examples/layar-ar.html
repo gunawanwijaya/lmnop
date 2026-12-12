@@ -23,6 +23,9 @@
     </main>
 
     <script type="module">
+    import chartLine from "../extensions/layar/chart-line.js";
+    import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
+    import urlSync from "../extensions/layar/url.js";
     import { ar, lay } from "../layar/src/layar.js";
 
     ar.limit(2); // Cap global concurrent in-flight beats at 2
@@ -37,34 +40,32 @@
       {
         views: {
           ops: {
-            $display: "grid",
-            pill: { index: 0, showLatency: true },
+            pill: { index: 0, showTick: true },
             chart: { index: 1, compact: false, showThreshold: true },
             stream: { index: 2 },
           },
           kiosk: {
-            $display: "flex",
             chart: { index: 0, compact: true, showThreshold: false },
           },
         },
         panes: {
           pill: {
-            use: "/extensions/layar/heartbeat-pill.js",
+            mount: heartbeatPill,
             state: { service: "01-sla", up: true, rps: 42.0 },
           },
           chart: {
-            use: "/extensions/layar/chart-line.js",
+            mount: chartLine,
             state: { title: "01-sla p90", unit: "s", threshold: 0.12, points: seedPoints },
           },
           stream: {
             state: { log: "" },
-            use: ({ lmn, state, status, scope, bind }) =>
+            mount: ({ lmn, state, status, scope, bind }) =>
               lmn("div", null, [
                 lmn("div", {
                   class: "meta",
                   do: (el) =>
                     bind(() => {
-                      el.textContent = `AsyncIterable stream (${scope.service}) · ${status.inflight ? "streaming..." : status.phase}`;
+                      el.textContent = `AsyncIterable stream (${scope.service}) · ${status.busy ? "streaming..." : status.phase}`;
                     }),
                 }),
                 lmn("div", {
@@ -79,7 +80,7 @@
         },
       },
       {
-        $scope: ar.url(undefined, { service: "01-sla" }),
+        $scope: urlSync(undefined, { service: "01-sla" }),
         pill: ar(
           async ({ scope }) => {
             await new Promise((r) => setTimeout(r, 80));
@@ -135,7 +136,9 @@
     svcInput.addEventListener("input", (e) => {
       stage.scope.service = e.target.value || "01-sla";
     });
-    document.getElementById("refresh").addEventListener("click", () => void stage.refresh());
+    document
+      .getElementById("refresh")
+      .addEventListener("click", () => void stage.refresh("pill", "chart", "stream"));
     document.getElementById("kiosk").addEventListener("click", () => {
       stage.view = stage.view === "ops" ? "kiosk" : "ops";
     });

@@ -116,7 +116,7 @@ export default function chartLine({ id, lmn, bind, state, view, status, refresh,
         bind(() => {
           const node = /** @type {HTMLElement} */ (el);
           node.dataset.phase = status.phase;
-          node.dataset.inflight = String(status.inflight);
+          node.dataset.busy = String(status.busy);
           node.dataset.compact = String(Boolean(view.compact));
         }),
     },
@@ -142,7 +142,7 @@ export default function chartLine({ id, lmn, bind, state, view, status, refresh,
                   ? `${valText} (stale · retry)`
                   : view.compact
                     ? valText
-                    : `${valText} · ${status.latencyMs}ms`;
+                    : `${valText} · #${status.tick}`;
             });
           },
         }),

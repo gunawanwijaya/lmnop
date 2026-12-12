@@ -1,12 +1,13 @@
 // @ts-check
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseDefinitions } from "./parser-definition.mjs";
 
 const ROOT = process.cwd();
 const README_PATH = resolve(ROOT, "README.md");
 const QUALITY_PATH = resolve(ROOT, "QUALITY.md");
+const EXTRA_DOCS = ["layar/README.md", "davis/README.md"];
 const EXERT_PATH = resolve(ROOT, ".exert.jsonl");
 const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/node-all-size.bench.mjs");
 
@@ -101,12 +102,122 @@ function readCanonicalBudgets() {
     lay: pick("lay"),
     ar: pick("ar"),
     layar: pick("layar"),
+    da: pick("da"),
+    vis: pick("vis"),
+    davis: pick("davis"),
+  };
+}
+
+/**
+ * @typedef {{ minified: number, gzip: number, brotli: number, map: number, budget: number }} SizeEntry
+ */
+
+/**
+ * Parse actual Minified / Gzip / Brotli / Source Map / Budget bytes from fragments/bench-size.md.
+ * @returns {Record<string, SizeEntry> | null}
+ */
+function readActualSizes() {
+  const p = resolve(FRAGMENTS_DIR, "bench-size.md");
+  if (!existsSync(p)) return null;
+  const text = readFileSync(p, "utf8");
+  /** @type {Record<string, SizeEntry>} */
+  const out = {};
+  const rowRe =
+    /\|\s*`lmnop(?:\/([a-z]+))?`\s*\([^)]+\)\s*\|\s*`([\d,]+)\s*B`\s*\|\s*`([\d,]+)\s*B`\s*\|\s*\*\*`([\d,]+)\s*B`\*\*\s*\|\s*`([\d,]+)\s*B`\s*\|\s*`<=\s*([\d,]+)\s*B`\s*\|/g;
+  for (const m of text.matchAll(rowRe)) {
+    const key = m[1] ?? "lmnop";
+    const num = (/** @type {string} */ s) => Number(s.replace(/,/g, ""));
+    out[key] = {
+      minified: num(m[2]),
+      gzip: num(m[3]),
+      brotli: num(m[4]),
+      map: num(m[5]),
+      budget: num(m[6]),
+    };
+  }
+  return Object.keys(out).length >= 9 ? out : null;
+}
+
+/**
+ * @typedef {{ line: number, branch: number, funcs: number }} CovEntry
+ */
+
+/**
+ * Parse CDP & optional Node V8 coverage fragments (`unit-cover-cdp.md`, `unit-cover-node.md`).
+ * @returns {{ cdp: Record<string, CovEntry> | null, node: Record<string, CovEntry> | null }}
+ */
+function readCoverageStats() {
+  /** @param {string} frag */
+  const parseTable = (frag) => {
+    const p = resolve(FRAGMENTS_DIR, frag);
+    if (!existsSync(p)) return null;
+    const text = readFileSync(p, "utf8");
+    /** @type {Record<string, CovEntry>} */
+    const map = {};
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("|") || line.includes("---")) continue;
+      const cells = line.split("|").map((c) => c.trim());
+      if (cells.length < 5) continue;
+      const key = cells[1].replace(/[`*]/g, "").trim();
+      const l = Number.parseFloat(cells[2].replace(/[*%]/g, ""));
+      const b = Number.parseFloat(cells[3].replace(/[*%]/g, ""));
+      const f = Number.parseFloat(cells[4].replace(/[*%]/g, ""));
+      if (!Number.isNaN(l) && !Number.isNaN(b) && !Number.isNaN(f)) {
+        map[key] = { line: l, branch: b, funcs: f };
+      }
+    }
+    return Object.keys(map).length > 0 ? map : null;
+  };
+  return {
+    cdp: parseTable("unit-cover-cdp.md"),
+    node: parseTable("unit-cover-node.md"),
   };
 }
 
 /** @param {number} bytes */
 function formatKB(bytes) {
   return `${Number((bytes / 1000).toFixed(2))}KB`;
+}
+
+/** @param {number} bytes */
+function formatFixedKB(bytes) {
+  return (bytes / 1000).toFixed(2);
+}
+
+/**
+ * Compute `[min..max]%` or single `XX.X%` line coverage range across matching file keys.
+ * @param {Record<string, CovEntry> | null} table
+ * @param {(file: string) => boolean} pred
+ * @param {number} [digits]
+ * @returns {string | null}
+ */
+function formatCovRange(table, pred, digits = 2) {
+  if (!table) return null;
+  const vals = Object.entries(table)
+    .filter(([k]) => !k.startsWith("all ") && pred(k))
+    .map(([, v]) => v.line);
+  if (vals.length === 0) return null;
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  return Math.abs(hi - lo) < 0.005
+    ? `${hi.toFixed(digits)}%`
+    : `${lo.toFixed(digits)}–${hi.toFixed(digits)}%`;
+}
+
+/**
+ * Compute unweighted mean line coverage across matching file keys (for compact shields badges).
+ * @param {Record<string, CovEntry> | null} table
+ * @param {(file: string) => boolean} pred
+ * @returns {string | null}
+ */
+function formatCovMean(table, pred) {
+  if (!table) return null;
+  const vals = Object.entries(table)
+    .filter(([k]) => !k.startsWith("all ") && pred(k))
+    .map(([, v]) => v.line);
+  if (vals.length === 0) return null;
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return `${avg.toFixed(1)}%`;
 }
 
 function generateRepoFragments() {
@@ -146,12 +257,9 @@ function generateRepoFragments() {
     }
   }
 
-  const scriptsObj = /** @type {Record<string, string>} */ (pkg.scripts ?? {});
-  const scriptRows = Object.entries(scriptsObj).map(([name, cmd]) => ({
-    Script: name === "prepare" ? "`npm install` (`prepare`)" : `\`npm run ${name}\``,
-    Command: `\`${cmd}\``,
-  }));
-  writeFragment("doc-scripts.md", renderMarkdownTable(["Script", "Command"], scriptRows));
+  for (const obsolete of ["doc-scripts.md", "stress-davis.md"]) {
+    rmSync(resolve(FRAGMENTS_DIR, obsolete), { force: true });
+  }
   generateUnitAuditFragments();
 }
 
@@ -237,7 +345,11 @@ function syncExertBudgets(budgets, write) {
   if (!existsSync(EXERT_PATH)) return false;
   const raw = readFileSync(EXERT_PATH, "utf8");
   const lines = raw.trim().split("\n");
-  const expectedRule = `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.dom} B (dom), <= ${budgets.op} B (op), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), and <= ${budgets.ar} B (ar) with external source maps under node_modules/.cache/lmnop/bundle/.`;
+  const expectedRule =
+    `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.dom} B (dom), ` +
+    `<= ${budgets.op} B (op), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), ` +
+    `<= ${budgets.ar} B (ar), <= ${budgets.davis} B (davis), <= ${budgets.da} B (da), ` +
+    `and <= ${budgets.vis} B (vis) with external source maps under node_modules/.cache/lmnop/bundle/.`;
 
   let changed = false;
   const nextLines = lines.map((line) => {
@@ -264,6 +376,433 @@ function syncExertBudgets(budgets, write) {
   return changed;
 }
 
+/**
+ * Apply deterministic regex replacement with `[X08]` drift detection when `write === false`.
+ * @param {{ name: string, content: string, mutated: boolean }} doc
+ * @param {RegExp} re
+ * @param {string} expected
+ * @param {string} label
+ * @param {boolean} write
+ * @param {boolean} strictVerify
+ */
+function applyRule(doc, re, expected, label, write, strictVerify) {
+  const m = doc.content.match(re);
+  if (!m) return false;
+  const norm = (/** @type {string} */ s) =>
+    s.startsWith("|")
+      ? s
+          .split("|")
+          .map((c) => c.trim())
+          .join(" | ")
+          .trim()
+      : s;
+  if (norm(m[0]) === norm(expected)) return false;
+  if (!write) {
+    if (!strictVerify) return false;
+    throw new Error(`[X08] ${doc.name} ${label} is out of sync. Run "npm run sync".`);
+  }
+  doc.content = doc.content.replace(re, () => expected);
+  doc.mutated = true;
+  return true;
+}
+
+/**
+ * Sync badges, X03 budget prose, and per-suite Brotli + V8 coverage rows across all READMEs.
+ * @param {Array<{ name: string, path: string, content: string, mutated: boolean }>} docs
+ * @param {ReturnType<typeof readCanonicalBudgets>} budgets
+ * @param {Record<string, SizeEntry> | null} sizes
+ * @param {{ cdp: Record<string, CovEntry> | null, node: Record<string, CovEntry> | null }} cov
+ * @param {boolean} write
+ */
+function syncDocMetadata(docs, budgets, sizes, cov, write) {
+  let anyMutated = false;
+  const findDoc = (/** @type {string} */ name) => docs.find((d) => d.name === name);
+
+  const rootDoc = findDoc("README.md");
+  if (rootDoc) {
+    // 1. Root Brotli Budgets badge & X03 bullet (deterministic from tests/node-all-size.bench.mjs)
+    const expectedBrotliBadge =
+      `[![Brotli Budgets](https://img.shields.io/badge/brotli-` +
+      `%3C%3D${formatKB(budgets.lmnop)}%20lmnop%20%7C%20` +
+      `%3C%3D${formatKB(budgets.layar)}%20layar%20%7C%20` +
+      `%3C%3D${formatKB(budgets.davis)}%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
+    anyMutated =
+      applyRule(
+        rootDoc,
+        /\[!\[Brotli Budgets\]\([^)]+\)\]\(#1-bundle-size-breakdown-bench-sizemd\)/,
+        expectedBrotliBadge,
+        "Brotli Budgets badge",
+        write,
+        true,
+      ) || anyMutated;
+
+    const expectedX03 =
+      `- **\`X03\` Brotli Budgets & External Maps:** ` +
+      `\`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`dom <= ${budgets.dom.toLocaleString()} B\`, ` +
+      `\`op <= ${budgets.op.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, ` +
+      `\`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\`, ` +
+      `\`davis <= ${budgets.davis.toLocaleString()} B\`, \`da <= ${budgets.da.toLocaleString()} B\`, ` +
+      `\`vis <= ${budgets.vis.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
+    anyMutated =
+      applyRule(
+        rootDoc,
+        /^- \*\*`X03` Brotli Budgets & External Maps:\*\* .+$/m,
+        expectedX03,
+        "X03 Brotli Budgets line",
+        write,
+        true,
+      ) || anyMutated;
+
+    // 2. Root Coverage badge (synced when Node + CDP coverage summaries exist)
+    const nodeAll = cov.node?.["all node files"]?.line ?? cov.node?.["all files"]?.line;
+    const cdpAll = cov.cdp?.["all cdp files"]?.line;
+    if (nodeAll !== undefined && cdpAll !== undefined) {
+      const expectedCovBadge =
+        `[![Coverage](https://img.shields.io/badge/V8%20coverage-` +
+        `${nodeAll.toFixed(1)}%25%20Node%20%7C%20${cdpAll.toFixed(1)}%25%20CDP-brightgreen)](./QUALITY.md)`;
+      anyMutated =
+        applyRule(
+          rootDoc,
+          /\[!\[Coverage\]\([^)]+\)\]\(\.\/QUALITY\.md\)/,
+          expectedCovBadge,
+          "Coverage badge",
+          write,
+          false,
+        ) || anyMutated;
+    } else if (cdpAll !== undefined) {
+      const expectedCovBadge =
+        `[![Coverage](https://img.shields.io/badge/V8%20coverage-` +
+        `%3E%3D95%25%20Node%20%7C%20${cdpAll.toFixed(1)}%25%20CDP-brightgreen)](./QUALITY.md)`;
+      anyMutated =
+        applyRule(
+          rootDoc,
+          /\[!\[Coverage\]\([^)]+\)\]\(\.\/QUALITY\.md\)/,
+          expectedCovBadge,
+          "Coverage badge",
+          write,
+          false,
+        ) || anyMutated;
+    }
+
+    // 3. Root Suite At-a-Glance Brotli + Coverage cells
+    if (sizes) {
+      const domCov = cov.cdp?.["src/dom.js"]?.line;
+      const kernelNodeRange = formatCovRange(cov.node, (k) => k.startsWith("src/"), 1);
+      const kernelCovCell =
+        kernelNodeRange && domCov !== undefined
+          ? `\`>= 95%\` (**\`${kernelNodeRange}\`** Node · **\`${domCov.toFixed(1)}%\`** CDP)`
+          : domCov !== undefined
+            ? `\`>= 95%\` (**\`${domCov.toFixed(1)}%\`** \`dom\` CDP · \`>= 95%\` Node)`
+            : `\`>= 95%\` lines Node + CDP`;
+
+      const expectedKernelRow =
+        `| **Kernel (\`src/\`)** _(this doc)_ | \`lmnop\`, \`dom\`, \`op\`, \`ssr\` | \`0\` external (\`dom\`/\`ssr\` -> \`./lmn.js\`) | ` +
+        `**\`${formatFixedKB(sizes.lmnop.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.lmnop)} KB\` (\`dom ${formatFixedKB(sizes.dom.brotli)}\`, \`op ${formatFixedKB(sizes.op.brotli)}\`) | ` +
+        `${kernelCovCell} |`;
+      anyMutated =
+        applyRule(
+          rootDoc,
+          /^\| \*\*Kernel \(`src\/`\)\*\* _\(this doc\)_ \| .+$/m,
+          expectedKernelRow,
+          "At-a-Glance Kernel row",
+          write,
+          true,
+        ) || anyMutated;
+
+      const layCov = cov.cdp?.["layar/src/lay.js"]?.line;
+      const arCov = cov.node?.["layar/src/ar.js"]?.line;
+      const layarCovCell =
+        layCov !== undefined && arCov !== undefined
+          ? `\`>= 95%\` (**\`${layCov.toFixed(1)}%\`** \`lay\` CDP · **\`${arCov.toFixed(1)}%\`** \`ar\` Node)`
+          : layCov !== undefined
+            ? `\`>= 95%\` (**\`${layCov.toFixed(1)}%\`** \`lay\` CDP · \`>= 95%\` \`ar\` Node)`
+            : `\`>= 95%\` lines Node + CDP`;
+
+      const expectedLayarRow =
+        `| **Spatial Stage ([\`layar/\`](./layar/README.md))** | \`layar\`, \`lay\`, \`ar\` | \`lay\` -> \`dom\` + \`op\` · \`ar\` -> \`op\` only | ` +
+        `**\`${formatFixedKB(sizes.layar.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.layar)} KB\` (\`lay ${formatFixedKB(sizes.lay.brotli)}\`, \`ar ${formatFixedKB(sizes.ar.brotli)}\`) | ` +
+        `${layarCovCell} |`;
+      anyMutated =
+        applyRule(
+          rootDoc,
+          /^\| \*\*Spatial Stage \(\[`layar\/`\]\(\.\/layar\/README\.md\)\)\*\* \| .+$/m,
+          expectedLayarRow,
+          "At-a-Glance Layar row",
+          write,
+          true,
+        ) || anyMutated;
+
+      const daRange = formatCovRange(cov.node, (k) => k.startsWith("davis/src/da"), 1);
+      const visRange = formatCovRange(cov.cdp, (k) => k.startsWith("davis/src/vis"), 1);
+      const davisCovCell =
+        daRange && visRange
+          ? `\`>= 95%\` (**\`${daRange}\`** \`da\` · **\`${visRange}\`** \`vis\`)`
+          : visRange
+            ? `\`>= 95%\` (\`>= 95%\` \`da\` · **\`${visRange}\`** \`vis\`)`
+            : `\`>= 95%\` lines Node + CDP`;
+
+      const expectedDavisRow =
+        `| **Data & Vis ([\`davis/\`](./davis/README.md))** | \`davis\`, \`da\`, \`vis\` | \`da\` -> \`op\` only · \`vis\` -> \`dom\` + \`op\` | ` +
+        `**\`${formatFixedKB(sizes.davis.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.davis)} KB\` (\`da ${formatFixedKB(sizes.da.brotli)}\`, \`vis ${formatFixedKB(sizes.vis.brotli)}\`) | ` +
+        `${davisCovCell} |`;
+      anyMutated =
+        applyRule(
+          rootDoc,
+          /^\| \*\*Data & Vis \(\[`davis\/`\]\(\.\/davis\/README\.md\)\)\*\* \| .+$/m,
+          expectedDavisRow,
+          "At-a-Glance Davis row",
+          write,
+          true,
+        ) || anyMutated;
+    }
+  }
+
+  // 4. layar/README.md badges & per-module Brotli/Coverage rows
+  const layarDoc = findDoc("layar/README.md");
+  if (layarDoc) {
+    if (sizes) {
+      const expectedLayarBrotli =
+        `[![Brotli](https://img.shields.io/badge/brotli-` +
+        `${formatFixedKB(sizes.lay.brotli)}KB%20lay%20%7C%20` +
+        `${formatFixedKB(sizes.ar.brotli)}KB%20ar%20%7C%20` +
+        `${formatFixedKB(sizes.layar.brotli)}KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)`;
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /\[!\[Brotli\]\([^)]+\)\]\(#benchmarks-coverage--bundle-budgets\)/,
+          expectedLayarBrotli,
+          "Brotli badge",
+          write,
+          true,
+        ) || anyMutated;
+    }
+
+    const layC = cov.cdp?.["layar/src/lay.js"];
+    const arC = cov.node?.["layar/src/ar.js"];
+    if (layC && arC) {
+      const expectedLayarCovBadge =
+        `[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-` +
+        `${layC.line.toFixed(1)}%25%20lay%20%7C%20${arC.line.toFixed(1)}%25%20ar-brightgreen)](../QUALITY.md)`;
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /\[!\[V8 Coverage\]\([^)]+\)\]\(\.\.\/QUALITY\.md\)/,
+          expectedLayarCovBadge,
+          "V8 Coverage badge",
+          write,
+          false,
+        ) || anyMutated;
+    } else if (layC) {
+      const expectedLayarCovBadge =
+        `[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-` +
+        `${layC.line.toFixed(1)}%25%20lay%20%7C%20%3E%3D95%25%20ar-brightgreen)](../QUALITY.md)`;
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /\[!\[V8 Coverage\]\([^)]+\)\]\(\.\.\/QUALITY\.md\)/,
+          expectedLayarCovBadge,
+          "V8 Coverage badge",
+          write,
+          false,
+        ) || anyMutated;
+    }
+
+    if (sizes) {
+      const layCovStr = layC
+        ? `**\`${layC.line.toFixed(2)}%\`** / \`${layC.branch.toFixed(2)}%\` / \`${layC.funcs.toFixed(2)}%\``
+        : `\`: >= 95%\``;
+      const arCovStr = arC
+        ? `**\`${arC.line.toFixed(2)}%\`** / \`${arC.branch.toFixed(2)}%\` / \`${arC.funcs.toFixed(2)}%\``
+        : `\`>= 95%\``;
+
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /^\| \*\*`lmnop\/lay`\*\* .*$/m,
+          `| **\`lmnop/lay\`** | Browser / DOM (\`<lay-ar>\`) | \`src/dom.js\`, \`src/op.js\` | **\`0\`** | **\`${sizes.lay.brotli.toLocaleString()} B\`** (\`<= ${budgets.lay.toLocaleString()} B\`) | ${layCovStr} |`,
+          "lmnop/lay summary row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /^\| \*\*`lmnop\/ar`\*\* .*$/m,
+          `| **\`lmnop/ar\`** | Any JS runtime (Browser, Workers, Node) | \`src/op.js\` (**\`0\`** DOM) | **\`0\`** | **\`${sizes.ar.brotli.toLocaleString()} B\`** (\`<= ${budgets.ar.toLocaleString()} B\`) | ${arCovStr} |`,
+          "lmnop/ar summary row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /^\| \*\*`lmnop\/layar`\*\* .*$/m,
+          `| **\`lmnop/layar\`** | Browser / DOM (barrel re-export) | \`lay.js\` + \`ar.js\` | Barrel only | **\`${sizes.layar.brotli.toLocaleString()} B\`** (\`<= ${budgets.layar.toLocaleString()} B\`) | Covered via \`lay\` + \`ar\` |`,
+          "lmnop/layar summary row",
+          write,
+          true,
+        ) || anyMutated;
+
+      const layBenchCov = layC
+        ? `\`${layC.line.toFixed(2)}%\` / \`${layC.branch.toFixed(2)}%\` / \`${layC.funcs.toFixed(2)}%\` (CDP)`
+        : `\`>= 95%\` (CDP)`;
+      const arBenchCov = arC
+        ? `\`${arC.line.toFixed(2)}%\` / \`${arC.branch.toFixed(2)}%\` / \`${arC.funcs.toFixed(2)}%\` (Node)`
+        : `\`>= 95%\` (Node)`;
+
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /^\| `lmnop\/lay` \(`layar\/src\/lay\.js`\) \| .+$/m,
+          `| \`lmnop/lay\` (\`layar/src/lay.js\`) | \`${sizes.lay.minified.toLocaleString()} B\` | \`${sizes.lay.gzip.toLocaleString()} B\` | **\`${sizes.lay.brotli.toLocaleString()} B\`** | \`<= ${budgets.lay.toLocaleString()} B\` | ${layBenchCov} |`,
+          "lay budget table row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /^\| `lmnop\/ar` \(`layar\/src\/ar\.js`\) \| .+$/m,
+          `| \`lmnop/ar\` (\`layar/src/ar.js\`) | \`${sizes.ar.minified.toLocaleString()} B\` | \`${sizes.ar.gzip.toLocaleString()} B\` | **\`${sizes.ar.brotli.toLocaleString()} B\`** | \`<= ${budgets.ar.toLocaleString()} B\` | ${arBenchCov} |`,
+          "ar budget table row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          layarDoc,
+          /^\| `lmnop\/layar` \(`layar\/src\/layar\.js`\) \| .+$/m,
+          `| \`lmnop/layar\` (\`layar/src/layar.js\`) | \`${sizes.layar.minified.toLocaleString()} B\` | \`${sizes.layar.gzip.toLocaleString()} B\` | **\`${sizes.layar.brotli.toLocaleString()} B\`** | \`<= ${budgets.layar.toLocaleString()} B\` | Combined barrel (\`lay\` + \`ar\`) |`,
+          "layar budget table row",
+          write,
+          true,
+        ) || anyMutated;
+    }
+  }
+
+  // 5. davis/README.md badges & per-module Brotli/Coverage rows
+  const davisDoc = findDoc("davis/README.md");
+  if (davisDoc) {
+    if (sizes) {
+      const expectedDavisBrotli =
+        `[![Brotli](https://img.shields.io/badge/brotli-` +
+        `${formatFixedKB(sizes.da.brotli)}KB%20da%20%7C%20` +
+        `${formatFixedKB(sizes.vis.brotli)}KB%20vis%20%7C%20` +
+        `${formatFixedKB(sizes.davis.brotli)}KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)`;
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /\[!\[Brotli\]\([^)]+\)\]\(#benchmarks-coverage--bundle-budgets\)/,
+          expectedDavisBrotli,
+          "Brotli badge",
+          write,
+          true,
+        ) || anyMutated;
+    }
+
+    const daMean = formatCovMean(cov.node, (k) => k.startsWith("davis/src/da"));
+    const visMean = formatCovMean(cov.cdp, (k) => k.startsWith("davis/src/vis"));
+    if (daMean && visMean) {
+      const expectedDavisCovBadge =
+        `[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-` +
+        `${encodeURIComponent(daMean)}%20da%20%7C%20${encodeURIComponent(visMean)}%20vis-brightgreen)](../QUALITY.md)`;
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /\[!\[V8 Coverage\]\([^)]+\)\]\(\.\.\/QUALITY\.md\)/,
+          expectedDavisCovBadge,
+          "V8 Coverage badge",
+          write,
+          false,
+        ) || anyMutated;
+    } else if (visMean) {
+      const expectedDavisCovBadge =
+        `[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-` +
+        `%3E%3D95%25%20da%20%7C%20${encodeURIComponent(visMean)}%20vis-brightgreen)](../QUALITY.md)`;
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /\[!\[V8 Coverage\]\([^)]+\)\]\(\.\.\/QUALITY\.md\)/,
+          expectedDavisCovBadge,
+          "V8 Coverage badge",
+          write,
+          false,
+        ) || anyMutated;
+    }
+
+    if (sizes) {
+      const daRange = formatCovRange(cov.node, (k) => k.startsWith("davis/src/da"), 2);
+      const visRange = formatCovRange(cov.cdp, (k) => k.startsWith("davis/src/vis"), 2);
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /^\| \*\*`lmnop\/da`\*\* .*$/m,
+          `| **\`lmnop/da\`** | Any JS runtime (Browser, Workers, Node) | \`src/op.js\` (**\`0\`** DOM) | **\`0\`** | **\`${sizes.da.brotli.toLocaleString()} B\`** (\`<= ${budgets.da.toLocaleString()} B\`) | **\`${daRange ?? ">= 95.00%"}\`** (Node V8) |`,
+          "lmnop/da summary row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /^\| \*\*`lmnop\/vis`\*\* .*$/m,
+          `| **\`lmnop/vis\`** | Browser / DOM (\`<da-vis>\`) | \`src/dom.js\`, \`src/op.js\` | **\`0\`** | **\`${sizes.vis.brotli.toLocaleString()} B\`** (\`<= ${budgets.vis.toLocaleString()} B\`) | **\`${visRange ?? ">= 95.00%"}\`** (CDP V8) |`,
+          "lmnop/vis summary row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /^\| \*\*`lmnop\/davis`\*\* .*$/m,
+          `| **\`lmnop/davis\`** | Browser / DOM (barrel re-export) | \`da.js\` + \`vis.js\` | Barrel only | **\`${sizes.davis.brotli.toLocaleString()} B\`** (\`<= ${budgets.davis.toLocaleString()} B\`) | Covered via \`da\` + \`vis\` |`,
+          "lmnop/davis summary row",
+          write,
+          true,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /^\| `lmnop\/da` \(`davis\/src\/da\.js`\) \| .+$/m,
+          `| \`lmnop/da\` (\`davis/src/da.js\`) | \`${sizes.da.minified.toLocaleString()} B\` | \`${sizes.da.gzip.toLocaleString()} B\` | **\`${sizes.da.brotli.toLocaleString()} B\`** | \`<= ${budgets.da.toLocaleString()} B\` | \`${daRange ?? ">= 95.00%"}\` (\`da*.js\` Node) |`,
+          "da budget table row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /^\| `lmnop\/vis` \(`davis\/src\/vis\.js`\) \| .+$/m,
+          `| \`lmnop/vis\` (\`davis/src/vis.js\`) | \`${sizes.vis.minified.toLocaleString()} B\` | \`${sizes.vis.gzip.toLocaleString()} B\` | **\`${sizes.vis.brotli.toLocaleString()} B\`** | \`<= ${budgets.vis.toLocaleString()} B\` | \`${visRange ?? ">= 95.00%"}\` (\`vis*.js\` CDP) |`,
+          "vis budget table row",
+          write,
+          false,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /^\| `lmnop\/davis` \(`davis\/src\/davis\.js`\) \| .+$/m,
+          `| \`lmnop/davis\` (\`davis/src/davis.js\`) | \`${sizes.davis.minified.toLocaleString()} B\` | \`${sizes.davis.gzip.toLocaleString()} B\` | **\`${sizes.davis.brotli.toLocaleString()} B\`** | \`<= ${budgets.davis.toLocaleString()} B\` | Combined barrel (\`da\` + \`vis\`) |`,
+          "davis budget table row",
+          write,
+          true,
+        ) || anyMutated;
+    }
+  }
+
+  return anyMutated;
+}
+
 /** @param {{ write: boolean, requireAllBenchmarks: boolean }} opts */
 export function syncReadme({ write, requireAllBenchmarks }) {
   const fragDir = ensureFragmentsDir();
@@ -275,36 +814,15 @@ export function syncReadme({ write, requireAllBenchmarks }) {
   if (!existsSync(README_PATH)) {
     throw new Error("Missing README.md at repository root.");
   }
-  let readme = readFileSync(README_PATH, "utf8");
-  let mutated = false;
-
-  const expectedBadge = `[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D${formatKB(budgets.dom)}%20dom%20%7C%20%3C%3D${formatKB(budgets.op)}%20op%20%7C%20%3C%3D${formatKB(budgets.layar)}%20layar-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
-  const badgeRe = /\[!\[Brotli Budgets\]\([^)]+\)\]\(#1-bundle-size-breakdown-bench-sizemd\)/;
-  if (badgeRe.test(readme) && !readme.includes(expectedBadge)) {
-    if (!write) {
-      throw new Error(
-        `[X08] README.md Brotli Budgets badge is out of sync with tests/node-all-size.bench.mjs. Run "npm run sync".`,
-      );
-    }
-    readme = readme.replace(badgeRe, expectedBadge);
-    mutated = true;
-  }
-
-  const expectedX03 = `- **\`X03\` Brotli Budgets & External Maps:** \`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`dom <= ${budgets.dom.toLocaleString()} B\`, \`op <= ${budgets.op.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, \`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
-  const x03Re = /^- \*\*`X03` Brotli Budgets & External Maps:\*\* .+$/m;
-  if (x03Re.test(readme) && !readme.includes(expectedX03)) {
-    if (!write) {
-      throw new Error(
-        `[X08] README.md X03 Brotli Budgets line is out of sync with tests/node-all-size.bench.mjs. Run "npm run sync".`,
-      );
-    }
-    readme = readme.replace(x03Re, expectedX03);
-    mutated = true;
-  }
 
   const markerRe = /<!--\s*([a-z0-9._-]+\.md)\s*-->([\s\S]*?)<!--\s*\/\1\s*-->/g;
   const docs = [
-    { name: "README.md", path: README_PATH, content: readme, mutated },
+    {
+      name: "README.md",
+      path: README_PATH,
+      content: readFileSync(README_PATH, "utf8"),
+      mutated: false,
+    },
     ...(existsSync(QUALITY_PATH)
       ? [
           {
@@ -315,7 +833,17 @@ export function syncReadme({ write, requireAllBenchmarks }) {
           },
         ]
       : []),
+    ...EXTRA_DOCS.filter((rel) => existsSync(resolve(ROOT, rel))).map((rel) => ({
+      name: rel,
+      path: resolve(ROOT, rel),
+      content: readFileSync(resolve(ROOT, rel), "utf8"),
+      mutated: false,
+    })),
   ];
+
+  const sizes = readActualSizes();
+  const cov = readCoverageStats();
+  let mutated = syncDocMetadata(docs, budgets, sizes, cov, write);
 
   /** @type {Set<string>} */
   const allMarkers = new Set();
@@ -327,9 +855,10 @@ export function syncReadme({ write, requireAllBenchmarks }) {
 
   const diskFragments = readdirSync(fragDir).filter((f) => f.endsWith(".md"));
   for (const file of diskFragments) {
+    if (file === "unit-cover-node.md" && !allMarkers.has(file)) continue;
     if (!allMarkers.has(file)) {
       throw new Error(
-        `[X08] Fragment "${file}" exists in fragments/ but neither README.md nor QUALITY.md has a <!-- ${file} --><!-- /${file} --> marker.`,
+        `[X08] Fragment "${file}" exists in fragments/ but no tracked README/QUALITY doc has a <!-- ${file} --><!-- /${file} --> marker.`,
       );
     }
   }
@@ -376,7 +905,9 @@ export function syncReadme({ write, requireAllBenchmarks }) {
 
       const isDeterministic =
         markerName.startsWith("doc-") ||
-        (markerName.startsWith("unit-") && markerName !== "unit-cover-cdp.md") ||
+        (markerName.startsWith("unit-") &&
+          markerName !== "unit-cover-cdp.md" &&
+          markerName !== "unit-cover-node.md") ||
         markerName === "bench-size.md";
       if (!write && !isDeterministic) {
         continue;
@@ -397,7 +928,11 @@ export function syncReadme({ write, requireAllBenchmarks }) {
     }
 
     if (doc.mutated) {
-      writeFileSync(doc.path, doc.content, "utf8");
+      const formatted = execFileSync(BIOME_BIN, ["format", `--stdin-file-path=${doc.path}`], {
+        input: doc.content,
+        encoding: "utf8",
+      });
+      writeFileSync(doc.path, formatted, "utf8");
       console.log(`[sync-readme] updated ${doc.name} from fragments/*.md`);
     }
   }

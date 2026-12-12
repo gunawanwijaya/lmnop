@@ -582,13 +582,13 @@ section[data-pane] da-vis {
     }
   }
 
-  lay-ar[data-display="grid"] {
+  lay-ar[data-view="wide"] {
     display: grid;
     grid-template-columns: 1fr;
   }
 
   @media (min-width: 760px) {
-    lay-ar[data-display="grid"] {
+    lay-ar[data-view="wide"] {
       grid-template-columns: 2fr 1fr;
     }
   }

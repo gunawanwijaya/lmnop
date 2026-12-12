@@ -1,41 +1,333 @@
 # layar (`lay` + `ar`)
 
-Declarative multi-view spatial screen stage (`lmnop/lay`) and zero-DOM reactive async state relay (`lmnop/ar`), exported together from `lmnop/layar`.
+[![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Spatial%20Stage-3178C6)](../README.md)
+[![Brotli](https://img.shields.io/badge/brotli-3.07KB%20lay%20%7C%201.94KB%20ar%20%7C%204.67KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-99.7%25%20lay%20%7C%20%3E%3D95%25%20ar-brightgreen)](../QUALITY.md)
+[![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20(0%20external)-blue)](#why-layar-philosophy--kernel-dependencies)
 
-## Subpath Exports
+Synchronous multi-view spatial screen stage (`lmnop/lay`) and zero-DOM attention-aware job scheduler (`lmnop/ar`), exported together from `lmnop/layar`.
 
-| Specifier     | Entry                  | Role                                                                                                |
-| :------------ | :--------------------- | :-------------------------------------------------------------------------------------------------- |
-| `lmnop/layar` | `./layar/src/layar.js` | Combined stage (`lay`) + async relay (`ar`)                                                         |
-| `lmnop/lay`   | `./layar/src/lay.js`   | `<lay-ar>` stage, `LaySpec` merging, CSS `--lay-view`, `swap()`, `refresh()`, `destroy()`           |
-| `lmnop/ar`    | `./layar/src/ar.js`    | Zero-DOM polling, `AsyncIterable` streaming, `backoff`/`jitter`/`onError`, `ar.limit()`, `ar.url()` |
+---
 
-## Test & Benchmark Results
+## Table of Contents
 
-### Node Relay Benchmarks (`bench-layar-ar.md`)
+1. [Why `layar`? (Philosophy & Kernel Dependencies)](#why-layar-philosophy--kernel-dependencies)
+2. [Subpath Exports & Import Map](#subpath-exports--import-map)
+3. [Quick Start](#quick-start)
+4. [Exported API Contract (`1:1` with `layar/src/layar.d.ts`)](#exported-api-contract-11-with-layarsrclayardts)
+5. [`lay` — Synchronous Spatial Stage Specification](#lay--synchronous-spatial-stage-specification)
+6. [`ar` — Zero-DOM Attention-Aware Scheduler Specification](#ar--zero-dom-attention-aware-scheduler-specification)
+7. [`extensions/layar/*` — Zero-Import Dangling Extensions](#extensionslayar--zero-import-dangling-extensions)
+8. [API Design Rationale & Trade-Offs (Pros & Cons)](#api-design-rationale--trade-offs-pros--cons)
+9. [Composition Paradigms (`Patterns A–D`)](#composition-paradigms-patterns-ad)
+10. [Known Limitations & Operational Boundaries](#known-limitations--operational-boundaries)
+11. [Roadmap](#roadmap)
+12. [Benchmarks, Coverage & Bundle Budgets](#benchmarks-coverage--bundle-budgets)
+
+---
+
+## Why `layar`? (Philosophy & Kernel Dependencies)
+
+[`lmnop`](../README.md) manages **elements and signals**; `layar` manages **screen real estate and CPU/GPU attention**. Multi-pane operational screens (dashboards, POS terminals, telemetry walls) typically tangle spatial layout, async polling/streaming, and DOM rendering together. `layar` splits them into two decoupled Layer-2 modules with **zero cross-imports** (`X01`):
+
+```text
+  layar/src/lay.js (<lay-ar> stage)          layar/src/ar.js (0-DOM scheduler)
+        │              │                                   │
+        ▼              ▼                                   ▼
+   src/dom.js      src/op.js ◄──────────────────────── src/op.js
+```
+
+| Module                   | Runtime Realm                           | Kernel Imports (`src/`)   | Peer Imports (`lay` <-> `ar`) | Brotli Q11 (Budget)           | V8 Coverage (Lines / Branches / Funcs) |
+| :----------------------- | :-------------------------------------- | :------------------------ | :---------------------------- | :---------------------------- | :------------------------------------- |
+| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js` | **`0`**                       | **`3,066 B`** (`<= 7,800 B`)  | **`99.67%`** / `92.96%` / `100.00%`    |
+| **`lmnop/ar`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM) | **`0`**                       | **`1,937 B`** (`<= 6,900 B`)  | `>= 95%`                               |
+| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`        | Barrel only                   | **`4,669 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
+| **`extensions/layar/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `ctx`)  | **`0`**                       | ~`0.6–1.2 KB` each            | Verified in `layar-unit.test.mjs`      |
+
+Cross-module handshakes (`lay` <-> `ar` refresh, viewport wake, and `inspect()` telemetry) use global symbols (`Symbol.for("layar.onRefresh")`, `Symbol.for("layar.wake")`, `Symbol.for("lmnop.inspect")`) so either module can be consumed independently.
+
+---
+
+## Subpath Exports & Import Map
+
+| Specifier                     | Entry                     | Type Declarations        | Role                                                                                                    |
+| :---------------------------- | :------------------------ | :----------------------- | :------------------------------------------------------------------------------------------------------ |
+| `lmnop/layar`                 | `./layar/src/layar.js`    | `./layar/src/layar.d.ts` | Combined stage (`lay`) + attention-aware scheduler (`ar`)                                               |
+| `lmnop/lay`                   | `./layar/src/lay.js`      | `./layar/src/layar.d.ts` | Synchronous `<lay-ar>` stage, `morph()`, `refresh()`, `kill()`, `inspect()`, off-screen animation pause |
+| `lmnop/ar`                    | `./layar/src/ar.js`       | `./layar/src/layar.d.ts` | Zero-DOM job scheduler, `AsyncIterable` streaming, `ar.limit()`, `ar.inspect()`, off-screen hibernation |
+| `lmnop/schemas/layar.v1.json` | `./schemas/layar.v1.json` | `—`                      | JSON Schema for declarative `StageSpec` manifests                                                       |
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "lmnop/layar": "/node_modules/lmnop/layar/src/layar.js",
+    "lmnop/lay": "/node_modules/lmnop/layar/src/lay.js",
+    "lmnop/ar": "/node_modules/lmnop/layar/src/ar.js"
+  }
+}
+</script>
+```
+
+---
+
+## Quick Start
+
+```js
+import urlSync from "../extensions/layar/url.js";
+import { ar, lay } from "lmnop/layar";
+
+ar.limit(6); // Optional global concurrency cap across mounted panes
+
+const stage = lay(
+  {
+    views: {
+      ops: { pill: { index: 0, showTick: true }, feed: { index: 1 } },
+      kiosk: { pill: { index: 0, showTick: false } },
+    },
+    panes: {
+      pill: {
+        state: { up: true, rps: 0 },
+        mount: ({ lmn, bind, state, status, view }) =>
+          lmn("div", {
+            do: (el) =>
+              bind(() => {
+                el.textContent = `${state.up ? "UP" : "DOWN"} · ${state.rps} req/s${
+                  view.showTick ? ` · #${status.tick}` : ""
+                }`;
+              }),
+          }),
+      },
+      feed: {
+        state: { items: [] },
+        mount: ({ lmn, bind, state }) =>
+          lmn("ul", {
+            do: (el) =>
+              bind(() => el.replaceChildren(...state.items.map((x) => lmn("li", null, x)))),
+          }),
+      },
+    },
+  },
+  {
+    $scope: urlSync("/d/:service", { service: "sla", window: "15m" }),
+    pill: ar(
+      async ({ scope, signal }) => {
+        const res = await fetch(`/api/health/${scope.service}?w=${scope.window}`, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      },
+      { every: 5_000, timeout: 3_000, debounce: 100, jitter: 0.15 },
+    ),
+    feed: ar(
+      async function* ({ scope, signal }) {
+        for await (const chunk of streamEvents(scope.service, { signal })) yield chunk;
+      },
+      {
+        reduce: (state, chunk) => {
+          state.items = [chunk, ...state.items].slice(0, 50);
+        },
+      },
+    ),
+  },
+  { view: "ops" },
+);
+
+document.getElementById("app").replaceChildren(stage);
+```
+
+Live interactive demos: [`examples/layar-lay.html`](../examples/layar-lay.html) · [`examples/layar-ar.html`](../examples/layar-ar.html).
+
+---
+
+## Exported API Contract (`1:1` with `layar/src/layar.d.ts`)
+
+<!-- doc-definitions-layar.md -->
+| Symbol                                                                                                                                                                                                                      | Kind        | Signature                                                                                                                                                                                                                                             | Description                                                                                                  |
+| :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| `ArPhase`                                                                                                                                                                                                                   | `type`      | <code>"idle" &#124; "loading" &#124; "ready" &#124; "error" &#124; "killed"</code>                                                                                                                                                                    | Lifecycle phase for a pane and its scheduled jobs.                                                           |
+| `JobStatus`                                                                                                                                                                                                                 | `interface` | `{ phase, busy, tick, retries, error }`                                                                                                                                                                                                               | Lean reactive job telemetry attached to a pane (`ctx.status`).                                               |
+| `PanePlacement`                                                                                                                                                                                                             | `interface` | `{ index, [key] }`                                                                                                                                                                                                                                    | View-relative placement and per-view flags for a single pane.                                                |
+| `ViewSpec`                                                                                                                                                                                                                  | `interface` | `{ [key] }`                                                                                                                                                                                                                                           | Map of active panes and their placements inside a single view.                                               |
+| `PaneSpec<TState extends Record<string, any> = any>`                                                                                                                                                                        | `interface` | `{ mount, state }`                                                                                                                                                                                                                                    | Pane definition inside a `StageSpec` mapping an inline mount/nested stage and seed state.                    |
+| `StageSpec`                                                                                                                                                                                                                 | `interface` | `{ $schema, views, panes }`                                                                                                                                                                                                                           | Pure synchronous declarative topology (`views` x `panes`).                                                   |
+| `ScopeContext<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                    | `interface` | `{ scope, bind, computed(), signal }`                                                                                                                                                                                                                 | Screen-level shared scope context passed to `$scope` tasks.                                                  |
+| `ScopeTask<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                       | `type`      | `( ctx: ScopeContext<TScope>, ) => void`                                                                                                                                                                                                              | Screen-level `$scope` initializer or synchronizer task.                                                      |
+| `PaneContext< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends PanePlacement = PanePlacement, >`                                           | `interface` | `{ id, host, state, scope, view, status, visible, lmn, bind, computed(), signal, refresh() }`                                                                                                                                                         | Self-contained context injected into every pane mount and task.                                              |
+| `PaneMount< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends PanePlacement = PanePlacement, >`                                             | `type`      | <code>(ctx: PaneContext&lt;TState, TScope, TView&gt;) =&gt; Element &#124; undefined &#124; (() =&gt; void)</code>                                                                                                                                    | Synchronous UI mount contract returning an Element, cleanup callback, or void.                               |
+| `PaneTask< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends PanePlacement = PanePlacement, >`                                              | `type`      | `(ctx: PaneContext<TState, TScope, TView>) => void`                                                                                                                                                                                                   | Task function attached to a pane slot inside `lay(sources, wiring)`.                                         |
+| `JobContext< TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends PanePlacement = PanePlacement, > extends PaneContext<TState, TScope, TView>` | `interface` | `{ attempt }`                                                                                                                                                                                                                                         | Per-beat context passed to `ar(job)` and `onError` with composite signal and attempt count.                  |
+| `JobFn< TRaw, TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends PanePlacement = PanePlacement, >`                                           | `type`      | <code>(ctx: JobContext&lt;TState, TScope, TView&gt;) =&gt; TRaw &#124; Promise&lt;TRaw&gt; &#124; AsyncIterable&lt;TRaw&gt;</code>                                                                                                                    | Sync/async task or streaming AsyncIterable consumed by `ar(job, options)`.                                   |
+| `JobErrorDirective`                                                                                                                                                                                                         | `type`      | <code>undefined &#124; false &#124; number</code>                                                                                                                                                                                                     | Error recovery directive: `false` halts retries, `number > 0` sets retry delay ms, `undefined` uses backoff. |
+| `JobOptions< TRaw, TState extends Record<string, any> = Record<string, any>, TScope extends Record<string, any> = Record<string, any>, TView extends PanePlacement = PanePlacement, >`                                      | `interface` | `{ every, timeout, debounce, backoff, jitter, immediate, background, reduce, onError }`                                                                                                                                                               | Cadence, timeout, debounce, backoff, jitter, reducer, and error options for `ar`.                            |
+| `ArPoolSnapshot`                                                                                                                                                                                                            | `interface` | `{ limit, active, queued }`                                                                                                                                                                                                                           | Point-in-time concurrency pool telemetry returned by `ar.inspect()`.                                         |
+| `ArNamespace`                                                                                                                                                                                                               | `interface` | `{ (), limit(), inspect() }`                                                                                                                                                                                                                          | Zero-DOM attention-aware job scheduler and concurrency pool (`lmnop/ar`).                                    |
+| `ar.limit`                                                                                                                                                                                                                  | `method`    | `(max?: number) => number`                                                                                                                                                                                                                            | Get or set the max concurrent in-flight `ar` beats across all panes (defaults to `Infinity`).                |
+| `ar.inspect`                                                                                                                                                                                                                | `method`    | `() => ArPoolSnapshot`                                                                                                                                                                                                                                | Return a lightweight point-in-time snapshot of the `ar` concurrency pool.                                    |
+| `InspectOptions`                                                                                                                                                                                                            | `interface` | `{ every, maxTicks, signal }`                                                                                                                                                                                                                         | Sampling options for reactive `stage.inspect(options)` telemetry.                                            |
+| `PaneSnapshot`                                                                                                                                                                                                              | `interface` | `{ id, phase, visible, killed, killReason, animations, engines }`                                                                                                                                                                                     | Point-in-time per-pane process row inside `StageSnapshot`.                                                   |
+| `StageSnapshot`                                                                                                                                                                                                             | `interface` | `{ view, views, counts, observers, panes }`                                                                                                                                                                                                           | Point-in-time task-manager snapshot returned by `stage.inspect()`.                                           |
+| `Stage<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                           | `interface` | `{ scope, view, morph(), refresh(), kill(), inspect(), destroy() }`                                                                                                                                                                                   | Root `<lay-ar>` custom element returned synchronously by `lay(...)`.                                         |
+| `StageWiring<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                     | `interface` | `{ $scope, [key] }`                                                                                                                                                                                                                                   | Screen-level wiring map passed as the 2nd argument to `lay(...)`.                                            |
+| `StageOptions<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                    | `interface` | `{ view, scope, signal }`                                                                                                                                                                                                                             | Boot options passed as the 3rd argument to `lay(...)`.                                                       |
+| `lay`                                                                                                                                                                                                                       | `function`  | <code>&lt;TScope extends Record&lt;string, any&gt; = Record&lt;string, any&gt;&gt;( sources: StageSpec &#124; ReadonlyArray&lt;StageSpec&gt;, wiring?: StageWiring&lt;TScope&gt;, options?: StageOptions&lt;TScope&gt;, ): Stage&lt;TScope&gt;</code> | Synchronous spatial stage and viewport governor (`lmnop/lay`).                                               |
+| `ar`                                                                                                                                                                                                                        | `const`     | `ArNamespace`                                                                                                                                                                                                                                         | Zero-DOM attention-aware job scheduler (`lmnop/ar`).                                                         |
+<!-- /doc-definitions-layar.md -->
+
+---
+
+## `lay` — Synchronous Spatial Stage Specification
+
+```ts
+lay<TScope>(sources, wiring?, options?) => Stage<TScope>
+```
+
+### 1. Declarative Topology (`StageSpec`) vs. Live Wiring (`StageWiring`)
+
+1. **`sources` (`StageSpec | ReadonlyArray<StageSpec>`):** Pure in-memory topology objects merged synchronously left-to-right. `__proto__`, `constructor`, and `prototype` keys are stripped at every view, pane, and state level.
+2. **`wiring` (`StageWiring<TScope>`):** Screen-level `$scope` tasks (such as `extensions/layar/url.js`) and per-pane `PaneTask` relays (`ar(job, opts)` or custom bridges) keyed by `paneId`.
+3. **`options` (`StageOptions<TScope>`):** Initial `view`, seed `scope`, and optional parent `signal`.
+
+| Manifest Field            | Type                                        | Merge & Runtime Semantics                                                                                                                                     |
+| :------------------------ | :------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`views[view][paneId]`** | `PanePlacement` (`{ index?, [flag]: any }`) | Presence marks the pane active in `view`. `index` sets `host.style.order`. All keys become reactive properties on `ctx.view`.                                 |
+| **`panes[paneId].mount`** | `PaneMount \| StageSpec`                    | Synchronous UI mount `(ctx) => Element \| (() => void) \| void` or nested `StageSpec` (inheriting `scope` reactively). Omit for headless task-only panes.     |
+| **`panes[paneId].state`** | `Record<string, any>`                       | Initial seed state for `ctx.state`. Shallow-merged across overlays; flat primitive states shallow-copy on mount while nested objects use `structuredClone()`. |
+
+### 2. `<lay-ar>` (`Stage<TScope>`) Properties & Methods
+
+`lay()` registers `<lay-ar>` once and **mounts the initial view synchronously** (zero `fetch`, zero `import()`, no `ready` Promise).
+
+| Member                         | Signature                                                                   | Behavior                                                                                                                                                      |
+| :----------------------------- | :-------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`stage.scope`**              | `readonly Stateful<TScope>`                                                 | Reactive `op.state` proxy shared across `$scope`, all panes, and nested `<lay-ar>` stages.                                                                    |
+| **`stage.view`**               | `string` (get / set)                                                        | Reads or switches the active view. Surviving panes keep their DOM, `state`, and active `ar` jobs while `ctx.view` diffs in place.                             |
+| **`stage.morph(nextSources)`** | `(nextSources: StageSpec \| ReadonlyArray<StageSpec>) => void`              | Hot-reloads topology in place—preserving surviving panes with matching `mount` references, reviving killed panes, remounting changed ones, aborting removed.  |
+| **`stage.refresh(id, ...)`**   | `(paneId: string, ...moreIds: string[]) => Promise<void>`                   | Triggers `[Symbol.for("layar.onRefresh")]` tasks on the specified pane IDs in parallel. Throws `TypeError` if called with zero IDs.                           |
+| **`stage.kill(id, reason)`**   | `(paneId: string, reason: string \| Error) => void`                         | Requires a non-empty string or `Error`. Aborts the pane controller, pauses animations, marks `data-phase="killed"`, and records `killReason` for `inspect()`. |
+| **`stage.inspect(opts?)`**     | `() => StageSnapshot` / `(opts: InspectOptions) => Stateful<StageSnapshot>` | Zero-cost hot-path counters built lazily on demand, or sampled into a tick-bounded reactive `op.state` (`every`, `maxTicks`, `signal`).                       |
+| **`stage.destroy()`**          | `() => void`                                                                | Disconnects `ResizeObserver` and `IntersectionObserver`, aborts all panes, removes hosts, and aborts the root stage signal.                                   |
+
+### 3. Stage Mechanics & `PaneContext`
+
+- **Viewport Attention & Animation Hibernation:** One shared `IntersectionObserver` tracks mounted pane hosts. Off-screen panes flip `data-visible="false"` and `ctx.visible = false`, pause CSS/Web Animations (`getAnimations({ subtree: true })`) and SVG SMIL (`svg.pauseAnimations()`), and signal `ar` via `Symbol.for("layar.wake")` to pause `every` timers until re-entry.
+- **CSS-Driven Responsive Views (`--lay-view`):** Multi-view stages attach a `ResizeObserver` that reads `--lay-view` from computed style so `@media` / `@container` rules drive view morphs declaratively; single-view stages skip `ResizeObserver` entirely.
+- **$O(N)$ SSR Host Adoption & Batch Mount:** `applyView` indexes existing `<section data-pane>` children in one pass and appends new hosts in a single `DocumentFragment` (`1` layout pass for 1,000 panes).
+- **Reparent-Safe `disconnectedCallback`:** Defers `_teardown()` to `queueMicrotask` and checks `!this.isConnected`, surviving synchronous DOM reparenting while auto-cleaning on genuine removal.
+
+| `ctx` Member                  | Type                                 | Notes                                                                                   |
+| :---------------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------- |
+| **`id`, `host`**              | `string`, `HTMLElement`              | Pane identifier and dedicated `<section data-pane>` host.                               |
+| **`state`, `scope`, `view`**  | `Stateful<...>`                      | Reactive `op.state` proxies for pane state, shared stage scope, and current view flags. |
+| **`status`**                  | `Stateful<JobStatus>`                | Lazily allocated 5-field telemetry bag (`{ phase, busy, tick, retries, error }`).       |
+| **`visible`**                 | `boolean`                            | Lazily reactive viewport visibility flag updated by the shared `IntersectionObserver`.  |
+| **`lmn`, `bind`, `computed`** | `LmnFn`, `BindFn`, `computed()`      | Injected DOM builder and pane-scoped reactive helpers (auto-disposed on `ctx.signal`).  |
+| **`signal`, `refresh()`**     | `AbortSignal`, `() => Promise<void>` | Pane lifetime signal and pane-local refresh trigger.                                    |
+
+Returning an `Element` mounts it via `host.replaceChildren(el)`; returning `() => void` registers cleanup on `ctx.signal` abort; returning `undefined` leaves direct `host` mutations in place.
+
+---
+
+## `ar` — Zero-DOM Attention-Aware Scheduler Specification
+
+```ts
+ar<TRaw, TState, TScope, TView>(job, options?) => PaneTask<TState, TScope, TView>
+ar.limit(max?) => number
+ar.inspect() => ArPoolSnapshot
+```
+
+- **Sync fast-path, `Promise`, & `AsyncIterable`:** Synchronous returns commit immediately without `raceAbort` Promise/listener overhead. `AsyncIterable` streams commit each yielded chunk and close via `iter.return?.()` on abort or timeout (even if the iterable resolves late after abort).
+- **Options (`JobOptions`):**
+  - `every`: polling interval in ms, `false`, or untracked `(ctx) => number | false`.
+  - `timeout`: hard per-beat deadline (`AbortSignal.timeout` + `raceAbort`).
+  - `debounce`: trailing debounce for reactive re-runs (initial mount still runs immediately).
+  - `backoff` (default `4`) & `jitter` (`0..1`): exponential error backoff with optional randomization.
+  - `immediate` (default `true`): defer initial beat and reactive tracking until first `refresh()` when `false`.
+  - `background` (default `false`): pauses `every` timers on hidden tab (`visibilitychange`) **or** off-screen pane (`Symbol.for("layar.wake")`).
+  - `reduce(state, raw, ctx)`: custom reducer invoked inside `stop.mute(() => op.untrack(...))` so self-writes never wipe `scope` subscriptions or re-trigger the job.
+  - `onError(err, runCtx)`: return `false` to halt retries (circuit-breaker), `number > 0` for explicit retry delay ms (e.g. `Retry-After`), or `undefined` for standard backoff.
+- **`ar.limit(max?)` & `ar.inspect()`:** Global FIFO concurrency semaphore with in-place action coalescing for queued panes, zero-cost aborted elision, and re-entrant slot retention. `ar.inspect()` returns `{ limit, active, queued }` in $O(1)$.
+
+---
+
+## `extensions/layar/*` — Zero-Import Dangling Extensions
+
+Dangling extensions live outside the npm tarball (`"files": ["src", "layar/src", "davis/src", "schemas"]`) and contain **zero `import` statements** (`X01`):
+
+- **`extensions/layar/url.js`:** Two-way `URLPattern` (`:param` pathname read **and** write) + `URLSearchParams` sync for `wiring.$scope`. Coerces values to `defaults[key]` types, strips unsafe keys, elides defaults and path params from `?search`, handles `popstate` inside `stopUrl.mute(...)` without duplicate history entries, and accepts `options.url` for headless/SSR use.
+- **`extensions/layar/heartbeat-pill.js` & `extensions/layar/chart-line.js`:** Self-contained UI widgets consuming injected `PaneContext`.
+
+---
+
+## API Design Rationale & Trade-Offs (Pros & Cons)
+
+| Design Choice                                                | Why                                                                                                 | Pros                                                                                                              | Cons / Trade-Offs                                                                                                 |
+| :----------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------- |
+| **1. Synchronous `lay(sources, wiring?, options?)`**         | Eliminates async boot waterfalls, `ready` Promises, and runtime `fetch`/`import()` attack surfaces. | Instant frame-0 mount; `morph()` hot-reloads topology in place; 0 network code in `lay.js`.                       | Remote manifests/widgets are fetched by the host app (or bundler) before calling `lay()` / `stage.morph()`.       |
+| **2. Strict `refresh(id, ...ids)` & `kill(id, reason)`**     | Prevents accidental whole-screen thundering herds and silent pane terminations.                     | Bounded refreshes; mandatory audit reason on every `kill()` surfaced in `stage.inspect()`.                        | Refreshing all panes requires passing the explicit list of pane IDs.                                              |
+| **3. Raw Hot-Path Counters + Hybrid `stage.inspect(opts?)`** | Avoids Proxy `set` overhead on every mount/visibility change when no inspector is attached.         | 0 ns overhead when uninspected; on-demand snapshot or tick-bounded reactive `op.state` (`every`, `maxTicks`).     | Reactive `inspect()` samples on an interval rather than firing synchronously on every internal counter increment. |
+| **4. Shared `IntersectionObserver` Hibernation**             | Off-screen dashboards waste CPU/GPU on animations and polling timers nobody can see.                | Automatically pauses CSS/Web Animations, SVG SMIL, and `ar` `every` timers; resumes on viewport re-entry.         | Panes that must keep polling off-screen opt out explicitly with `ar(job, { background: true })`.                  |
+| **5. `AbortSignal.any` + `raceAbort` + `ar.limit(max)`**     | Many third-party promises ignore `AbortSignal`, and large widget walls can saturate HTTP/2 pools.   | Hard timeout/preemption safety on uncooperative promises/streams; bounded global concurrency across 1,000+ panes. | Timed-out uncooperative promises cannot have their underlying work cancelled—`ar` detaches and ignores late data. |
+
+---
+
+## Composition Paradigms (`Patterns A–D`)
+
+- **Pattern A — Mobile-First CSS-Driven Views (`lay`):** Toggle `--lay-view: compact | wide` inside CSS `@media` / `@container` breakpoints so layout morphs mount/unmount panes declaratively while surviving panes retain live state.
+- **Pattern B — Multi-Tenant Topology Overlays (`lay`):** Compose `lay([baseSpec, tenantOverlay], wiring)` or call `stage.morph([baseSpec, nextOverlay])` to customize per-tenant views and seed state synchronously.
+- **Pattern C — Concurrency-Capped Telemetry Wall (`lay` + `ar.limit`):** Combine `ar.limit(6)`, `jitter: 0.15`, and `background: false` across hundreds of polling panes to prevent thundering-herd API spikes and off-screen/background battery drain.
+- **Pattern D — Headless Worker / Server Schedulers (`op` + `ar`):** Run `lmnop/op` and `lmnop/ar` inside Web Workers, Service Workers, or Node.js services for resilient polling/streaming state machines with zero DOM dependencies.
+
+---
+
+## Known Limitations & Operational Boundaries
+
+1. **`ResizeObserver`-Driven `--lay-view` Detection (`lay`):** `<lay-ar>` samples `--lay-view` inside a `ResizeObserver` callback. Viewport/container size changes trigger morphs automatically, whereas toggling a class/attribute that changes `--lay-view` _without_ resizing `<lay-ar>` does not fire `ResizeObserver`—assign `stage.view = "nextView"` directly in those cases.
+2. **Module-Scoped `ar.limit(max)` Singleton:** `ar.limit(max)` is scoped to the loaded `layar/src/ar.js` module instance.
+3. **`URLPattern` Baseline Availability (`extensions/layar/url.js`):** Native `URLPattern` is Baseline Newly Available across modern browsers and Node.js >= 24; on older browsers without `globalThis.URLPattern`, `url.js` degrades gracefully to `URLSearchParams` query sync.
+4. **Seed State Cloning (`PaneSpec.state`):** Flat primitive seed states shallow-copy on mount, while nested objects/arrays fall back to `structuredClone()`, so nested seed state should contain structured-cloneable values rather than functions or DOM nodes.
+
+---
+
+## Roadmap
+
+- **Phase 3 (`davis` Inspector Integration):** Plug `da` and `vis` live telemetry into `stage.inspect()` via `Symbol.for("lmnop.inspect")`.
+- **Optional `stage.morph(nextSpec, nextWiring?)`:** Allow hot-reloaded topologies to attach `ar` jobs for newly introduced pane IDs.
+- **Scoped Concurrency Pools (`ar.pool(max)`):** Per-stage or per-origin concurrency semaphores alongside global `ar.limit(max)`.
+
+---
+
+## Benchmarks, Coverage & Bundle Budgets
+
+| Entry                                |   Minified | Gzip (L9) |  Brotli (Q11) |        Budget | V8 Coverage (Lines / Branches / Funcs) |
+| :----------------------------------- | ---------: | --------: | ------------: | ------------: | :------------------------------------- |
+| `lmnop/lay` (`layar/src/lay.js`)     |  `8,375 B` | `3,394 B` | **`3,066 B`** |  `<= 7,800 B` | `99.67%` / `92.96%` / `100.00%` (CDP)  |
+| `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` | `2,126 B` | **`1,937 B`** |  `<= 6,900 B` | `97.66%` / `91.77%` / `100.00%` (Node) |
+| `lmnop/layar` (`layar/src/layar.js`) | `13,028 B` | `5,180 B` | **`4,669 B`** | `<= 13,200 B` | Combined barrel (`lay` + `ar`)         |
+
+Full cross-suite ledger lives in [`../QUALITY.md`](../QUALITY.md).
+
+### Node Scheduler Benchmarks (`bench-layar-ar.md`)
 
 <!-- bench-layar-ar.md -->
-| Workload                                     |       Throughput | Elapsed | Check              |
-| :------------------------------------------- | ---------------: | ------: | :----------------- |
-| 1. Cold hydrate + commit (1,000 panes)       |   29,779 panes/s | 33.6 ms | last=999           |
-| 2. Pool-shaped refresh (500 panes, limit=16) |   28,629 beats/s | 17.5 ms | peakInflight=16/16 |
-| 3. AsyncIterable stream (2,500 chunks)       | 323,217 chunks/s |  7.7 ms | final=2500         |
-| 4. ar.url parse & coerce (2,000 cycles)      |     42,427 ops/s | 47.1 ms | limit=50           |
+| Workload                                       |         Throughput |    Elapsed | Detail               |
+| :--------------------------------------------- | -----------------: | ---------: | :------------------- |
+| 1. Cold hydrate + commit (1,000 panes)         |   `59,132 panes/s` | `16.91 ms` | `last=999`           |
+| 2. Pool-shaped refresh (500 panes, limit=16)   |   `76,991 beats/s` |  `6.49 ms` | `peakInflight=16/16` |
+| 3. AsyncIterable stream (2,500 chunks)         | `950,027 chunks/s` |  `2.63 ms` | `final=2500`         |
+| 4. url extension parse & coerce (2,000 cycles) |     `80,750 ops/s` | `24.77 ms` | `limit=50`           |
 <!-- /bench-layar-ar.md -->
 
 ### Chromium CDP Stage Benchmarks (`bench-layar-lay.md`)
 
 <!-- bench-layar-lay.md -->
-| Phase                        |       Throughput |   Elapsed | Nodes | Listeners | HeapUsed | Layouts |
-| :--------------------------- | ---------------: | --------: | ----: | --------: | -------: | ------: |
-| 0. Baseline (idle)           |                — |         — |     6 |         0 | 0.57 MiB |       0 |
-| 1. Mount stage (1,000 panes) | `17,544 panes/s` | `57.0 ms` |  3008 |      3002 | 3.79 MiB |       1 |
-| 2. Scope fan-out (1,000x10)  |  `295,858 upd/s` | `33.8 ms` | 13008 |      3002 | 5.29 MiB |       1 |
-| 3. View morph (1,000 -> 500) | `99,010 panes/s` | `10.1 ms` | 13009 |      3002 | 7.03 MiB |       1 |
-| 4. ar race storm (500 ops)   |   `35,211 ops/s` | `14.2 ms` | 13012 |      4513 | 7.04 MiB |       2 |
-| 5. Post-teardown + GC        |                — |         — |     6 |         0 | 0.81 MiB |       0 |
+| Phase                        |        Throughput |    Elapsed | Nodes | Listeners |     Heap | Layouts |
+| :--------------------------- | ----------------: | ---------: | ----: | --------: | -------: | ------: |
+| 0. Baseline (idle)           |                 — |          — |     6 |         0 | 0.58 MiB |       0 |
+| 1. Mount stage (1,000 panes) |  `36,101 panes/s` | `27.70 ms` |  3008 |      1001 | 2.93 MiB |       1 |
+| 2. Scope fan-out (1,000x10)  |   `565,611 upd/s` | `17.68 ms` | 13008 |      1001 | 6.88 MiB |       1 |
+| 3. View morph (1,000 -> 500) | `144,509 panes/s` |  `6.92 ms` | 13008 |      1001 | 8.41 MiB |       1 |
+| 4. ar race storm (500 ops)   |    `50,454 ops/s` |  `9.91 ms` | 13011 |      2510 | 7.29 MiB |       1 |
+| 5. Post-teardown + GC        |                 — |          — |     6 |         0 | 0.83 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /bench-layar-lay.md -->
-
-See full type contracts in [`layar/src/layar.d.ts`](./src/layar.d.ts) and kernel docs in [`../README.md`](../README.md).

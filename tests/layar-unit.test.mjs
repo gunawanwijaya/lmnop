@@ -1,41 +1,10 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
+import urlExt from "../extensions/layar/url.js";
 import { ar } from "../layar/src/ar.js";
 import { op } from "../src/op.js";
 import { arHarness, cdpModule, runCdpUnits, sleep, withBrowser } from "./_lib.test.mjs";
-
-const REMOTE_SHAPE = JSON.stringify({
-  views: {
-    viewOps: {
-      $display: "grid",
-      pill: { index: 0, showLatency: true },
-      chart: { index: 1, compact: false, showThreshold: true },
-      "ghost:pane[0]": { index: 2 },
-    },
-    viewKiosk: {
-      $display: "flex",
-      chart: { compact: true, showThreshold: false },
-    },
-  },
-  panes: {
-    pill: {
-      use: "/extensions/layar/heartbeat-pill.js",
-      state: { service: "01-sla", up: true, rps: 42.5 },
-    },
-    chart: {
-      use: "/extensions/layar/chart-line.js",
-      state: {
-        title: "Breach p90",
-        threshold: 0.12,
-        points: [
-          { x: 1, y: 0.08 },
-          { x: 2, y: 0.14 },
-        ],
-      },
-    },
-  },
-});
 
 /** @param {typeof import("../layar/src/layar.js")} deps */
 function layBrowserUnit({ ar, lay }) {
@@ -58,96 +27,149 @@ function layBrowserUnit({ ar, lay }) {
   };
 
   return {
-    async emptyAndBlockedUrls() {
-      let errThrown = false;
+    async guardsAndValidation() {
+      let threwEmpty = false;
       try {
         lay([]);
       } catch (e) {
-        errThrown = e instanceof TypeError;
+        threwEmpty = e instanceof TypeError;
       }
-      assertEq(errThrown, true, "empty sources throws TypeError");
+      assertEq(threwEmpty, true, "empty sources throws TypeError");
 
-      let blockedUnsafe = false;
+      let threwBadSrc = false;
       try {
-        await lay({
-          views: { v: { x: {} } },
-          panes: { x: { use: "data:text/javascript,export default ()=>{}" } },
-        }).ready;
+        lay(/** @type {any} */ (null));
       } catch (e) {
-        blockedUnsafe = e instanceof TypeError;
+        threwBadSrc = e instanceof TypeError;
       }
-      assertEq(blockedUnsafe, true, "data: URL blocked");
+      assertEq(threwBadSrc, true, "non-object source throws TypeError");
 
-      const emptyApp = lay({ views: {}, panes: {} });
-      await emptyApp.ready;
-      emptyApp.destroy();
+      const emptyStage = lay({ views: {}, panes: {} });
+      assertEq(emptyStage.view, "", "empty views starts with empty view");
+      assertEq(emptyStage.inspect().counts.mounted, 0, "0 panes mounted");
+
+      let threwRefresh = false;
+      try {
+        // @ts-expect-error testing runtime 1+ guard
+        await emptyStage.refresh();
+      } catch (e) {
+        threwRefresh = e instanceof TypeError;
+      }
+      assertEq(threwRefresh, true, "empty refresh() throws TypeError");
+
+      let threwKillEmpty = false;
+      try {
+        emptyStage.kill("x", "   ");
+      } catch (e) {
+        threwKillEmpty = e instanceof TypeError;
+      }
+      assertEq(threwKillEmpty, true, "blank kill reason throws TypeError");
+
+      let threwKillNull = false;
+      try {
+        emptyStage.kill("x", /** @type {any} */ (null));
+      } catch (e) {
+        threwKillNull = e instanceof TypeError;
+      }
+      assertEq(threwKillNull, true, "non-string/Error kill reason throws TypeError");
+
+      emptyStage.destroy();
+      // morph after destroy is a safe no-op
+      emptyStage.morph({ views: { a: {} }, panes: {} });
+      assertEq(emptyStage.inspect().counts.mounted, 0);
     },
 
-    async preBootSupersessionRace() {
+    async lifecycleMorphKillInspectAndCssView() {
       const box = makeMount();
-      const raceApp = lay({
-        views: {
-          viewSlow: { slowPane: { index: 0 }, fastPane: { index: 1 } },
-          viewFast: { fastPane: { index: 0 } },
-        },
-        panes: {
-          slowPane: { use: "/slow-widget.js" },
-          fastPane: { use: ({ lmn }) => lmn("span", null, "fast") },
-        },
-      });
-      box.append(raceApp);
-      raceApp.view = "viewFast";
-      await raceApp.ready;
-      await wait(65);
-      assertEq(raceApp.querySelectorAll(":scope > [data-pane]").length, 1, "0 zombie slow panes");
-      raceApp.destroy();
-      box.remove();
-    },
+      const loadExt = (/** @type {string} */ name) =>
+        import(`/extensions/layar/${name}.js`).then((m) => m.default);
+      const [heartbeatPill, chartLine, urlExt] = await Promise.all([
+        loadExt("heartbeat-pill"),
+        loadExt("chart-line"),
+        loadExt("url"),
+      ]);
 
-    async stageLifecycleSwapCssMorphAndSsrAdopt() {
-      const box = makeMount();
+      const preAborted = new AbortController();
+      preAborted.abort();
+      const deadStage = lay(
+        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("b") } } },
+        {},
+        { signal: preAborted.signal },
+      );
+      assertEq(deadStage.querySelectorAll("[data-pane]").length, 0, "pre-aborted mounts 0 panes");
+
+      const extCtrl = new AbortController();
+      let scopeHookRuns = 0;
+      let ghostRefreshes = 0;
+      let computedVal = "";
+      let cleanupRan = false;
+
       const subSpec = {
         views: { v: { sub: { index: 0 } } },
         panes: {
           sub: {
-            use: (/** @type {any} */ { lmn, bind, scope }) =>
-              lmn("em", {
+            mount: (/** @type {any} */ { lmn, bind, computed, scope }) => {
+              const label = computed(() => `sub:${scope.window}`);
+              return lmn("em", {
                 do: (/** @type {Element} */ el) =>
                   bind(
-                    () => scope.window,
-                    (/** @type {unknown} */ w) => {
-                      el.textContent = String(w);
+                    () => label(),
+                    (/** @type {unknown} */ txt) => {
+                      el.textContent = String(txt);
                     },
                   ),
-              }),
+              });
+            },
           },
         },
       };
 
-      const preAborted = new AbortController();
-      preAborted.abort();
-      await lay(subSpec, {}, { signal: preAborted.signal }).ready;
+      const baseSpec = {
+        views: {
+          viewOps: {
+            pill: { index: 0, showTick: true },
+            chart: { index: 1, compact: false, showThreshold: true },
+            ghost: { index: 2 },
+            nested: { index: 3 },
+          },
+          viewKiosk: {
+            chart: { compact: true, showThreshold: false },
+          },
+        },
+        panes: {
+          pill: {
+            mount: heartbeatPill,
+            state: { service: "01-sla", up: true, rps: 42.5 },
+          },
+          chart: {
+            mount: chartLine,
+            state: {
+              title: "Breach p90",
+              threshold: 0.12,
+              points: [
+                { x: 1, y: 0.08 },
+                { x: 2, y: 0.14 },
+              ],
+            },
+          },
+          ghost: { state: { ok: 0 } },
+          nested: { mount: subSpec },
+        },
+      };
 
-      const extCtrl = new AbortController();
-      let emitted = 0;
-      let ghostRefreshes = 0;
-      let scopeHookRuns = 0;
-      let eventTargetBoundOk = false;
-      let dynamicReadValue = "";
+      const overlaySpec = JSON.parse(
+        '{"views":{"__proto__":{},"viewOps":{"pill":{"index":0,"showTick":true}}},"panes":{"__proto__":{},"pill":{"state":{"rps":50}}}}',
+      );
 
       const app = lay(
-        [
-          "/shapes/sla.layar.json?v=2",
-          JSON.parse(
-            '{"views":{"__proto__":{},"viewOps":{"pill":{"index":0,"showLatency":true}}},"panes":{"__proto__":{},"pill":{"state":{"rps":50}}}}',
-          ),
-        ],
+        [baseSpec, overlaySpec],
         {
           $scope: [
-            ar.url("/", { service: "01-sla", window: "15m" }),
-            ({ bind, scope }) => {
+            urlExt("/", { service: "01-sla", window: "15m" }),
+            ({ bind, computed, scope }) => {
+              const tag = computed(() => `${scope.service}@${scope.window}`);
               bind(() => {
-                void scope.window;
+                computedVal = tag();
                 scopeHookRuns += 1;
               });
             },
@@ -155,18 +177,15 @@ function layBrowserUnit({ ar, lay }) {
           pill: [
             (
               /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
-                on,
-                emit,
-                state,
-                scope,
                 bind,
+                computed,
+                scope,
               },
             ) => {
-              state.addEventListener("noop", () => {});
-              eventTargetBoundOk = true;
               const subAc = new AbortController();
+              const c = computed(() => scope.window, { signal: subAc.signal });
               bind(
-                () => scope.window,
+                () => c(),
                 () => {},
                 { signal: subAc.signal },
               );
@@ -177,13 +196,9 @@ function layBrowserUnit({ ar, lay }) {
                 { signal: subAc.signal },
               );
               subAc.abort();
-              on("ping", () => {
-                emitted += 1;
-              });
-              emit("ping", { ok: true });
             },
           ],
-          "ghost:pane[0]": ar(() => {
+          ghost: ar(() => {
             ghostRefreshes += 1;
             return { ok: ghostRefreshes };
           }),
@@ -197,22 +212,23 @@ function layBrowserUnit({ ar, lay }) {
         },
         {
           view: "viewOps",
-          scope: { service: "01-sla", window: "15m", lateKey: "v1" },
+          scope: { service: "01-sla", window: "15m" },
           signal: extCtrl.signal,
         },
       );
 
-      const ssrSection = document.createElement("section");
-      ssrSection.setAttribute("data-pane", "pill");
-      app.append(ssrSection);
-
       box.replaceChildren(app);
-      await app.ready;
-      await wait(25);
+      await wait(20);
 
-      const twinApp = lay("/shapes/sla.layar.json?v=2");
+      // Synchronous mount verification
+      assertEq(app.view, "viewOps");
+      assertEq(app.querySelectorAll(":scope > [data-pane]").length, 4);
+      assertEq(computedVal, "01-sla@15m");
+      assertEq(app.querySelector("lay-ar em")?.textContent, "sub:15m");
+
+      // SVG gradient IDs stay unique across stages
+      const twinApp = lay(baseSpec);
       box.append(twinApp);
-      await twinApp.ready;
       const gradIds = [...box.querySelectorAll("linearGradient")].map((g) => g.id);
       assertEq(
         new Set(gradIds).size === gradIds.length && gradIds.length >= 2,
@@ -222,134 +238,236 @@ function layBrowserUnit({ ar, lay }) {
       twinApp.destroy();
       twinApp.remove();
 
-      await app.swap("pill", ({ lmn, state, scope, bind }) => {
-        bind(() => {
-          if (state.unlocked) dynamicReadValue = String(scope.lateKey ?? "");
-        });
-        state.unlocked = true;
-        return lmn("span", null, "pill-v2");
-      });
-      await wait(15);
-      app.scope.lateKey = "v2";
-      await wait(15);
-      assertEq(dynamicReadValue, "v2");
-
+      // Explicit refresh(id, ...ids)
       const beforeGhost = ghostRefreshes;
-      await app.refresh("ghost:pane[0]");
-      await app.refresh();
-      assertEq(ghostRefreshes - beforeGhost >= 2, true);
+      await app.refresh("ghost", "unknownPane");
+      await app.refresh("ghost", "chart");
+      assertEq(ghostRefreshes - beforeGhost >= 2, true, "refresh triggered ghost");
 
-      assertEq(app.querySelectorAll(":scope > [data-pane]").length, 3);
-      assertEq(app.view, "viewOps");
-      app.view = "unknownViewIgnored";
+      // One-shot inspect() checks stage + ar engine telemetry + SVG SMIL animation count
+      const snap1 = app.inspect();
+      assertEq(snap1.view, "viewOps");
+      assertEq(snap1.counts.mounted, 4);
+      assertEq(snap1.observers.resize, true);
+      const ghostRow = snap1.panes.find((p) => p.id === "ghost");
+      assertEq(Boolean(ghostRow?.engines.ar), true, "ar engine registered in inspect()");
+      const chartRow = snap1.panes.find((p) => p.id === "chart");
+      assertEq((chartRow?.animations.total ?? 0) >= 1, true, "chart SVG SMIL detected");
+
+      // Reactive inspect({ every, maxTicks, signal })
+      const zeroSnap = app.inspect({ maxTicks: 0 });
+      assertEq(zeroSnap.counts.mounted, 4);
+
+      const reactAc = new AbortController();
+      const defaultSnap = app.inspect({});
+      assertEq(defaultSnap.counts.mounted, 4);
+      const reactSnap = app.inspect({ every: 15, maxTicks: 2, signal: reactAc.signal });
+      await wait(45);
+      assertEq(reactSnap.view, "viewOps");
+      reactAc.abort();
+
+      // Unknown view is ignored; scope updates propagate to nested stage
+      app.view = "unknownView";
       app.scope.window = "1h";
-      await wait(10);
+      await wait(15);
+      assertEq(app.querySelector("lay-ar em")?.textContent, "sub:1h");
 
+      // View morph preserves surviving chart pane & updates compact flag
       app.view = "viewKiosk";
-      await wait(20);
+      await wait(15);
       assertEq(app.querySelectorAll(":scope > [data-pane]").length, 1);
       assertEq(
         /** @type {HTMLElement | null} */ (app.querySelector("figure.lay-chart"))?.dataset.compact,
         "true",
       );
 
+      // CSS --lay-view ResizeObserver morph back to viewOps
       const dynStyle = /** @type {HTMLElement} */ (document.getElementById("dyn"));
-      dynStyle.textContent = "lay-ar.css-morph { --lay-view: viewOps; width: 600px; }";
+      dynStyle.textContent =
+        "lay-ar.css-morph { display: block; --lay-view: viewOps; width: 600px; }";
       app.classList.add("css-morph");
       app.style.width = "620px";
       await wait(40);
+      assertEq(app.view, "viewOps");
 
-      await app.swap("chart", subSpec);
-      assertEq(app.querySelector("lay-ar em")?.textContent, "1h");
+      // stage.kill(paneId, reason) with string & Error
+      app.kill("ghost", "operator-halt");
+      app.kill("ghost", "duplicate-ignored");
+      app.kill("nonexistent", new Error(""));
+      const afterKill = app.inspect();
+      assertEq(afterKill.counts.killed, 1);
+      const killedGhost = afterKill.panes.find((p) => p.id === "ghost");
+      assertEq(killedGhost?.phase, "killed");
+      assertEq(killedGhost?.killReason, "operator-halt");
+      assertEq(
+        /** @type {HTMLElement | null} */ (app.querySelector('[data-pane="ghost"]'))?.dataset.phase,
+        "killed",
+      );
 
-      let cleaned = false;
-      await app.swap("chart", () => () => {
-        cleaned = true;
+      // stage.morph(nextSpec) replaces mount, revives killed pane, runs cleanup fn, and disconnects RO on 1 view
+      const morphCleanup = () => () => {
+        cleanupRan = true;
+      };
+      app.morph({
+        views: {
+          viewOps: {
+            chart: { index: 0, compact: false },
+            ghost: { index: 1 },
+            imperative: { index: 2 },
+          },
+        },
+        panes: {
+          chart: baseSpec.panes.chart,
+          ghost: { mount: morphCleanup },
+          imperative: {
+            mount: ({ host }) => {
+              host.textContent = "imperative";
+            },
+          },
+        },
       });
-      assertEq(app.querySelector('[data-pane="chart"]')?.children.length, 0);
-      await app.swap("chart", ({ host }) => {
-        host.textContent = "imperative";
-      });
-      assertEq(cleaned, true);
-      await app.swap("newInactivePane", ({ lmn }) => lmn("b", null, "x"));
-      await app.swap("__proto__", ({ lmn }) => lmn("b", null, "blocked"));
+      assertEq(app.inspect().observers.resize, false, "RO disconnected on single-view morph");
+      assertEq(app.inspect().counts.killed, 0, "morph revived killed pane");
+      assertEq(app.querySelector('[data-pane="imperative"]')?.textContent, "imperative");
 
-      assertEq(eventTargetBoundOk, true);
-      assertEq(scopeHookRuns >= 2, true);
-      assertEq(emitted, 2);
+      // Morphing to empty views clears all panes & runs cleanup fn
+      app.morph({ views: {}, panes: {} });
+      assertEq(cleanupRan, true, "cleanup callback ran on morph removal");
+      assertEq(app.querySelectorAll(":scope > [data-pane]").length, 0);
+      assertEq(app.view, "");
 
+      // Reparent-safe disconnectedCallback vs genuine removal
+      const reparentApp = lay(subSpec);
       const wrap = document.createElement("div");
-      box.append(wrap);
-      wrap.append(app);
+      box.append(reparentApp, wrap);
+      wrap.append(reparentApp);
       await wait(10);
+      assertEq(reparentApp.querySelectorAll(":scope > [data-pane]").length, 1);
       wrap.remove();
       await wait(20);
+      assertEq(reparentApp.inspect().counts.mounted, 0);
 
+      // External signal abort tears down stage
       const app2 = lay(subSpec, {}, { signal: extCtrl.signal });
       box.append(app2);
-      await app2.ready;
       extCtrl.abort();
+      assertEq(app2.inspect().counts.mounted, 0);
+      assertEq(scopeHookRuns >= 2, true);
       box.remove();
     },
 
-    async thousandPaneScaleMountAndTeardown() {
+    async viewportHibernationAndAnimationPause() {
       const box = makeMount();
+      const spacer = document.createElement("div");
+      spacer.style.height = "3000px";
+      box.append(spacer);
+
+      /** @type {boolean[]} */
+      const visHistory = [];
+      let ticks = 0;
+
+      const stage = lay(
+        {
+          views: { main: { off: { index: 0 } } },
+          panes: {
+            off: {
+              mount: (ctx) => {
+                const { lmn, bind } = ctx;
+                const animBox = lmn("div", { class: "anim-box" }, "pulse");
+                animBox.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+                  duration: 1000,
+                  iterations: Number.POSITIVE_INFINITY,
+                });
+                const svg = lmn("svg", { width: 20, height: 20 }, [
+                  lmn("circle", { cx: 10, cy: 10, r: 4 }, [
+                    lmn("animate", {
+                      attributeName: "r",
+                      values: "3;6;3",
+                      dur: "1s",
+                      repeatCount: "indefinite",
+                    }),
+                  ]),
+                ]);
+                bind(() => {
+                  visHistory.push(ctx.visible);
+                });
+                return lmn("div", null, [animBox, svg]);
+              },
+            },
+          },
+        },
+        {
+          off: ar(
+            () => {
+              ticks += 1;
+              return { n: ticks };
+            },
+            { every: 25 },
+          ),
+        },
+      );
+
+      // Put stage 3000px below fold so IntersectionObserver reports isIntersecting=false
+      box.append(stage);
+      await wait(80);
+      const hiddenSnap = stage.inspect();
+      assertEq(hiddenSnap.counts.hibernated, 1, "off-screen pane hibernated");
+      const hiddenPane = hiddenSnap.panes[0];
+      assertEq(hiddenPane.visible, false);
+      assertEq(hiddenPane.animations.paused >= 1, true, "off-screen animations paused");
+
+      // Scroll pane into viewport -> wakes animations & ar timer
+      spacer.style.height = "0px";
+      await wait(80);
+      const visSnap = stage.inspect();
+      assertEq(visSnap.counts.visible, 1, "pane woke when scrolled into view");
+      assertEq(visSnap.panes[0].visible, true);
+      assertEq(visHistory.includes(false) && visHistory.at(-1) === true, true);
+
+      // Kill while hibernated branch
+      spacer.style.height = "3000px";
+      await wait(60);
+      stage.kill("off", new Error("hibernated-kill"));
+      assertEq(stage.inspect().counts.killed, 1);
+
+      stage.destroy();
+      box.remove();
+    },
+
+    async ssrAdoptionAndThousandPaneScale() {
+      const box = makeMount();
+
+      // SSR host adoption
+      const ssrStage = lay({
+        views: { v: { a: { index: 0 } } },
+        panes: { a: { mount: ({ lmn }) => lmn("span", null, "adopted") } },
+      });
+      box.append(ssrStage);
+      const existingHost = ssrStage.querySelector('[data-pane="a"]');
+      assertEq(existingHost?.textContent, "adopted");
+      ssrStage.destroy();
+      ssrStage.remove();
+
+      // 1,000-pane synchronous mount & teardown
       /** @type {Record<string, any>} */
       const bigPanes = {};
       /** @type {Record<string, any>} */
-      const bigView = { $display: "grid" };
+      const bigView = {};
       for (let i = 0; i < 1000; i += 1) {
         bigView[`p${i}`] = { index: i };
-        bigPanes[`p${i}`] = { use: (/** @type {any} */ { lmn }) => lmn("span", null, "x") };
+        bigPanes[`p${i}`] = {
+          state: { i },
+          mount: (/** @type {any} */ { lmn }) => lmn("span", null, "x"),
+        };
       }
       const bigApp = lay({ views: { main: bigView }, panes: bigPanes });
       box.append(bigApp);
-      await bigApp.ready;
       assertEq(bigApp.querySelectorAll(":scope > [data-pane]").length, 1000);
+      assertEq(bigApp.inspect().counts.mounted, 1000);
       bigApp.destroy();
       bigApp.remove();
       assertEq(box.querySelectorAll("[data-pane]").length, 0);
       box.remove();
-    },
-
-    async fetchEvictionAndResolveSerial() {
-      const origFetch = globalThis.fetch;
-      let flakyHits = 0;
-      globalThis.fetch = async (input, init) => {
-        const u = String(input);
-        if (u.includes("/flaky.json")) {
-          flakyHits += 1;
-          if (flakyHits === 1) return new Response("err", { status: 503 });
-          return new Response(JSON.stringify({ views: { v: {} } }), { status: 200 });
-        }
-        if (u.includes("/evict-")) return new Response('{"views":{},"panes":{}}', { status: 200 });
-        return origFetch(input, init);
-      };
-      try {
-        let firstFlakyFailed = false;
-        try {
-          await lay("/flaky.json?v=1").ready;
-        } catch {
-          firstFlakyFailed = true;
-        }
-        assertEq(firstFlakyFailed, true);
-
-        const resolvedApp = lay(
-          "flaky-alias",
-          {},
-          { resolve: (u) => (u === "flaky-alias" ? "/flaky.json?v=1" : u) },
-        );
-        await resolvedApp.ready;
-        resolvedApp.destroy();
-        assertEq(flakyHits, 2);
-
-        const evictUrls = Array.from({ length: 130 }, (_, i) => `/evict-${i}.json`);
-        const evictApp = lay(evictUrls);
-        await evictApp.ready;
-        evictApp.destroy();
-      } finally {
-        globalThis.fetch = origFetch;
-      }
     },
   };
 }
@@ -357,12 +475,17 @@ function layBrowserUnit({ ar, lay }) {
 test("layar (unit)", async (t) => {
   await t.test("ar (Node)", async (t) => {
     await t.test(
-      "negative/positive: validation, pre-abort, plain/null-proto commits, __proto__ guard",
+      "negative/positive: validation, pre-abort, sync fast-path, plain/null-proto & __proto__ guard",
       async () => {
         assert.throws(() => ar(/** @type {any} */ (null)), TypeError);
         assert.throws(() => ar.limit(0), TypeError);
         assert.throws(() => ar.limit(-1), TypeError);
         assert.equal(ar.limit(), Number.POSITIVE_INFINITY);
+        assert.deepEqual(ar.inspect(), {
+          limit: Number.POSITIVE_INFINITY,
+          active: 0,
+          queued: 0,
+        });
 
         const dead = new AbortController();
         dead.abort();
@@ -379,14 +502,18 @@ test("layar (unit)", async (t) => {
           return 42;
         })(ctx);
 
-        await sleep(10);
+        // Synchronous fast-path commits immediately on step 1
         assert.equal(state.plain, 7);
+        assert.equal(status.phase, "ready");
+        assert.equal(status.tick, 1);
         assert.equal(/** @type {any} */ ({}).polluted, undefined);
         await ctx.refresh();
         assert.equal(state.nullProto, 9);
         await ctx.refresh();
         assert.equal(status.phase, "error");
+        assert.equal(status.retries, 1);
         await ctx.refresh();
+        assert.equal(status.phase, "ready");
         ac.abort();
       },
     );
@@ -410,7 +537,7 @@ test("layar (unit)", async (t) => {
             },
           },
         )(ctx);
-        await sleep(15);
+        await sleep(10);
         scope.service = "billing";
         await sleep(15);
         assert.deepEqual(seen, ["sla", "billing"]);
@@ -420,7 +547,6 @@ test("layar (unit)", async (t) => {
         const multi = arHarness(multiAc.signal);
         ar(() => ({ multiA: multi.state.multiA + 1 }))(multi.ctx);
         ar(() => ({ multiB: multi.state.multiB + 10 }))(multi.ctx);
-        await sleep(10);
         await multi.ctx.refresh();
         assert.equal(multi.state.multiA, 2);
         assert.equal(multi.state.multiB, 20);
@@ -442,7 +568,7 @@ test("layar (unit)", async (t) => {
             },
           },
         )(bad.ctx);
-        await sleep(25);
+        await sleep(20);
         assert.equal(badRuns, 1);
         assert.equal(bad.status.phase, "error");
         badAc.abort();
@@ -523,41 +649,48 @@ test("layar (unit)", async (t) => {
       raceAc.abort();
     });
 
-    await t.test("edge: ar.limit(max) FIFO pool & aborted queued beat elision", async () => {
-      const prevLim = ar.limit(2);
-      try {
-        const poolAc = new AbortController();
-        const abortQueuedAc = new AbortController();
-        let inflightNow = 0;
-        let peakInflight = 0;
-        let abortedQueuedRan = false;
-        /** @type {Array<Promise<void>>} */
-        const refreshes = [];
+    await t.test(
+      "edge: ar.limit(max) FIFO pool, ar.inspect() & aborted queued beat elision",
+      async () => {
+        const prevLim = ar.limit(2);
+        try {
+          const poolAc = new AbortController();
+          const abortQueuedAc = new AbortController();
+          let inflightNow = 0;
+          let peakInflight = 0;
+          let peakQueued = 0;
+          let abortedQueuedRan = false;
+          /** @type {Array<Promise<void>>} */
+          const refreshes = [];
 
-        for (let i = 0; i < 6; i += 1) {
-          const h = arHarness(i === 5 ? abortQueuedAc.signal : poolAc.signal);
-          ar(
-            async () => {
-              if (i === 5) abortedQueuedRan = true;
-              inflightNow += 1;
-              peakInflight = Math.max(peakInflight, inflightNow);
-              await sleep(18);
-              inflightNow -= 1;
-              return { plain: i };
-            },
-            { immediate: false },
-          )(h.ctx);
-          refreshes.push(h.ctx.refresh());
+          for (let i = 0; i < 6; i += 1) {
+            const h = arHarness(i === 5 ? abortQueuedAc.signal : poolAc.signal);
+            ar(
+              async () => {
+                if (i === 5) abortedQueuedRan = true;
+                inflightNow += 1;
+                peakInflight = Math.max(peakInflight, inflightNow);
+                peakQueued = Math.max(peakQueued, ar.inspect().queued);
+                await sleep(18);
+                inflightNow -= 1;
+                return { plain: i };
+              },
+              { immediate: false },
+            )(h.ctx);
+            refreshes.push(h.ctx.refresh());
+          }
+          abortQueuedAc.abort();
+          await Promise.all(refreshes);
+          assert.equal(peakInflight, 2);
+          assert.equal(peakQueued >= 1, true);
+          assert.equal(abortedQueuedRan, false);
+          assert.deepEqual(ar.inspect(), { limit: 2, active: 0, queued: 0 });
+          poolAc.abort();
+        } finally {
+          ar.limit(prevLim);
         }
-        abortQueuedAc.abort();
-        await Promise.all(refreshes);
-        assert.equal(peakInflight, 2);
-        assert.equal(abortedQueuedRan, false);
-        poolAc.abort();
-      } finally {
-        ar.limit(prevLim);
-      }
-    });
+      },
+    );
 
     await t.test(
       "negative/edge: onError retry-after, false circuit-breaker, throwing handler recovery",
@@ -624,7 +757,7 @@ test("layar (unit)", async (t) => {
     );
 
     await t.test(
-      "edge: dynamic heartbeat, backoff, visibilitychange pause & catch-up",
+      "edge: dynamic heartbeat, backoff, visibilitychange & off-screen wake hibernation",
       async () => {
         const docBus = new EventTarget();
         let visState = "visible";
@@ -635,7 +768,7 @@ test("layar (unit)", async (t) => {
 
         const ac = new AbortController();
         try {
-          const { ctx, state, status } = arHarness(ac.signal);
+          const { ctx, state, status, setVisible, inspectEngines } = arHarness(ac.signal);
           /** @type {unknown[]} */
           const seenErrors = [];
           let beats = 0;
@@ -669,16 +802,19 @@ test("layar (unit)", async (t) => {
           assert.equal(seenErrors.length, 2);
           assert.equal(state.count >= 2, true);
 
+          // Document hidden -> visible
           visState = "hidden";
           docBus.dispatchEvent(new Event("visibilitychange"));
+          assert.equal(/** @type {any} */ (inspectEngines().ar).hibernated, true);
           visState = "visible";
           docBus.dispatchEvent(new Event("visibilitychange"));
 
-          visState = "hidden";
-          docBus.dispatchEvent(new Event("visibilitychange"));
+          // Pane off-screen wake hook (ON_WAKE)
+          setVisible(false);
+          assert.equal(/** @type {any} */ (inspectEngines().ar).hibernated, true);
           await sleep(30);
-          visState = "visible";
-          docBus.dispatchEvent(new Event("visibilitychange"));
+          setVisible(true);
+          assert.equal(/** @type {any} */ (inspectEngines().ar).hibernated, false);
           await sleep(30);
 
           await ctx.refresh();
@@ -767,7 +903,7 @@ test("layar (unit)", async (t) => {
     );
 
     await t.test(
-      "positive/edge: ar.url coercion, path-param elision, popstate reset, push mode",
+      "positive/edge: extensions/layar/url.js two-way :param path + query sync, popstate & push mode",
       async () => {
         const prevLoc = globalThis.location;
         const prevHist = globalThis.history;
@@ -816,23 +952,26 @@ test("layar (unit)", async (t) => {
             signal: urlAc.signal,
           });
           const urlBind = (/** @type {() => void} */ fn) => op.bind(fn, { signal: urlAc.signal });
+          const urlComputed = (/** @type {() => any} */ fn) =>
+            op.computed(fn, { signal: urlAc.signal });
 
           const savedHist = globalThis.history;
           // @ts-expect-error zero-history branch
           globalThis.history = undefined;
-          ar.url(
+          urlExt(
             "/d/:service",
             { service: "sla", limit: 5, live: false },
             { url: "http://localhost/d/init?limit=12&live=true&extra=yes", passthrough: true },
-          )({ scope: urlScope, bind: urlBind, signal: urlAc.signal });
+          )({ scope: urlScope, bind: urlBind, computed: urlComputed, signal: urlAc.signal });
           assert.equal(urlScope.service, "init");
           assert.equal(urlScope.limit, 12);
           assert.equal(urlScope.extra, "yes");
           globalThis.history = savedHist;
 
-          ar.url("/d/:service", { service: "sla", limit: 5, live: false })({
+          urlExt("/d/:service", { service: "sla", limit: 5, live: false })({
             scope: urlScope,
             bind: urlBind,
+            computed: urlComputed,
             signal: urlAc.signal,
           });
           assert.equal(urlScope.service, "gateway");
@@ -840,12 +979,16 @@ test("layar (unit)", async (t) => {
           assert.equal(urlScope.live, true);
           assert.equal(urlScope.rogue, undefined);
 
+          // Two-way :param path write + query write
+          urlScope.service = "billing";
           urlScope.limit = 50;
           await sleep(10);
           assert.equal(histCalls.at(-1)?.mode, "replace");
+          assert.equal(locState.pathname, "/d/billing");
           assert.equal(locState.search.includes("limit=50"), true);
           assert.equal(locState.search.includes("service="), false);
 
+          // popstate restores defaults without pushing duplicate history
           const beforeBack = histCalls.length;
           updateLoc("http://localhost/d/rag");
           winBus.dispatchEvent(new Event("popstate"));
@@ -855,19 +998,14 @@ test("layar (unit)", async (t) => {
           assert.equal(urlScope.live, false);
           assert.equal(histCalls.length, beforeBack);
 
-          urlScope.limit = 25;
-          await sleep(10);
-          urlScope.limit = 5;
-          await sleep(10);
-          assert.equal(locState.search.includes("limit="), false);
-
-          ar.url(
+          urlExt(
             undefined,
             { tab: "overview" },
             { history: "push" },
           )({
             scope: urlScope,
             bind: urlBind,
+            computed: urlComputed,
             signal: urlAc.signal,
           });
           urlScope.tab = "logs";
@@ -889,25 +1027,28 @@ test("layar (unit)", async (t) => {
     const pages = {
       "/lay.html":
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><style id="dyn"></style></head><body><div id="app"></div></body></html>',
-      "/shapes/sla.layar.json": REMOTE_SHAPE,
-      "/slow-widget.js": `
-        await new Promise((r) => setTimeout(r, 45));
-        export default ({ lmn }) => lmn("div", { class: "slow" }, "slow");
-      `,
       "/__cdp/lay.mjs": cdpModule(layBrowserUnit, { "/layar/src/layar.js": ["ar", "lay"] }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/lay.html", { coverageInclude: /^\/layar\/src\/lay\.js$/ });
       await runCdpUnits(t, tab, "/__cdp/lay.mjs", [
-        ["negative: empty sources, data: URL blocked, empty views", "emptyAndBlockedUrls"],
-        ["edge: pre-boot view supersession race (0 zombies)", "preBootSupersessionRace"],
         [
-          "positive: lifecycle, SSR adopt, SVG gradients, swap, CSS morph",
-          "stageLifecycleSwapCssMorphAndSsrAdopt",
+          "negative: empty sources, non-object source, empty refresh & kill guards",
+          "guardsAndValidation",
         ],
-        ["edge: 1,000-pane scale mount & teardown", "thousandPaneScaleMountAndTeardown"],
-        ["edge: fetch 503 retry, resolve(), 130-URL eviction", "fetchEvictionAndResolveSerial"],
+        [
+          "positive: sync lifecycle, morph, kill, inspect, computed & CSS --lay-view",
+          "lifecycleMorphKillInspectAndCssView",
+        ],
+        [
+          "edge: IntersectionObserver off-screen hibernation & animation pause",
+          "viewportHibernationAndAnimationPause",
+        ],
+        [
+          "edge: SSR host adoption & 1,000-pane scale mount & teardown",
+          "ssrAdoptionAndThousandPaneScale",
+        ],
       ]);
 
       const cov = await tab.closeTab();

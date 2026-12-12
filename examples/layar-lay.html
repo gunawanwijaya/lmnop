@@ -3,15 +3,17 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>layar — Responsive Mobile-First &amp; Hot-Swap</title>
+    <title>layar — Responsive Mobile-First, Morph, Kill &amp; Inspect</title>
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
   <body>
     <main>
+      <div id="hud" class="hud"></div>
       <div class="bar">
         <button id="btn-view" type="button">Toggle View (compact / wide)</button>
-        <button id="btn-swap" type="button">Hot-Swap Main Pane</button>
+        <button id="btn-swap" type="button">Morph Main Pane</button>
+        <button id="btn-kill" class="danger" type="button">Kill Main Pane</button>
         <span class="tag push-end" id="status-tag">resize window or click buttons</span>
       </div>
       <div id="app"></div>
@@ -19,6 +21,7 @@
 
     <script type="module">
     import { lay } from "../layar/src/layar.js";
+    import { op } from "../src/op.js";
 
     const kpiCard =
       (label, value) =>
@@ -48,7 +51,7 @@
 
     const mainTable = ({ lmn, scope, bind }) =>
       lmn("div", null, [
-        lmn("h3", null, "Hot-Swapped Table Widget"),
+        lmn("h3", null, "Morphed Table Widget"),
         lmn("pre", {
           class: "table-pre",
           do: (el) =>
@@ -58,63 +61,87 @@
         }),
       ]);
 
-    // Nested LaySpec inherits `scope` reactively from the parent stage
+    const sidebarPane = ({ lmn, scope }) =>
+      lmn("div", null, [
+        lmn("h4", null, "Desktop-Only Sidebar"),
+        lmn(
+          "button",
+          {
+            type: "button",
+            do: (btn) =>
+              btn.addEventListener("click", () => {
+                scope.region = scope.region === "id-jkt" ? "sg-sin" : "id-jkt";
+              }),
+          },
+          "Switch Region Scope",
+        ),
+      ]);
+
+    // Nested StageSpec inherits `scope` reactively from the parent stage
     const nestedMetrics = {
-      views: { strip: { $display: "flex", a: { index: 0 }, b: { index: 1 } } },
+      views: { strip: { a: { index: 0 }, b: { index: 1 } } },
       panes: {
-        a: { use: kpiCard("Orders/min", "142") },
-        b: { use: kpiCard("P95 Latency", "38ms") },
+        a: { mount: kpiCard("Orders/min", "142") },
+        b: { mount: kpiCard("P95 Latency", "38ms") },
       },
     };
 
-    const stage = lay(
-      {
-        views: {
-          compact: { $display: "flex", main: { index: 0, dense: true }, metrics: { index: 1 } },
-          wide: {
-            $display: "grid",
-            main: { index: 0, dense: false },
-            sidebar: { index: 1 },
-            metrics: { index: 2 },
-          },
-        },
-        panes: {
-          main: { use: mainSummary },
-          sidebar: {
-            use: ({ lmn, scope }) =>
-              lmn("div", null, [
-                lmn("h4", null, "Desktop-Only Sidebar"),
-                lmn(
-                  "button",
-                  {
-                    type: "button",
-                    do: (btn) =>
-                      btn.addEventListener("click", () => {
-                        scope.region = scope.region === "id-jkt" ? "sg-sin" : "id-jkt";
-                      }),
-                  },
-                  "Switch Region Scope",
-                ),
-              ]),
-          },
-          metrics: { use: nestedMetrics },
+    const makeSpec = (useTable) => ({
+      views: {
+        compact: { main: { index: 0, dense: true }, metrics: { index: 1 } },
+        wide: {
+          main: { index: 0, dense: false },
+          sidebar: { index: 1 },
+          metrics: { index: 2 },
         },
       },
+      panes: {
+        main: { mount: useTable ? mainTable : mainSummary },
+        sidebar: { mount: sidebarPane },
+        metrics: { mount: nestedMetrics },
+      },
+    });
+
+    const stage = lay(
+      makeSpec(false),
       {},
       { view: window.innerWidth >= 760 ? "wide" : "compact", scope: { region: "id-jkt" } },
     );
 
     document.getElementById("app").replaceChildren(stage);
-    await stage.ready;
+
+    // Live reactive stage.inspect() HUD (samples raw counters every 250ms)
+    const hud = document.getElementById("hud");
+    const snap = stage.inspect({ every: 250 });
+    op.bind(() => {
+      const c = snap.counts;
+      const panes = snap.panes
+        .map(
+          (p) =>
+            `${p.id}:${p.killed ? `killed(${p.killReason})` : p.visible ? p.phase : "hibernated"}`,
+        )
+        .join(", ");
+      hud.textContent =
+        `[stage.inspect] view=${snap.view} | mounted=${c.mounted}/${c.total} ` +
+        `(visible=${c.visible}, hibernated=${c.hibernated}, killed=${c.killed}) | ` +
+        `RO=${snap.observers.resize ? "on" : "off"} IO=${snap.observers.intersection ? "on" : "off"} | ` +
+        `panes=[${panes}]`;
+    });
 
     let swapped = false;
     document.getElementById("btn-view").addEventListener("click", () => {
       stage.view = stage.view === "wide" ? "compact" : "wide";
       document.getElementById("status-tag").textContent = `active view: ${stage.view}`;
     });
-    document.getElementById("btn-swap").addEventListener("click", async () => {
+    document.getElementById("btn-swap").addEventListener("click", () => {
       swapped = !swapped;
-      await stage.swap("main", swapped ? mainTable : mainSummary);
+      stage.morph(makeSpec(swapped));
+      document.getElementById("status-tag").textContent =
+        `morphed main -> ${swapped ? "table" : "summary"}`;
+    });
+    document.getElementById("btn-kill").addEventListener("click", () => {
+      stage.kill("main", "operator-halt");
+      document.getElementById("status-tag").textContent = "killed main (click Morph to revive)";
     });
     </script>
   </body>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import { da, OPEN_TAG } from "../davis/src/da.js";
-import { beginFragment, renderMarkdownTable, syncFileMarkers } from "../scripts/sync-readme.mjs";
+import { beginFragment } from "../scripts/sync-readme.mjs";
 import { cdpModule, flushBenchTables, recordReport, sleep, withBrowser } from "./_lib.test.mjs";
 
 /** @param {{ da: typeof import("../davis/src/da.js").da, vis: any }} deps */
@@ -470,13 +470,5 @@ test("davis (bench)", async (t) => {
       rows: daRows,
       fragment: "bench-davis-da.md",
     });
-  });
-
-  syncFileMarkers("davis/README.md", {
-    "stress-davis.md": renderMarkdownTable(
-      ["Gate", "Status", "Detail"],
-      [...visRows, ...daRows],
-      ["left", "left", "left"],
-    ),
   });
 });

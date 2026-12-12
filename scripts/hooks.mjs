@@ -214,7 +214,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     run("npm", ["run", "size"]);
     const updatedReadme = syncReadme({ write: true, requireAllBenchmarks: true });
     if (updatedReadme) {
-      run("git", ["add", "--", "README.md", "QUALITY.md"]);
+      run("git", [
+        "add",
+        "--",
+        ...["README.md", "QUALITY.md", "layar/README.md", "davis/README.md"].filter((f) =>
+          existsSync(resolve(ROOT, f)),
+        ),
+      ]);
     }
     verifyExertRules(true);
     const staged = listGitFiles(true).filter((f) => /\.(?:m?js|d\.ts|json|html|md)$/.test(f));

@@ -3,6 +3,8 @@ import { op } from "../../src/op.js";
 
 const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
 const ON_REFRESH = Symbol.for("layar.onRefresh");
+const ON_WAKE = Symbol.for("layar.wake");
+const ON_INSPECT = Symbol.for("lmnop.inspect");
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isPlain = (v) => {
@@ -13,6 +15,12 @@ const isPlain = (v) => {
 
 /** @param {unknown} v @returns {v is AsyncIterable<unknown>} */
 const isAsyncIter = (v) => typeof v === "object" && v !== null && Symbol.asyncIterator in v;
+
+/** @param {unknown} v @returns {v is PromiseLike<unknown>} */
+const isThenable = (v) =>
+  (typeof v === "object" || typeof v === "function") &&
+  v !== null &&
+  typeof (/** @type {{ then?: unknown }} */ (v).then) === "function";
 
 /**
  * Race a promise against an `AbortSignal` so unabortable promises and streams honor `timeout` & preemption.
@@ -39,7 +47,7 @@ function raceAbort(p, sig) {
   });
 }
 
-// Shared O(1) document visibilitychange dispatcher across all active relays
+// Shared O(1) document visibilitychange dispatcher across all active jobs
 /** @type {Set<() => void>} */
 const visListeners = new Set();
 /** @type {EventTarget | null} */
@@ -98,18 +106,23 @@ function arLimit(max) {
   return poolMax;
 }
 
+/** @returns {import("./layar.d.ts").ArPoolSnapshot} */
+function arInspect() {
+  return { limit: poolMax, active: poolActive, queued: poolQueue.size };
+}
+
 /**
  * @template TRaw
  * @template {Record<string, any>} [TState=Record<string, any>]
  * @template {Record<string, any>} [TScope=Record<string, any>]
- * @template {import("./layar.d.ts").ViewPaneOptions} [TView=import("./layar.d.ts").ViewPaneOptions]
- * @param {import("./layar.d.ts").ArLoader<TRaw, TState, TScope, TView>} loader
- * @param {import("./layar.d.ts").ArOptions<TRaw, TState, TScope, TView>} [options]
- * @returns {import("./layar.d.ts").PaneHandler<TState, TScope, TView>}
+ * @template {import("./layar.d.ts").PanePlacement} [TView=import("./layar.d.ts").PanePlacement]
+ * @param {import("./layar.d.ts").JobFn<TRaw, TState, TScope, TView>} job
+ * @param {import("./layar.d.ts").JobOptions<TRaw, TState, TScope, TView>} [options]
+ * @returns {import("./layar.d.ts").PaneTask<TState, TScope, TView>}
  */
-function arCore(loader, options = {}) {
-  if (typeof loader !== "function") {
-    throw new TypeError("ar(loader): loader must be a function");
+function arCore(job, options = {}) {
+  if (typeof job !== "function") {
+    throw new TypeError("ar(job): job must be a function");
   }
   const {
     every,
@@ -141,12 +154,19 @@ function arCore(loader, options = {}) {
     let queuedAction = null;
     /** @type {Array<() => void>} */
     let waiters = [];
+    /** @type {import("./layar.d.ts").ArPhase} */
+    let phase = "idle";
     let ticks = 0;
     let errCount = 0;
     let lastAt = 0;
     let inflight = false;
+    let paneVisible = true;
+    let hibernated = false;
     /** @type {Promise<void>} */
     let lastBeatPromise = Promise.resolve();
+
+    const isHidden = () =>
+      !background && (globalThis.document?.visibilityState === "hidden" || !paneVisible);
 
     const clearTimer = () => {
       if (timer !== null) {
@@ -190,8 +210,8 @@ function arCore(loader, options = {}) {
       else run();
     };
 
-    /** @param {TRaw} raw @param {number} started */
-    const commitReady = (raw, started) => {
+    /** @param {TRaw} raw */
+    const commitReady = (raw) => {
       muteWrite(() => {
         if (reduce) reduce(ctx.state, raw, ctx);
         else if (isPlain(raw)) {
@@ -199,17 +219,15 @@ function arCore(loader, options = {}) {
             if (!UNSAFE.has(k)) ctx.state[/** @type {keyof TState} */ (k)] = /** @type {any} */ (v);
           }
         }
-        const now = Date.now();
         ticks += 1;
         errCount = 0;
-        lastAt = now;
+        lastAt = Date.now();
+        phase = "ready";
         const st = ctx.status;
         st.phase = "ready";
-        st.errors = 0;
+        st.retries = 0;
         st.error = null;
         st.tick = ticks;
-        st.updatedAt = now;
-        st.latencyMs = now - started;
       });
     };
 
@@ -227,13 +245,47 @@ function arCore(loader, options = {}) {
     /** @param {number | false} [override] */
     const scheduleNext = (override) => {
       if (paneSig.aborted || halted) return;
-      if (!background && globalThis.document?.visibilityState === "hidden") return;
+      if (isHidden()) {
+        hibernated = true;
+        return;
+      }
+      hibernated = false;
       const wait = override !== undefined ? override : nextDelay();
       if (typeof wait === "number" && wait > 0) {
         timer = setTimeout(() => {
           timer = null;
           void enqueuePool(startBeat);
         }, wait);
+      }
+    };
+
+    /**
+     * @param {unknown} err
+     * @param {import("./layar.d.ts").JobContext<TState, TScope, TView>} runCtx
+     */
+    const handleFailure = (err, runCtx) => {
+      errCount += 1;
+      inflight = false;
+      phase = "error";
+      muteWrite(() => {
+        const st = ctx.status;
+        st.phase = "error";
+        st.busy = false;
+        st.retries = errCount;
+        st.error = err;
+      });
+
+      /** @type {void | import("./layar.d.ts").JobErrorDirective} */
+      let dir;
+      try {
+        dir = onError?.(err, runCtx);
+      } catch (handlerErr) {
+        queueMicrotask(() => {
+          throw handlerErr;
+        });
+      } finally {
+        if (dir === false) halted = true;
+        else scheduleNext(typeof dir === "number" && dir > 0 ? dir : undefined);
       }
     };
 
@@ -248,21 +300,48 @@ function arCore(loader, options = {}) {
       const runSig = AbortSignal.any(
         timeoutSig ? [paneSig, ctrl.signal, timeoutSig] : [paneSig, ctrl.signal],
       );
-      const started = Date.now();
 
-      /** @type {import("./layar.d.ts").ArRunContext<TState, TScope, TView>} */
+      /** @type {import("./layar.d.ts").JobContext<TState, TScope, TView>} */
       const runCtx = Object.assign(Object.create(ctx), {
         signal: runSig,
         attempt: errCount + 1,
       });
 
-      /** @type {Promise<TRaw | AsyncIterable<TRaw>>} */
-      let pending;
+      /** @type {TRaw | Promise<TRaw> | AsyncIterable<TRaw>} */
+      let rawOut;
       try {
-        pending = Promise.resolve(loader(runCtx));
-      } catch (e) {
-        pending = Promise.reject(e);
+        rawOut = job(runCtx);
+      } catch (err) {
+        if (!paneSig.aborted && !ctrl.signal.aborted) handleFailure(err, runCtx);
+        if (beatCtrl === ctrl) {
+          beatCtrl = null;
+          releaseSlot();
+        }
+        return Promise.resolve();
       }
+
+      // Synchronous fast-path: skip raceAbort & extra Promise allocation for non-async returns
+      if (!isThenable(rawOut) && !isAsyncIter(rawOut)) {
+        try {
+          if (!runSig.aborted) {
+            commitReady(/** @type {TRaw} */ (rawOut));
+            muteWrite(() => {
+              ctx.status.busy = false;
+            });
+            scheduleNext();
+          }
+        } catch (err) {
+          if (!paneSig.aborted && !ctrl.signal.aborted) handleFailure(err, runCtx);
+        } finally {
+          if (beatCtrl === ctrl) {
+            beatCtrl = null;
+            releaseSlot();
+          }
+        }
+        return Promise.resolve();
+      }
+
+      const pending = Promise.resolve(rawOut);
 
       // Close any AsyncIterable that resolves late after abort/timeout, and silence detached rejection
       pending.then(
@@ -276,8 +355,11 @@ function arCore(loader, options = {}) {
 
       inflight = true;
       muteWrite(() => {
-        if (ticks === 0) ctx.status.phase = "loading";
-        ctx.status.inflight = true;
+        if (ticks === 0) {
+          phase = "loading";
+          ctx.status.phase = "loading";
+        }
+        ctx.status.busy = true;
       });
 
       return raceAbort(pending, runSig)
@@ -289,46 +371,24 @@ function arCore(loader, options = {}) {
               while (true) {
                 const step = await raceAbort(iter.next(), runSig);
                 if (step.done || runSig.aborted) break;
-                commitReady(/** @type {TRaw} */ (step.value), started);
+                commitReady(/** @type {TRaw} */ (step.value));
               }
             } finally {
               await iter.return?.();
             }
             if (runSig.aborted) return;
           } else {
-            commitReady(/** @type {TRaw} */ (out), started);
+            commitReady(/** @type {TRaw} */ (out));
           }
           inflight = false;
           muteWrite(() => {
-            ctx.status.inflight = false;
+            ctx.status.busy = false;
           });
           scheduleNext();
         })
         .catch((err) => {
           if (paneSig.aborted || ctrl.signal.aborted) return;
-          errCount += 1;
-          inflight = false;
-          muteWrite(() => {
-            const st = ctx.status;
-            st.phase = "error";
-            st.inflight = false;
-            st.errors = errCount;
-            st.error = err;
-            st.latencyMs = Date.now() - started;
-          });
-
-          /** @type {void | import("./layar.d.ts").ArErrorDirective} */
-          let dir;
-          try {
-            dir = onError?.(err, runCtx);
-          } catch (handlerErr) {
-            queueMicrotask(() => {
-              throw handlerErr;
-            });
-          } finally {
-            if (dir === false) halted = true;
-            else scheduleNext(typeof dir === "number" && dir > 0 ? dir : undefined);
-          }
+          handleFailure(err, runCtx);
         })
         .finally(() => {
           if (beatCtrl === ctrl) {
@@ -402,21 +462,42 @@ function arCore(loader, options = {}) {
       return runBeat();
     };
 
-    const hook = /** @type {{ [ON_REFRESH]?: (fn: () => Promise<void>) => void }} */ (
-      /** @type {unknown} */ (ctx)
-    );
-    hook[ON_REFRESH]?.(() => enqueuePool(startBeat));
-
-    if (!background) {
-      watchVisibility(() => {
-        if (globalThis.document?.visibilityState === "hidden") {
-          clearTimer();
-        } else if (stop && !halted && !inflight) {
+    const onAttentionChange = () => {
+      if (isHidden()) {
+        hibernated = true;
+        clearTimer();
+      } else {
+        hibernated = false;
+        if (stop && !halted && !inflight) {
           const wait = nextDelay();
           if (wait !== false && Date.now() - lastAt >= wait) void enqueuePool(startBeat);
           else scheduleNext();
         }
-      }, paneSig);
+      }
+    };
+
+    const hooks = /** @type {{
+     *   [ON_REFRESH]?: (fn: () => Promise<void>) => void,
+     *   [ON_WAKE]?: (fn: (visible: boolean) => void) => void,
+     *   [ON_INSPECT]?: (name: string, fn: () => unknown) => void,
+     * }} */ (/** @type {unknown} */ (ctx));
+
+    hooks[ON_REFRESH]?.(() => enqueuePool(startBeat));
+    hooks[ON_INSPECT]?.("ar", () => ({
+      phase,
+      busy: inflight,
+      tick: ticks,
+      retries: errCount,
+      hibernated,
+      queued: queuedRun !== null,
+    }));
+
+    if (!background) {
+      watchVisibility(onAttentionChange, paneSig);
+      hooks[ON_WAKE]?.((vis) => {
+        paneVisible = vis;
+        onAttentionChange();
+      });
     }
 
     paneSig.addEventListener("abort", clearAll, { once: true });
@@ -427,92 +508,6 @@ function arCore(loader, options = {}) {
   };
 }
 
-/**
- * @template {Record<string, string | number | boolean>} [TDefaults=Record<string, never>]
- * @param {string} [pattern]
- * @param {TDefaults} [defaults]
- * @param {import("./layar.d.ts").ArUrlOptions} [options]
- * @returns {import("./layar.d.ts").ScopeHandler<import("./layar.d.ts").ArUrlScope<TDefaults>>}
- */
-function arUrl(pattern, defaults = /** @type {TDefaults} */ ({}), options = {}) {
-  const pat =
-    pattern && globalThis.URLPattern ? new globalThis.URLPattern({ pathname: pattern }) : null;
-  const pathKeys = new Set(
-    pattern ? [...pattern.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => m[1]) : [],
-  );
-  const mode = options.history ?? "replace";
-  const passthrough = options.passthrough ?? false;
-
-  /** @param {string} raw @param {unknown} sample */
-  const coerce = (raw, sample) => {
-    if (typeof sample === "number") {
-      if (raw.trim() === "") return sample;
-      const n = Number(raw);
-      return Number.isFinite(n) ? n : sample;
-    }
-    return typeof sample === "boolean" ? raw === "true" || raw === "1" : raw;
-  };
-
-  return ({ scope, bind, signal }) => {
-    const rec = /** @type {Record<string, any>} */ (scope);
-    const loc = globalThis.location;
-
-    /** @param {string} href @param {boolean} resetDefaults */
-    const pull = (href, resetDefaults) => {
-      const u = new URL(href, "http://localhost");
-      for (const [k, v] of Object.entries(defaults)) {
-        if (!UNSAFE.has(k) && (resetDefaults || !(k in rec))) rec[k] = v;
-      }
-      const groups = pat?.exec(u)?.pathname?.groups;
-      if (groups) {
-        for (const [k, v] of Object.entries(groups)) {
-          if (v !== undefined && !UNSAFE.has(k)) rec[k] = coerce(v, defaults[k]);
-        }
-      }
-      for (const [k, v] of u.searchParams.entries()) {
-        if (!UNSAFE.has(k) && (passthrough || Object.hasOwn(defaults, k))) {
-          rec[k] = coerce(v, defaults[k]);
-        }
-      }
-    };
-
-    pull(options.url ? String(options.url) : (loc?.href ?? "http://localhost/"), false);
-    if (!loc || !globalThis.history) return;
-
-    /** @type {import("../../src/lmnop.d.ts").BindDispose | null} */
-    let stopUrl = null;
-    globalThis.addEventListener(
-      "popstate",
-      () => {
-        const sync = () => pull(loc.href, true);
-        if (stopUrl) stopUrl.mute(sync);
-        else sync();
-      },
-      { signal },
-    );
-
-    let first = true;
-    stopUrl = bind(() => {
-      const u = new URL(loc.href);
-      for (const k of Object.keys(defaults)) {
-        if (pathKeys.has(k)) continue;
-        const val = rec[k];
-        if (val === undefined || val === defaults[k]) u.searchParams.delete(k);
-        else u.searchParams.set(k, String(val));
-      }
-      if (first) {
-        first = false;
-        return;
-      }
-      const next = `${u.pathname}${u.search}${u.hash}`;
-      if (next !== `${loc.pathname}${loc.search}${loc.hash}`) {
-        if (mode === "push") globalThis.history.pushState(null, "", next);
-        else globalThis.history.replaceState(null, "", next);
-      }
-    });
-  };
-}
-
 export const ar = /** @type {import("./layar.d.ts").ArNamespace} */ (
-  Object.assign(arCore, { url: arUrl, limit: arLimit })
+  Object.assign(arCore, { limit: arLimit, inspect: arInspect })
 );

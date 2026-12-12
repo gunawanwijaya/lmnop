@@ -35,14 +35,14 @@ const PAGES = [
     slug: "layar-lay",
     label: "layar-lay",
     title: "layar / lay",
-    sub: "Mobile-first CSS --lay-view morphing, hot stage.swap() & nested LaySpec stages.",
+    sub: "Mobile-first CSS --lay-view morphing, stage.morph(), kill() & inspect().",
   },
   {
     file: "layar-ar.html",
     slug: "layar-ar",
     label: "layar-ar",
     title: "layar / ar",
-    sub: "Reactive polling, AsyncIterable streaming, ar.limit(2), ar.url() & dangling extensions.",
+    sub: "Reactive polling, AsyncIterable streaming, ar.limit(2) & dangling url/chart extensions.",
   },
   {
     file: "davis-da.html",

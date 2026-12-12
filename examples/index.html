@@ -27,6 +27,8 @@
 
     <script type="module">
     import { da, vis } from "../davis/src/davis.js";
+    import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
+    import urlSync from "../extensions/layar/url.js";
     import { ar, lay } from "../layar/src/layar.js";
     import { ssr } from "../src/lmnop.js";
 
@@ -45,8 +47,7 @@
       {
         views: {
           suite: {
-            $display: "grid",
-            pill: { index: 0, showLatency: true },
+            pill: { index: 0, showTick: true },
             ssrPane: { index: 1 },
             chart: { index: 2 },
             telemetry: { index: 3 },
@@ -55,12 +56,12 @@
         panes: {
           // 1. layar remote dangling extension
           pill: {
-            use: "/extensions/layar/heartbeat-pill.js",
+            mount: heartbeatPill,
             state: { service: "id-jkt", up: true, rps: 120 },
           },
           // 2. ssr -> lmn hydration + op reactive bind
           ssrPane: {
-            use: ({ lmn, scope, bind }) => {
+            mount: ({ lmn, scope, bind }) => {
               const wrap = lmn("div");
               wrap.innerHTML = ssrBadgeHtml;
               const badge = wrap.firstElementChild;
@@ -79,7 +80,7 @@
           },
           // 3. davis: da() streaming DAG -> vis.area()
           chart: {
-            use: ({ lmn, scope, bind }) => {
+            mount: ({ lmn, scope, bind }) => {
               const host = lmn("div");
               bind(() => {
                 const seed = scope.region === "id-jkt" ? 1 : scope.region === "sg-sin" ? 2 : 3;
@@ -114,7 +115,7 @@
           },
           // 4. davis: vis self-telemetry stream
           telemetry: {
-            use: ({ signal }) =>
+            mount: ({ signal }) =>
               vis.line(vis.telemetry.stream({ metric: "points", signal }), {
                 label: "vis.telemetry (points retained)",
                 windowX: 25,
@@ -123,7 +124,7 @@
         },
       },
       {
-        $scope: ar.url(undefined, { region: "id-jkt" }),
+        $scope: urlSync(undefined, { region: "id-jkt" }),
         pill: ar(
           async ({ scope }) => ({
             service: scope.region,
@@ -142,7 +143,7 @@
     regionSel.addEventListener("change", () => {
       stage.scope.region = regionSel.value;
     });
-    document.getElementById("refresh").addEventListener("click", () => void stage.refresh());
+    document.getElementById("refresh").addEventListener("click", () => void stage.refresh("pill"));
     </script>
   </body>
 </html>
