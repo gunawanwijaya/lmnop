@@ -62,10 +62,16 @@ function isNode(val) {
 }
 
 /** @param {unknown} val @returns {val is Element} */
-const isElement = (val) => isNode(val) && val.nodeType === 1;
+const isElement = (val) =>
+  val !== null &&
+  typeof val === "object" &&
+  /** @type {{ nodeType?: unknown }} */ (val).nodeType === 1;
 
 /** @param {unknown} val @returns {val is DocumentFragment} */
-const isFragment = (val) => isNode(val) && val.nodeType === 11;
+const isFragment = (val) =>
+  val !== null &&
+  typeof val === "object" &&
+  /** @type {{ nodeType?: unknown }} */ (val).nodeType === 11;
 
 /** @param {Node} root @param {readonly number[]} path @returns {Element} */
 function hopDomPath(root, path) {
@@ -160,7 +166,15 @@ function compileBlueprint(rawFrag, doc) {
     }
   }
 
-  return { doc, proto: unwrapped, strippedProto, singleEl, canFastClone, targets, groupedTargets };
+  return {
+    doc,
+    proto: unwrapped,
+    strippedProto,
+    singleEl,
+    canFastClone,
+    targets,
+    groupedTargets,
+  };
 }
 
 /** @param {string} markup @param {Document} doc @returns {CompiledBlueprint} */
@@ -229,32 +243,55 @@ function cloneChildInput(rawValue, index, doc) {
 }
 
 /**
- * Normalize `LmnNode` into DOM Nodes with strict 1:1 index parity.
  * @param {unknown} input
  * @param {Document} doc
- * @param {number} [idx]
- * @param {Set<Node>} [seen]
- * @returns {Node[]}
+ * @param {number} idx
+ * @param {Set<Node>} seen
+ * @param {Node[]} out
  */
-function normalizeChildren(input, doc, idx = 0, seen = new Set()) {
-  if (isNode(input)) {
-    if (seen.has(input)) return [cloneIntoDoc(input, doc)];
-    seen.add(input);
-    return [input];
-  }
+function pushNormalized(input, doc, idx, seen, out) {
   if (typeof input === "string" || typeof input === "number") {
-    return [doc.createTextNode(String(input))];
+    out.push(doc.createTextNode(typeof input === "string" ? input : String(input)));
+    return;
+  }
+  if (isNode(input)) {
+    if (seen.has(input)) out.push(cloneIntoDoc(input, doc));
+    else {
+      seen.add(input);
+      out.push(input);
+    }
+    return;
   }
   if (Array.isArray(input)) {
-    /** @type {Node[]} */
-    const out = [];
-    for (let i = 0; i < input.length; i += 1) {
-      out.push(...normalizeChildren(input[i], doc, i, seen));
-    }
-    return out;
+    for (let i = 0; i < input.length; i += 1) pushNormalized(input[i], doc, i, seen, out);
+    return;
   }
   console.warn(
     `lmn: invalid child at index ${idx} (${input === null ? "null" : typeof input}); inserting empty TextNode to preserve childNodes parity.`,
+  );
+  out.push(doc.createTextNode(""));
+}
+
+/**
+ * Normalize `LmnNode` into DOM Nodes with strict 1:1 index parity.
+ * @param {unknown} input
+ * @param {Document} doc
+ * @returns {Node[]}
+ */
+function normalizeChildren(input, doc) {
+  if (typeof input === "string" || typeof input === "number") {
+    return [doc.createTextNode(typeof input === "string" ? input : String(input))];
+  }
+  if (isNode(input)) return [input];
+  if (Array.isArray(input)) {
+    /** @type {Node[]} */
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < input.length; i += 1) pushNormalized(input[i], doc, i, seen, out);
+    return out;
+  }
+  console.warn(
+    `lmn: invalid child at index 0 (${input === null ? "null" : typeof input}); inserting empty TextNode to preserve childNodes parity.`,
   );
   return [doc.createTextNode("")];
 }
@@ -343,8 +380,10 @@ function wrapSymbol(sym, doc) {
 function instantiateBlueprint(bp, attrs, content, cloneOffset) {
   const doc = bp.doc;
   const doFn = attrs?.do;
-  const hasDo2 = typeof doFn === "function" && doFn.length >= 2;
-  const hasMap = isPlainMap(content, isNode);
+  const hasDo = typeof doFn === "function";
+  const hasDo2 = hasDo && doFn.length >= 2;
+  const hasMap =
+    content !== undefined && typeof content === "object" && isPlainMap(content, isNode);
   const consumeAll = hasDo2 && !hasMap && content === undefined;
 
   /** @type {Element} */
@@ -424,7 +463,7 @@ function instantiateBlueprint(bp, attrs, content, cloneOffset) {
     if (childNodes.length > 0) rootEl.append(...childNodes);
   }
 
-  if (typeof doFn === "function") {
+  if (hasDo) {
     if (hasDo2) {
       if (preStripped) {
         const groups = bp.groupedTargets;
@@ -432,16 +471,19 @@ function instantiateBlueprint(bp, attrs, content, cloneOffset) {
           const g = groups[i];
           const paths = g.paths;
           if (paths.length === 1) {
-            targets[g.key] = [hopDomPath(rootEl, paths[0])];
+            targets[g.key] = /** @type {Element[]} */ (
+              Object.freeze([hopDomPath(rootEl, paths[0])])
+            );
           } else {
             const arr = new Array(paths.length);
             for (let j = 0; j < paths.length; j += 1) arr[j] = hopDomPath(rootEl, paths[j]);
-            targets[g.key] = arr;
+            targets[g.key] = /** @type {Element[]} */ (Object.freeze(arr));
           }
         }
-      } else if (rootEl.childNodes.length > 0) {
+      } else if (!preStripped && rootEl.childNodes.length > 0) {
         collectLiveTargets(rootEl, targets);
       }
+      Object.freeze(targets);
     }
     const out = doFn(rootEl, targets);
     if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
@@ -815,22 +857,13 @@ export const lmn = /** @type {any} */ (
       /** @type {import("./dom.d.ts").LmnNode | import("./dom.d.ts").LmnMap | undefined} */ content,
     ) {
       if (attrs == null && (typeof content === "string" || typeof content === "number")) {
-        if (
-          isElement(source) &&
-          source.tagName !== "TEMPLATE" &&
-          source.tagName.toLowerCase() !== "symbol"
-        ) {
-          setFastText(source, String(content));
-          return source;
-        }
-        if (
-          Array.isArray(source) &&
-          source.length === 1 &&
-          isElement(source[0]) &&
-          source[0].tagName !== "TEMPLATE"
-        ) {
-          setFastText(source[0], String(content));
-          return source;
+        const el = Array.isArray(source) ? (source.length === 1 ? source[0] : null) : source;
+        if (isElement(el)) {
+          const tag = el.tagName;
+          if (tag !== "TEMPLATE" && tag !== "SYMBOL" && tag !== "symbol") {
+            setFastText(el, typeof content === "string" ? content : String(content));
+            return source;
+          }
         }
       }
 

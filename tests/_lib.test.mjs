@@ -160,12 +160,19 @@ export function printReportTable({ title, columns, rows, align = [], verdict }) 
     return `\x1b[2m${padded}\x1b[0m`;
   };
 
-  /** @param {string} val @param {number} width */
-  const colorRatio = (val, width) => {
+  /** @param {string} val @param {number} width @param {Record<string, string | number>} [row] */
+  const colorRatio = (val, width, row) => {
     const padded = val.padStart(width);
     if (!useColor) return padded;
     const m = val.match(/^(\d+(?:\.\d+)?)x$/);
     if (!m) return `\x1b[2m${padded}\x1b[0m`;
+    if (row) {
+      const a = parseBenchMetric(String(row.lmnop ?? ""), "lmnop");
+      const b = parseBenchMetric(String(row.Vanilla ?? ""), "Vanilla");
+      if (a?.unit === "ms" && b?.unit === "ms" && Math.abs(a.val - b.val) < 0.25) {
+        return `\x1b[2m${padded}\x1b[0m`;
+      }
+    }
     const r = Number(m[1]);
     if (r < 0.95) return `\x1b[32m${padded}\x1b[0m`;
     if (r > 1.05) return `\x1b[31m${padded}\x1b[0m`;
@@ -210,11 +217,17 @@ export function printReportTable({ title, columns, rows, align = [], verdict }) 
   const widths = outCols.map((col) =>
     Math.max(col.length, ...outRows.map((r) => String(r[col] ?? "").length)),
   );
-  const fmt = (/** @type {string[]} */ cells, isHeader = false) =>
+
+  /**
+   * @param {string[]} cells
+   * @param {boolean} [isHeader]
+   * @param {Record<string, string | number>} [row]
+   */
+  const fmt = (cells, isHeader = false, row) =>
     cells
       .map((val, i) => {
         if (!isHeader && outCols[i] === "vs HEAD") return colorDelta(val, widths[i]);
-        if (!isHeader && outCols[i] === "Ratio") return colorRatio(val, widths[i]);
+        if (!isHeader && outCols[i] === "Ratio") return colorRatio(val, widths[i], row);
         return outAlign[i] === "right" ? val.padStart(widths[i]) : val.padEnd(widths[i]);
       })
       .join(" | ");
@@ -227,7 +240,13 @@ export function printReportTable({ title, columns, rows, align = [], verdict }) 
   console.log(`ℹ ${header}`);
   console.log(`ℹ ${bar}`);
   for (const r of outRows) {
-    console.log(`ℹ ${fmt(outCols.map((c) => String(r[c] ?? "")))}`);
+    console.log(
+      `ℹ ${fmt(
+        outCols.map((c) => String(r[c] ?? "")),
+        false,
+        r,
+      )}`,
+    );
   }
   console.log(`ℹ ${bar}`);
   if (verdict) console.log(`ℹ verdict: ${verdict}`);
@@ -446,7 +465,11 @@ export function startLocalServer(projectRoot, pages) {
   const server = createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     if (Object.hasOwn(pages, reqUrl.pathname)) {
-      res.writeHead(200, { "content-type": mimeFor(reqUrl.pathname) });
+      res.writeHead(200, {
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-embedder-policy": "require-corp",
+        "content-type": mimeFor(reqUrl.pathname),
+      });
       res.end(pages[reqUrl.pathname]);
       return;
     }
@@ -454,7 +477,11 @@ export function startLocalServer(projectRoot, pages) {
     if (allowedRoots.some((root) => targetPath.startsWith(`${root}${sep}`))) {
       try {
         const body = await readFile(targetPath);
-        res.writeHead(200, { "content-type": mimeFor(targetPath) });
+        res.writeHead(200, {
+          "cross-origin-opener-policy": "same-origin",
+          "cross-origin-embedder-policy": "require-corp",
+          "content-type": mimeFor(targetPath),
+        });
         res.end(body);
         return;
       } catch {

@@ -34,14 +34,25 @@ const ssrTemplates = new Map();
 /** @param {string} str */
 function escapeHtml(str) {
   if (!ESC_RE.test(str)) return str;
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  let out = "";
+  let last = 0;
+  const len = str.length;
+  for (let i = 0; i < len; i += 1) {
+    const c = str.charCodeAt(i);
+    let rep = "";
+    if (c === 38) rep = "&amp;";
+    else if (c === 60) rep = "&lt;";
+    else if (c === 62) rep = "&gt;";
+    else if (c === 34) rep = "&quot;";
+    else continue;
+    if (i > last) out += str.slice(last, i);
+    out += rep;
+    last = i + 1;
+  }
+  return last < len ? out + str.slice(last) : out;
 }
 
-/** @param {unknown} val @returns {val is SsrEl | SsrText | SsrRaw | SsrRaw} */
+/** @param {unknown} val @returns {val is SsrEl | SsrText | SsrRaw} */
 const isSsrNode = (val) => val instanceof SsrEl || val instanceof SsrText || val instanceof SsrRaw;
 
 class SsrRaw {
@@ -79,7 +90,7 @@ class SsrText {
 class SsrFrag {
   constructor() {
     this.nodeType = 11;
-    /** @type {Array<SsrEl | SsrText | SsrRaw | SsrRaw>} */
+    /** @type {Array<SsrEl | SsrText | SsrRaw>} */
     this.childNodes = [];
   }
   /** @param {SsrEl | SsrText | SsrRaw} node */

@@ -138,7 +138,7 @@ function ensureHub(core) {
 function notifyKey(core, key) {
   const keySubs = core.subs.get(key);
   if (keySubs) {
-    for (const fn of [...keySubs]) fn();
+    for (const fn of keySubs) fn();
   }
   if (core.emitDomChange && core.hub) {
     core.hub.dispatchEvent(new Event(`change:${key}`));
@@ -585,7 +585,7 @@ export const op = /** @type {any} */ (
       const fn = hasOpts ? maybeFn : optsOrFn;
 
       const laneKey = typeof opts.key === "string" && opts.key.length > 0 ? opts.key : null;
-      const autoAbort = laneKey !== null && opts.abort !== false;
+      const autoAbort = laneKey !== null && (opts.abort !== false || typeof fn !== "function");
 
       if (autoAbort && laneKey !== null) {
         abortLane(laneKey);

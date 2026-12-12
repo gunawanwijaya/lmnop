@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
+
 import { beginFragment, writeFragment } from "../scripts/sync-readme.mjs";
 import { op, ssr } from "../src/lmnop.js";
 import {
@@ -542,7 +543,9 @@ function krausestBrowserBench({ lmn, op }) {
         create1k: await measure(() => d.create(1000)),
         replace1k: await measure(() => d.create(1000)),
         partialUpdate: await measure(() => d.partialUpdate()),
-        selectRow: await measure(() => d.select(5)),
+        selectRow: await measure(() => {
+          for (let i = 0; i < 50; i += 1) d.select((i * 19) % 1000);
+        }),
         swapRows: await measure(() => d.swap()),
         removeRow: await measure(() => d.remove(5)),
         append1k: await measure(() => d.append(1000)),
@@ -700,6 +703,8 @@ function listAndHydrationBrowserBench({ lmn }) {
 
     /** @param {number} count */
     async runHydration(count) {
+      const root = document.getElementById("hyd-root");
+      if (root) root.hidden = false;
       await nextPaint();
       const t0 = performance.now();
       for (let i = 0; i < count; i += 1) {
@@ -754,7 +759,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `1. Wide fan-out (1->${subsCount} x ${ticks})`,
         Throughput: `${Math.round(((subsCount * ticks) / elapsedMs) * 1000).toLocaleString()} upd/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `sink=${sink}`,
       });
     });
@@ -793,7 +798,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `2. Diamond coalescing (4->1 x ${ticks})`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `evals=${evals}/${ticks}, last=${last}`,
       });
     });
@@ -828,15 +833,15 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `3. Dynamic branch switch (${ticks} ticks)`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `last=${seen}`,
       });
     });
 
     await t.test("4. Scope create/bind/abort (5000)", async () => {
       const cycles = 5_000;
-      const { elapsedMs, deltaMiB } = await benchMedian(async () => {
-        const heapBefore = process.memoryUsage().heapUsed;
+      const heapBefore = process.memoryUsage().heapUsed;
+      const { elapsedMs } = await benchMedian(async () => {
         const t0 = performance.now();
         for (let i = 0; i < cycles; i += 1) {
           await op({ key: "bench-churn", state: { x: i } }, ({ state, bind, abort }) => {
@@ -847,14 +852,13 @@ test("lmnop (bench)", async (t) => {
             abort();
           });
         }
-        const ms = performance.now() - t0;
-        const d = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
-        return { elapsedMs: ms, deltaMiB: d };
+        return { elapsedMs: performance.now() - t0 };
       });
+      const deltaMiB = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
       rows.push({
         Workload: `4. Scope create/bind/abort (${cycles})`,
         Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `heapDelta=${deltaMiB} MiB`,
       });
     });
@@ -886,7 +890,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `5. Keyed race storm (${totalOps} ops, 4 lanes)`,
         Throughput: `${Math.round((totalOps / elapsedMs) * 1000).toLocaleString()} ops/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `stale=${stale}`,
       });
     });
@@ -920,16 +924,16 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `6. Derived memo skip (${selectors} x ${switches})`,
         Throughput: `${Math.round(((selectors * switches) / elapsedMs) * 1000).toLocaleString()} chk/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `applies=${applies}/${switches * 2 - 1}`,
       });
     });
 
     await t.test("7. Standalone state/bind/dispose (10000)", async () => {
       const cycles = 10_000;
-      const { elapsedMs, deltaMiB } = await benchMedian(async () => {
+      const heapBefore = process.memoryUsage().heapUsed;
+      const { elapsedMs } = await benchMedian(async () => {
         const shared = op.state({ v: 0 });
-        const heapBefore = process.memoryUsage().heapUsed;
         const t0 = performance.now();
         for (let i = 0; i < cycles; i += 1) {
           const dispose = op.bind(() => {
@@ -941,14 +945,13 @@ test("lmnop (bench)", async (t) => {
           }
           dispose();
         }
-        const ms = performance.now() - t0;
-        const d = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
-        return { elapsedMs: ms, deltaMiB: d };
+        return { elapsedMs: performance.now() - t0 };
       });
+      const deltaMiB = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
       rows.push({
         Workload: `7. Standalone state/bind/dispose (${cycles})`,
         Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `heapDelta=${deltaMiB} MiB`,
       });
     });
@@ -986,7 +989,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `8. op.computed deep chain (${depth}-deep x ${ticks})`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `last=${last}`,
       });
     });
@@ -1025,7 +1028,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `9. op.computed diamond cutoff (4->1->${fanOut} x ${ticks})`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `applies=${applies}`,
       });
     });
@@ -1072,7 +1075,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `1. Template table render (${rowCount} rows x ${rounds})`,
         Throughput: `${Math.round(((rowCount * rounds) / elapsedMs) * 1000).toLocaleString()} rows/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `bytes=${htmlLen.toLocaleString()}`,
       });
     });
@@ -1098,7 +1101,7 @@ test("lmnop (bench)", async (t) => {
         rows.push({
           Workload: label,
           Throughput: `${Math.round((nodeCount / elapsedMs) * 1000).toLocaleString()} nodes/s`,
-          Elapsed: `${elapsedMs.toFixed(1)} ms`,
+          Elapsed: `${elapsedMs.toFixed(2)} ms`,
           Detail: `bytes=${bytes.toLocaleString()}`,
         });
       });
@@ -1126,7 +1129,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `4. Async op + ssr track() (${requests.toLocaleString()} reqs)`,
         Throughput: `${Math.round((requests / elapsedMs) * 1000).toLocaleString()} req/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `bytes=${lastLen}`,
       });
     });
@@ -1168,7 +1171,7 @@ test("lmnop (bench)", async (t) => {
       rows.push({
         Workload: `5. ssr.stream() progressive TTFB (${totalRows} rows)`,
         Throughput: `${Math.round((totalRows / elapsedMs) * 1000).toLocaleString()} rows/s`,
-        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Elapsed: `${elapsedMs.toFixed(2)} ms`,
         Detail: `ttfb=${ttfbMs.toFixed(2)}ms, bytes=${bytes.toLocaleString()}`,
       });
     });
@@ -1208,7 +1211,7 @@ test("lmnop (bench)", async (t) => {
       "/__krausest.html":
         '<!doctype html><html><body><table><tbody id="tbody"></tbody></table></body></html>',
       "/__cdp/krausest.mjs": cdpModule(krausestBrowserBench, { "/src/lmnop.js": ["lmn", "op"] }),
-      "/__list-hyd.html": `<!doctype html><html><body><ul id="list-root"></ul><div id="hyd-root">${hydHtml}</div></body></html>`,
+      "/__list-hyd.html": `<!doctype html><html><body><ul id="list-root"></ul><div id="hyd-root" hidden>${hydHtml}</div></body></html>`,
       "/__cdp/list-hyd.mjs": cdpModule(listAndHydrationBrowserBench, { "/src/lmnop.js": ["lmn"] }),
     };
 
@@ -1264,7 +1267,7 @@ test("lmnop (bench)", async (t) => {
         await snapRow(
           `1. Burst prepend (${BURST_ROWS.toLocaleString()} rows)`,
           `${burst.opsPerSec.toLocaleString()} rows/s`,
-          `${burst.elapsedMs.toFixed(1)} ms`,
+          `${burst.elapsedMs.toFixed(2)} ms`,
         );
       });
 
@@ -1277,7 +1280,7 @@ test("lmnop (bench)", async (t) => {
         await snapRow(
           `2. async do(el) stream (${STREAM_ROWS.toLocaleString()} rows)`,
           `${streamRate.toLocaleString()} rows/s`,
-          `${streamMs.toFixed(1)} ms`,
+          `${streamMs.toFixed(2)} ms`,
         );
       });
 
@@ -1294,7 +1297,7 @@ test("lmnop (bench)", async (t) => {
           await snapRow(
             `3. State + do() click (${SIGNAL_SLOTS.toLocaleString()}x${SIGNAL_TICKS})`,
             `${sig.opsPerSec.toLocaleString()} upd/s`,
-            `${sig.elapsedMs.toFixed(1)} ms`,
+            `${sig.elapsedMs.toFixed(2)} ms`,
           );
         },
       );
@@ -1307,7 +1310,7 @@ test("lmnop (bench)", async (t) => {
         await snapRow(
           `4. Async race storm (${RACE_OPS.toLocaleString()} ops)`,
           `${race.opsPerSec.toLocaleString()} ops/s`,
-          `${race.elapsedMs.toFixed(1)} ms`,
+          `${race.elapsedMs.toFixed(2)} ms`,
         );
       });
 
@@ -1377,7 +1380,7 @@ test("lmnop (bench)", async (t) => {
         const kRows = keys.map((k) => {
           const vMs = median(vRuns[k]);
           const lMs = median(lRuns[k]);
-          const ratio = lMs / Math.max(vMs, 0.1);
+          const ratio = Math.abs(lMs - vMs) < 0.25 ? 1 : Math.max(lMs, 0.01) / Math.max(vMs, 0.01);
           ratioProd *= ratio;
           return {
             Operation: k,
@@ -1466,7 +1469,7 @@ test("lmnop (bench)", async (t) => {
             lmnop: `${Math.round((HYD_COUNT / hyd.elapsedMs) * 1000).toLocaleString()} cards/s`,
             Vanilla: "—",
             Ratio: "—",
-            Detail: `${hyd.elapsedMs.toFixed(1)} ms | Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta}`,
+            Detail: `${hyd.elapsedMs.toFixed(2)} ms | Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta}`,
           },
         ];
 
