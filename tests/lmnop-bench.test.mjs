@@ -505,6 +505,7 @@ function krausestBrowserBench({ lmn, op }) {
 
   /** @param {() => void} fn */
   const measure = async (fn) => {
+    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
     const t0 = performance.now();
     fn();
     await nextPaint();
@@ -555,6 +556,7 @@ function listAndHydrationBrowserBench({ lmn }) {
 
   /** @param {() => void} fn */
   const measure = async (fn) => {
+    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
     const t0 = performance.now();
     fn();
     await nextPaint();
@@ -1160,9 +1162,9 @@ test("lmnop (bench)", async (t) => {
 
     recordReport({
       title: "bench-node: ssr",
-      columns: ["Workload", "Throughput", "Elapsed", "Ratio", "Detail"],
-      align: ["left", "right", "right", "right", "left"],
-      codeCols: ["Throughput", "Elapsed", "Ratio", "Detail"],
+      columns: ["Workload", "Throughput", "Elapsed", "Detail"],
+      align: ["left", "right", "right", "left"],
+      codeCols: ["Throughput", "Elapsed", "Detail"],
       rows,
       fragment: "bench-lmnop-ssr.md",
     });
@@ -1346,7 +1348,7 @@ test("lmnop (bench)", async (t) => {
         /** @type {Record<string, number[]>} */
         const lRuns = Object.fromEntries(keys.map((k) => [k, /** @type {number[]} */ ([])]));
 
-        for (let r = 0; r < 3; r += 1) {
+        for (let r = 0; r < 5; r += 1) {
           const v = await runMode("vanilla");
           const l = await runMode("lmnop");
           for (const k of keys) {
@@ -1401,7 +1403,7 @@ test("lmnop (bench)", async (t) => {
         /** @type {Record<string, number[]>} */
         const vRuns = Object.fromEntries(listKeys.map((k) => [k, /** @type {number[]} */ ([])]));
         let reusedOk = true;
-        for (let r = 0; r < 3; r += 1) {
+        for (let r = 0; r < 5; r += 1) {
           /** @type {Record<string, any>} */
           const vOut = await lhTab.callModule(lhMod, "runVanillaListRound");
           /** @type {Record<string, any>} */
