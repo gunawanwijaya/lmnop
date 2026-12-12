@@ -37,23 +37,19 @@
       '<template><article class="ssr-card"><h3 data-lmn="title"></h3><div data-lmn="price"></div><button type="button" data-lmn="buy">Add (+1)</button></article></template>',
     );
 
-    let serverNode;
-    await op({ key: "ssr-req", timeout: 2000 }, ({ track }) => {
-      serverNode = ssr("#sku-card", {
-        id: "hydrated-sku",
-        "data-ssr": true,
-        do(_el, { title, price }) {
-          track(
-            Promise.resolve({
-              name: 'Kopi Susu <img src=x onerror="alert(123)">',
-              unitPrice: 18_000,
-            }).then((item) => {
-              ssr(title, null, item.name); // XSS-escaped automatically
-              ssr(price, null, `Qty: 1 · Rp ${item.unitPrice.toLocaleString("id-ID")}`);
-            }),
-          );
-        },
+    const serverNode = await op({ key: "ssr-req", timeout: 2000 }, async () => {
+      const item = await Promise.resolve({
+        name: 'Kopi Susu <img src=x onerror="alert(123)">',
+        unitPrice: 18_000,
       });
+      return ssr(
+        "#sku-card",
+        { id: "hydrated-sku", "data-ssr": true },
+        {
+          title: item.name, // XSS-escaped automatically
+          price: `Qty: 1 · Rp ${item.unitPrice.toLocaleString("id-ID")}`,
+        },
+      );
     });
 
     const html = String(serverNode);

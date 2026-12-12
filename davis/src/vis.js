@@ -1,5 +1,5 @@
 // @ts-check
-import { lmn } from "../../src/lmn.js";
+import { lmn } from "../../src/dom.js";
 import {
   allocChartId,
   backfillInteractiveSlots,

@@ -1,5 +1,5 @@
 // @ts-check
-import { lmn } from "../../src/lmn.js";
+import { lmn } from "../../src/dom.js";
 import { op } from "../../src/op.js";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);

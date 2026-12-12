@@ -66,29 +66,28 @@ function findClosingBrace(text, openIdx) {
 }
 
 /**
- * Read until the top-level terminating `;` (ignoring nested `{}`, `()`, `<>` depth).
+ * Scan from `startIdx` until top-level `target` (ignoring nested `{}`, `()`, `<>`).
  * @param {string} text
  * @param {number} startIdx
- * @returns {{ body: string, endIdx: number }}
+ * @param {string} target
+ * @returns {number}
  */
-function readUntilTopSemicolon(text, startIdx) {
+function scanTopLevel(text, startIdx, target) {
   let brace = 0;
   let paren = 0;
   let angle = 0;
   for (let i = startIdx; i < text.length; i += 1) {
     const ch = text[i];
     const prev = text[i - 1];
+    if (ch === target && brace === 0 && paren === 0 && angle === 0) return i;
     if (ch === "{") brace += 1;
     else if (ch === "}") brace = Math.max(0, brace - 1);
     else if (ch === "(") paren += 1;
     else if (ch === ")") paren = Math.max(0, paren - 1);
     else if (ch === "<") angle += 1;
     else if (ch === ">" && prev !== "=") angle = Math.max(0, angle - 1);
-    else if (ch === ";" && brace === 0 && paren === 0 && angle === 0) {
-      return { body: text.slice(startIdx, i), endIdx: i };
-    }
   }
-  return { body: text.slice(startIdx), endIdx: text.length - 1 };
+  return text.length;
 }
 
 /**
@@ -205,42 +204,6 @@ function parseInterfaceBody(blockText) {
 }
 
 /**
- * Find the top-level `=` of a `type Foo<T = Bar> = ...` declaration (skipping `<...>`).
- * @param {string} text
- * @param {number} startIdx
- * @returns {number}
- */
-function findTopLevelEquals(text, startIdx) {
-  let angle = 0;
-  for (let i = startIdx; i < text.length; i += 1) {
-    const ch = text[i];
-    const prev = text[i - 1];
-    if (ch === "<") angle += 1;
-    else if (ch === ">" && prev !== "=") angle = Math.max(0, angle - 1);
-    else if (ch === "=" && angle === 0) return i;
-  }
-  return text.indexOf("=", startIdx);
-}
-
-/**
- * Find the opening `{` of an `interface Foo<T = { a: 1 }> { ... }` body (skipping `<...>`).
- * @param {string} text
- * @param {number} startIdx
- * @returns {number}
- */
-function findTopLevelBrace(text, startIdx) {
-  let angle = 0;
-  for (let i = startIdx; i < text.length; i += 1) {
-    const ch = text[i];
-    const prev = text[i - 1];
-    if (ch === "<") angle += 1;
-    else if (ch === ">" && prev !== "=") angle = Math.max(0, angle - 1);
-    else if (ch === "{" && angle === 0) return i;
-  }
-  return text.indexOf("{", startIdx);
-}
-
-/**
  * Parse TypeScript `.d.ts` source text into exported definition rows (TS 7 compatible, zero deps).
  * @param {string} srcText
  * @returns {Array<{ Symbol: string, Kind: string, Signature: string, Description: string }>}
@@ -272,9 +235,10 @@ export function parseDefinitions(srcText, fileLabel = "src/lmnop.d.ts") {
     if (!doc) missingDocs.push(name);
 
     if (kind === "type") {
-      const eqIdx = findTopLevelEquals(srcText, afterNameIdx);
+      const eqIdx = scanTopLevel(srcText, afterNameIdx, "=");
       const typeParams = compactCode(srcText.slice(afterNameIdx, eqIdx));
-      const { body, endIdx } = readUntilTopSemicolon(srcText, eqIdx + 1);
+      const endIdx = scanTopLevel(srcText, eqIdx + 1, ";");
+      const body = srcText.slice(eqIdx + 1, endIdx);
       rows.push({
         Symbol: `\`${name}${typeParams}\``,
         Kind: "`type`",
@@ -283,7 +247,7 @@ export function parseDefinitions(srcText, fileLabel = "src/lmnop.d.ts") {
       });
       topExportRe.lastIndex = endIdx + 1;
     } else if (kind === "interface") {
-      const openIdx = findTopLevelBrace(srcText, afterNameIdx);
+      const openIdx = scanTopLevel(srcText, afterNameIdx, "{");
       const rawHeader = compactCode(srcText.slice(afterNameIdx, openIdx));
       const headerExtra = rawHeader.startsWith("<")
         ? rawHeader.slice(0, rawHeader.lastIndexOf(">") + 1)
@@ -315,7 +279,8 @@ export function parseDefinitions(srcText, fileLabel = "src/lmnop.d.ts") {
       topExportRe.lastIndex = closeIdx + 1;
     } else if (kind === "const") {
       const colonIdx = srcText.indexOf(":", afterNameIdx);
-      const { body, endIdx } = readUntilTopSemicolon(srcText, colonIdx + 1);
+      const endIdx = scanTopLevel(srcText, colonIdx + 1, ";");
+      const body = srcText.slice(colonIdx + 1, endIdx);
       rows.push({
         Symbol: `\`${name}\``,
         Kind: "`const`",
@@ -324,7 +289,8 @@ export function parseDefinitions(srcText, fileLabel = "src/lmnop.d.ts") {
       });
       topExportRe.lastIndex = endIdx + 1;
     } else if (kind === "function") {
-      const { body, endIdx } = readUntilTopSemicolon(srcText, afterNameIdx);
+      const endIdx = scanTopLevel(srcText, afterNameIdx, ";");
+      const body = srcText.slice(afterNameIdx, endIdx);
       rows.push({
         Symbol: `\`${name}\``,
         Kind: "`function`",

@@ -1,5 +1,5 @@
 // @ts-check
-import { lmn } from "../../src/lmn.js";
+import { lmn } from "../../src/dom.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
 export const QUOTA_TAG = Symbol.for("davis.quota");

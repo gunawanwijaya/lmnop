@@ -66,27 +66,168 @@ let reportSeq = 0;
 /** @type {Array<{ title: string, columns: string[], rows: Array<Record<string, string | number>>, align?: Array<"left" | "right">, verdict?: string }>} */
 const localReportQueue = [];
 
+/** @type {Map<string, { val: number, unit: "rate" | "ms" }> | null} */
+let cachedQualityBaseline = null;
+
+/** @param {string} raw @param {string} col */
+function parseBenchMetric(raw, col) {
+  const clean = String(raw ?? "")
+    .replace(/[`*]/g, "")
+    .trim();
+  if (!clean || clean === "—") return null;
+  const rateM = clean.match(/^([0-9][0-9,]*(?:\.\d+)?)\s+[a-z]+\/s$/i);
+  if (rateM)
+    return { val: Number(rateM[1].replaceAll(",", "")), unit: /** @type {const} */ ("rate") };
+  const msM = clean.match(/^([0-9][0-9,]*(?:\.\d+)?)\s*ms$/i);
+  if (msM) return { val: Number(msM[1].replaceAll(",", "")), unit: /** @type {const} */ ("ms") };
+  if (col.includes("(ms)")) {
+    const num = Number(clean.replaceAll(",", ""));
+    if (Number.isFinite(num)) return { val: num, unit: /** @type {const} */ ("ms") };
+  }
+  return null;
+}
+
+function loadQualityBaseline() {
+  if (cachedQualityBaseline) return cachedQualityBaseline;
+  /** @type {Map<string, { val: number, unit: "rate" | "ms" }>} */
+  const map = new Map();
+  let md = "";
+  try {
+    md = execFileSync("git", ["show", "HEAD:QUALITY.md"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    const localPath = resolve(process.cwd(), "QUALITY.md");
+    if (existsSync(localPath)) md = readFileSync(localPath, "utf8");
+  }
+  const lines = md.split("\n");
+  /** @type {string[]} */
+  let cols = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line.startsWith("|")) {
+      cols = [];
+      continue;
+    }
+    const cells = line
+      .slice(1, -1)
+      .split("|")
+      .map((c) => c.replace(/[`*]/g, "").trim());
+    if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+    if (cols.length === 0) {
+      cols = cells;
+      continue;
+    }
+    const rowKey = cells[0];
+    if (!rowKey) continue;
+    for (const metricCol of ["Throughput", "lmnop (ms)", "lmnop", "Metric"]) {
+      const idx = cols.indexOf(metricCol);
+      if (idx === -1) continue;
+      const parsed = parseBenchMetric(cells[idx] ?? "", metricCol);
+      if (parsed) {
+        map.set(rowKey, parsed);
+        break;
+      }
+    }
+  }
+  cachedQualityBaseline = map;
+  return map;
+}
+
 /**
  * Print a table in the same `ℹ` style as Node's built-in coverage report.
  * @param {{ title: string, columns: string[], rows: Array<Record<string, string | number>>, align?: Array<"left" | "right">, verdict?: string }} item
  */
 export function printReportTable({ title, columns, rows, align = [], verdict }) {
-  const widths = columns.map((col) =>
-    Math.max(col.length, ...rows.map((r) => String(r[col] ?? "").length)),
+  let outCols = [...columns];
+  let outAlign = [...align];
+  let outRows = rows;
+  const metricCol = ["Throughput", "lmnop (ms)", "lmnop", "Metric"].find((c) =>
+    columns.includes(c),
   );
-  const fmt = (/** @type {string[]} */ cells) =>
+  const useColor = !process.env.NO_COLOR;
+
+  /** @param {string} val @param {number} width */
+  const colorDelta = (val, width) => {
+    const padded = val.padStart(width);
+    if (!useColor) return padded;
+    const m = val.match(/^([+-]?\d+(?:\.\d+)?)%$/);
+    if (!m) return `\x1b[2m${padded}\x1b[0m`;
+    const pct = Number(m[1]);
+    if (pct > 5) return `\x1b[32m${padded}\x1b[0m`;
+    if (pct < -5) return `\x1b[31m${padded}\x1b[0m`;
+    return `\x1b[2m${padded}\x1b[0m`;
+  };
+
+  /** @param {string} val @param {number} width */
+  const colorRatio = (val, width) => {
+    const padded = val.padStart(width);
+    if (!useColor) return padded;
+    const m = val.match(/^(\d+(?:\.\d+)?)x$/);
+    if (!m) return `\x1b[2m${padded}\x1b[0m`;
+    const r = Number(m[1]);
+    if (r < 0.95) return `\x1b[32m${padded}\x1b[0m`;
+    if (r > 1.05) return `\x1b[31m${padded}\x1b[0m`;
+    return `\x1b[2m${padded}\x1b[0m`;
+  };
+
+  if (metricCol && !columns.includes("vs HEAD")) {
+    const base = loadQualityBaseline();
+    let matched = 0;
+    const withDelta = rows.map((r) => {
+      const key = String(r[columns[0]] ?? "")
+        .replace(/[`*]/g, "")
+        .trim();
+      const prev = base.get(key);
+      const cur = parseBenchMetric(String(r[metricCol] ?? ""), metricCol);
+      let delta = "—";
+      if (prev && cur && prev.unit === cur.unit && prev.val > 0) {
+        const pct =
+          (cur.unit === "ms" ? (prev.val - cur.val) / prev.val : (cur.val - prev.val) / prev.val) *
+          100;
+        delta = Math.abs(pct) < 0.05 ? "0.0%" : `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+        matched += 1;
+      }
+      return { ...r, "vs HEAD": delta };
+    });
+    if (matched > 0) {
+      outCols = ["vs HEAD", ...outCols];
+      outAlign = ["right", ...outAlign];
+      outRows = withDelta;
+    }
+  }
+
+  const ratioIdx = outCols.indexOf("Ratio");
+  if (ratioIdx > 1) {
+    const targetIdx = outCols[0] === "vs HEAD" ? 1 : 0;
+    const [rCol] = outCols.splice(ratioIdx, 1);
+    const [rAlign] = outAlign.splice(ratioIdx, 1);
+    outCols.splice(targetIdx, 0, rCol);
+    outAlign.splice(targetIdx, 0, rAlign ?? "right");
+  }
+
+  const widths = outCols.map((col) =>
+    Math.max(col.length, ...outRows.map((r) => String(r[col] ?? "").length)),
+  );
+  const fmt = (/** @type {string[]} */ cells, isHeader = false) =>
     cells
-      .map((val, i) => (align[i] === "right" ? val.padStart(widths[i]) : val.padEnd(widths[i])))
+      .map((val, i) => {
+        if (!isHeader && outCols[i] === "vs HEAD") return colorDelta(val, widths[i]);
+        if (!isHeader && outCols[i] === "Ratio") return colorRatio(val, widths[i]);
+        return outAlign[i] === "right" ? val.padStart(widths[i]) : val.padEnd(widths[i]);
+      })
       .join(" | ");
-  const header = fmt(columns);
+
+  const header = fmt(outCols, true);
   const bar = "-".repeat(header.length);
 
   console.log(`ℹ start of ${title}`);
   console.log(`ℹ ${bar}`);
   console.log(`ℹ ${header}`);
   console.log(`ℹ ${bar}`);
-  for (const r of rows) {
-    console.log(`ℹ ${fmt(columns.map((c) => String(r[c] ?? "")))}`);
+  for (const r of outRows) {
+    console.log(`ℹ ${fmt(outCols.map((c) => String(r[c] ?? "")))}`);
   }
   console.log(`ℹ ${bar}`);
   if (verdict) console.log(`ℹ verdict: ${verdict}`);
@@ -760,24 +901,36 @@ if (process.argv.includes("--report")) {
 
       const nameW = Math.max(14, ...entries.map((e) => e.file.length));
       const bar = "-".repeat(nameW + 46);
-      const pad = (/** @type {number} */ n) => n.toFixed(2).padStart(6);
+      const useColor = !process.env.NO_COLOR;
+      const info = useColor ? "\x1b[34mℹ\x1b[0m" : "ℹ";
+      /** @param {number} n @param {number} gate */
+      const padPct = (n, gate) => {
+        const s = n.toFixed(2).padStart(6);
+        if (!useColor) return s;
+        if (n >= gate) return `\x1b[32m${s}\x1b[0m`;
+        if (n >= 80) return `\x1b[33m${s}\x1b[0m`;
+        return `\x1b[31m${s}\x1b[0m`;
+      };
 
-      console.log("ℹ start of cdp coverage report");
-      console.log(`ℹ ${bar}`);
-      console.log(`ℹ ${"file".padEnd(nameW)} | line % | branch % | funcs % | uncovered lines`);
-      console.log(`ℹ ${bar}`);
+      console.log(`${info} start of cdp coverage report`);
+      console.log(`${info} ${bar}`);
+      console.log(
+        `${info} ${"file".padEnd(nameW)} | line % | branch % | funcs % | uncovered lines`,
+      );
+      console.log(`${info} ${bar}`);
       for (const e of entries) {
         const unc = formatLineRanges(e.uncoveredLineNums);
+        const uncCol = useColor && unc ? `\x1b[2m${unc}\x1b[0m` : unc;
         console.log(
-          `ℹ ${e.file.padEnd(nameW)} | ${pad(e.linePct)} |   ${pad(e.branchPct)} |  ${pad(e.funcPct)} | ${unc}`,
+          `${info} ${e.file.padEnd(nameW)} | ${padPct(e.linePct, 95)} |   ${padPct(e.branchPct, 90)} |  ${padPct(e.funcPct, 95)} | ${uncCol}`,
         );
       }
-      console.log(`ℹ ${bar}`);
+      console.log(`${info} ${bar}`);
       console.log(
-        `ℹ ${"all cdp files".padEnd(nameW)} | ${pad(allL)} |   ${pad(allB)} |  ${pad(allF)} |`,
+        `${info} ${"all cdp files".padEnd(nameW)} | ${padPct(allL, 95)} |   ${padPct(allB, 90)} |  ${padPct(allF, 95)} |`,
       );
-      console.log(`ℹ ${bar}`);
-      console.log("ℹ end of cdp coverage report");
+      console.log(`${info} ${bar}`);
+      console.log(`${info} end of cdp coverage report`);
 
       const mdRows = [
         ...entries.map((e) => ({

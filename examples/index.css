@@ -205,21 +205,33 @@ lay-ar {
   min-width: 0;
 }
 
+@supports (display: grid-lanes) {
+  lay-ar[data-lanes="native"] {
+    display: grid-lanes;
+  }
+}
+
+@supports (grid-template-rows: masonry) {
+  lay-ar[data-lanes="native"] {
+    grid-template-rows: masonry;
+  }
+}
+
+lay-ar[data-lanes="poly"] {
+  grid-auto-rows: 4px;
+  row-gap: 4px;
+  column-gap: 1rem;
+}
+
 section[data-pane] {
   min-width: 0;
   overflow: hidden;
+  border-radius: 10px;
 }
 
 section[data-pane] > * {
   min-width: 0;
   max-width: 100%;
-}
-
-section[data-pane] {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 1rem;
 }
 
 .lay-heartbeat,

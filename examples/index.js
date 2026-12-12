@@ -113,3 +113,43 @@ document.querySelector(".ex-theme")?.addEventListener("change", (ev) => {
   localStorage.setItem("lmnop-theme", input.value);
   window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
 });
+
+const NATIVE_LANES =
+  typeof CSS !== "undefined" &&
+  (CSS.supports?.("display", "grid-lanes") ||
+    CSS.supports?.("grid-template-rows", "masonry") ||
+    CSS.supports?.("display", "masonry"));
+
+if (current.slug === "index" || current.slug === "layar-ar") {
+  const packPane = (/** @type {Element} */ pane) => {
+    const h = pane.getBoundingClientRect().height;
+    if (h > 0)
+      /** @type {HTMLElement} */ (pane).style.gridRowEnd =
+        `span ${Math.max(1, Math.ceil((h + 16) / 8))}`;
+  };
+  const ro = !NATIVE_LANES
+    ? new ResizeObserver((entries) => {
+        for (const e of entries) packPane(e.target);
+      })
+    : null;
+
+  const wireStage = (/** @type {Element} */ stage) => {
+    if (stage.getAttribute("data-lanes")) return;
+    stage.setAttribute("data-lanes", NATIVE_LANES ? "native" : "poly");
+    if (!ro) return;
+    const observePanes = () => {
+      for (const p of stage.querySelectorAll(":scope > section[data-pane]")) {
+        ro.observe(p);
+        packPane(p);
+      }
+    };
+    observePanes();
+    new MutationObserver(observePanes).observe(stage, { childList: true });
+  };
+
+  const scanStages = () => {
+    for (const s of document.querySelectorAll("lay-ar")) wireStage(s);
+  };
+  scanStages();
+  new MutationObserver(scanStages).observe(document.body, { childList: true, subtree: true });
+}

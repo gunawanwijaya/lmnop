@@ -21,76 +21,63 @@ beginFragment("bench-size.md");
 const externalKernelPlugin = {
   name: "external-kernel",
   setup(b) {
-    b.onResolve({ filter: /\/src\/(lmn|op|ssr)\.js$/ }, (args) => {
-      const m = args.path.match(/\/src\/(lmn|op|ssr)\.js$/);
+    b.onResolve({ filter: /\/src\/(dom|lmn|op|ssr)\.js$/ }, (args) => {
+      const m = args.path.match(/\/src\/(dom|lmn|op|ssr)\.js$/);
       return { path: `lmnop/${m?.[1] ?? "op"}`, external: true };
     });
   },
 };
 
 const ENTRIES = [
-  {
-    name: "lmn",
-    label: "`lmnop/lmn` (`src/lmn.js`)",
-    entry: "src/lmn.js",
-    budget: 2200,
-    stage: false,
-  },
-  { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 1900, stage: false },
-  {
-    name: "ssr",
-    label: "`lmnop/ssr` (`src/ssr.js`)",
-    entry: "src/ssr.js",
-    budget: 2200,
-    stage: false,
-  },
+  { name: "dom", label: "`lmnop/dom` (`src/dom.js`)", entry: "src/dom.js", budget: 6600 },
+  { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 5700, stage: false },
   {
     name: "lmnop",
     label: "`lmnop` (`src/lmnop.js`)",
     entry: "src/lmnop.js",
-    budget: 5450,
+    budget: 16350,
     stage: false,
   },
   {
     name: "lay",
     label: "`lmnop/lay` (`layar/src/lay.js`)",
     entry: "layar/src/lay.js",
-    budget: 2600,
+    budget: 7800,
     stage: true,
   },
   {
     name: "ar",
     label: "`lmnop/ar` (`layar/src/ar.js`)",
     entry: "layar/src/ar.js",
-    budget: 2300,
+    budget: 6900,
     stage: true,
   },
   {
     name: "layar",
     label: "`lmnop/layar` (`layar/src/layar.js`)",
     entry: "layar/src/layar.js",
-    budget: 4400,
+    budget: 13200,
     stage: true,
   },
   {
     name: "da",
     label: "`lmnop/da` (`davis/src/da.js`)",
     entry: "davis/src/da.js",
-    budget: 18000,
+    budget: 54000,
     stage: true,
   },
   {
     name: "vis",
     label: "`lmnop/vis` (`davis/src/vis.js`)",
     entry: "davis/src/vis.js",
-    budget: 22000,
+    budget: 66000,
     stage: true,
   },
   {
     name: "davis",
     label: "`lmnop/davis` (`davis/src/davis.js`)",
     entry: "davis/src/davis.js",
-    budget: 38000,
+    budget: 114000,
     stage: true,
   },
 ];

@@ -1,5 +1,5 @@
 // @ts-check
-import { lmn } from "../../src/lmn.js";
+import { lmn } from "../../src/dom.js";
 import { fmtNum } from "./vis-store.js";
 
 const TAU = Math.PI * 2;

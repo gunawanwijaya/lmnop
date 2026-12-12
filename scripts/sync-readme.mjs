@@ -1,9 +1,8 @@
 // @ts-check
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseDefinitions } from "./parser-definition.mjs";
-import { CACHE_ROOT, ensureFragmentsDir, FRAGMENTS_DIR } from "./paths.mjs";
 
 const ROOT = process.cwd();
 const README_PATH = resolve(ROOT, "README.md");
@@ -11,7 +10,24 @@ const QUALITY_PATH = resolve(ROOT, "QUALITY.md");
 const EXERT_PATH = resolve(ROOT, ".exert.jsonl");
 const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/node-all-size.bench.mjs");
 
-export { CACHE_ROOT, ensureFragmentsDir, FRAGMENTS_DIR };
+const BIOME_BIN = resolve(
+  ROOT,
+  process.platform === "win32" ? "node_modules/.bin/biome.cmd" : "node_modules/.bin/biome",
+);
+
+export const CACHE_ROOT = resolve(ROOT, "node_modules/.cache/lmnop");
+export const FRAGMENTS_DIR = resolve(CACHE_ROOT, "fragments");
+export const BUNDLE_DIR = resolve(CACHE_ROOT, "bundle");
+
+export function ensureFragmentsDir() {
+  mkdirSync(FRAGMENTS_DIR, { recursive: true });
+  return FRAGMENTS_DIR;
+}
+
+export function ensureBundleDir() {
+  mkdirSync(BUNDLE_DIR, { recursive: true });
+  return BUNDLE_DIR;
+}
 
 /** @param {string} filename */
 export function beginFragment(filename) {
@@ -25,11 +41,7 @@ export function beginFragment(filename) {
  */
 export function writeFragment(filename, markdown) {
   const dir = ensureFragmentsDir();
-  const biomeBin = resolve(
-    ROOT,
-    process.platform === "win32" ? "node_modules/.bin/biome.cmd" : "node_modules/.bin/biome",
-  );
-  const formatted = execFileSync(biomeBin, ["format", `--stdin-file-path=${filename}`], {
+  const formatted = execFileSync(BIOME_BIN, ["format", `--stdin-file-path=${filename}`], {
     input: `${markdown.trim()}\n`,
     encoding: "utf8",
   }).trim();
@@ -83,9 +95,8 @@ function readCanonicalBudgets() {
     return Number(m[1]);
   };
   return {
-    lmn: pick("lmn"),
+    dom: pick("dom"),
     op: pick("op"),
-    ssr: pick("ssr"),
     lmnop: pick("lmnop"),
     lay: pick("lay"),
     ar: pick("ar"),
@@ -116,19 +127,21 @@ function generateRepoFragments() {
     renderMarkdownTable(["Import Specifier", "Runtime Entry", "Type Declarations"], exportRows),
   );
 
-  for (const [frag, rel] of [
-    ["doc-definitions-lmnop.md", "src/lmnop.d.ts"],
-    ["doc-definitions-layar.md", "layar/src/layar.d.ts"],
-    ["doc-definitions-davis.md", "davis/src/davis.d.ts"],
-  ]) {
-    const full = resolve(ROOT, rel);
-    if (existsSync(full)) {
+  /** @type {Array<[string, string[]]>} */
+  const defGroups = [
+    ["doc-definitions-lmnop.md", ["src/dom.d.ts", "src/op.d.ts", "src/ssr.d.ts"]],
+    ["doc-definitions-layar.md", ["layar/src/layar.d.ts"]],
+    ["doc-definitions-davis.md", ["davis/src/davis.d.ts"]],
+  ];
+  for (const [frag, files] of defGroups) {
+    const rows = files.flatMap((p) => {
+      const full = resolve(ROOT, p);
+      return existsSync(full) ? parseDefinitions(readFileSync(full, "utf8"), p) : [];
+    });
+    if (rows.length > 0) {
       writeFragment(
         frag,
-        renderMarkdownTable(
-          ["Symbol", "Kind", "Signature", "Description"],
-          parseDefinitions(readFileSync(full, "utf8"), rel),
-        ),
+        renderMarkdownTable(["Symbol", "Kind", "Signature", "Description"], rows),
       );
     }
   }
@@ -224,7 +237,7 @@ function syncExertBudgets(budgets, write) {
   if (!existsSync(EXERT_PATH)) return false;
   const raw = readFileSync(EXERT_PATH, "utf8");
   const lines = raw.trim().split("\n");
-  const expectedRule = `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.lmn} B (lmn), <= ${budgets.op} B (op), <= ${budgets.ssr} B (ssr), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), and <= ${budgets.ar} B (ar) with external source maps under node_modules/.cache/lmnop/bundle/.`;
+  const expectedRule = `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.dom} B (dom), <= ${budgets.op} B (op), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), and <= ${budgets.ar} B (ar) with external source maps under node_modules/.cache/lmnop/bundle/.`;
 
   let changed = false;
   const nextLines = lines.map((line) => {
@@ -265,7 +278,7 @@ export function syncReadme({ write, requireAllBenchmarks }) {
   let readme = readFileSync(README_PATH, "utf8");
   let mutated = false;
 
-  const expectedBadge = `[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D${formatKB(budgets.lmn)}%20lmn%20%7C%20%3C%3D${formatKB(budgets.op)}%20op%20%7C%20%3C%3D${formatKB(budgets.ssr)}%20ssr%20%7C%20%3C%3D${formatKB(budgets.layar)}%20layar-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
+  const expectedBadge = `[![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D${formatKB(budgets.dom)}%20dom%20%7C%20%3C%3D${formatKB(budgets.op)}%20op%20%7C%20%3C%3D${formatKB(budgets.layar)}%20layar-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)`;
   const badgeRe = /\[!\[Brotli Budgets\]\([^)]+\)\]\(#1-bundle-size-breakdown-bench-sizemd\)/;
   if (badgeRe.test(readme) && !readme.includes(expectedBadge)) {
     if (!write) {
@@ -277,7 +290,7 @@ export function syncReadme({ write, requireAllBenchmarks }) {
     mutated = true;
   }
 
-  const expectedX03 = `- **\`X03\` Brotli Budgets & External Maps:** \`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`lmn <= ${budgets.lmn.toLocaleString()} B\`, \`op <= ${budgets.op.toLocaleString()} B\`, \`ssr <= ${budgets.ssr.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, \`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
+  const expectedX03 = `- **\`X03\` Brotli Budgets & External Maps:** \`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`dom <= ${budgets.dom.toLocaleString()} B\`, \`op <= ${budgets.op.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, \`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
   const x03Re = /^- \*\*`X03` Brotli Budgets & External Maps:\*\* .+$/m;
   if (x03Re.test(readme) && !readme.includes(expectedX03)) {
     if (!write) {
@@ -420,11 +433,7 @@ export function syncFileMarkers(filePath, blocks) {
     const after = content.slice(endIdx);
     content = `${before}\n${body.trim()}\n${after}`;
   }
-  const biomeBin = resolve(
-    ROOT,
-    process.platform === "win32" ? "node_modules/.bin/biome.cmd" : "node_modules/.bin/biome",
-  );
-  const formatted = execFileSync(biomeBin, ["format", `--stdin-file-path=${filePath}`], {
+  const formatted = execFileSync(BIOME_BIN, ["format", `--stdin-file-path=${filePath}`], {
     input: content,
     encoding: "utf8",
   });

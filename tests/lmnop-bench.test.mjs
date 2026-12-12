@@ -498,7 +498,7 @@ function krausestBrowserBench({ lmn, op }) {
       clear() {
         rows = [];
         selected = null;
-        tbody.replaceChildren();
+        tbody.textContent = "";
       },
     };
   };
@@ -536,12 +536,173 @@ function krausestBrowserBench({ lmn, op }) {
   };
 }
 
+/** @param {typeof import("../src/lmnop.js")} deps */
+function listAndHydrationBrowserBench({ lmn }) {
+  const nextPaint = () =>
+    new Promise((r) => requestAnimationFrame(() => setTimeout(() => r(undefined), 0)));
+
+  /** @param {number} seed */
+  const mulberry32 = (seed) => {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  /** @param {() => void} fn */
+  const measure = async (fn) => {
+    const t0 = performance.now();
+    fn();
+    await nextPaint();
+    return performance.now() - t0;
+  };
+
+  return {
+    async runListRound() {
+      const ul = document.getElementById("list-root");
+      if (!ul) throw new Error("Missing #list-root");
+
+      const items = Array.from({ length: 1000 }, (_, i) => ({ id: i, label: `row-${i}` }));
+      const swapped = [...items];
+      swapped[0] = items[999];
+      swapped[999] = items[0];
+      const reversed = [...items].reverse();
+      const shuffled = [...items];
+      const rand = mulberry32(0x12345678);
+      for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = shuffled[i];
+        shuffled[i] = shuffled[j];
+        shuffled[j] = tmp;
+      }
+      const filtered = items.filter((_, i) => i % 5 === 0);
+
+      /** @param {{ id: number }} it */
+      const keyOf = (it) => it.id;
+      /** @param {{ id: number, label: string }} it */
+      const mk = (it) => lmn("li", null, it.label);
+      /** @param {Element} el @param {{ id: number, label: string }} it */
+      const upd = (el, it) => {
+        lmn(el, null, it.label);
+      };
+
+      lmn.list(ul, [], keyOf, mk, upd);
+      await nextPaint();
+
+      const mount1k = await measure(() => lmn.list(ul, items, keyOf, mk, upd));
+      const node0 = ul.children[0];
+      const swapEnds = await measure(() => lmn.list(ul, swapped, keyOf, mk, upd));
+      const reverse1k = await measure(() => lmn.list(ul, reversed, keyOf, mk, upd));
+      const shuffle1k = await measure(() => lmn.list(ul, shuffled, keyOf, mk, upd));
+      const filter20 = await measure(() => lmn.list(ul, filtered, keyOf, mk, upd));
+      const reusedOk = ul.children[0] === node0 && ul.children.length === 200;
+      const clear = await measure(() => lmn.list(ul, [], keyOf, mk, upd));
+
+      return { mount1k, swapEnds, reverse1k, shuffle1k, filter20, clear, reusedOk };
+    },
+
+    async runVanillaListRound() {
+      const ul = document.getElementById("list-root");
+      if (!ul) throw new Error("Missing #list-root");
+
+      const items = Array.from({ length: 1000 }, (_, i) => ({ id: i, label: `row-${i}` }));
+      const swapped = [...items];
+      swapped[0] = items[999];
+      swapped[999] = items[0];
+      const reversed = [...items].reverse();
+      const shuffled = [...items];
+      const rand = mulberry32(0x12345678);
+      for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = shuffled[i];
+        shuffled[i] = shuffled[j];
+        shuffled[j] = tmp;
+      }
+      const filtered = items.filter((_, i) => i % 5 === 0);
+      const keepIds = new Set(filtered.map((x) => x.id));
+
+      /** @type {Map<number, HTMLLIElement>} */
+      const byId = new Map();
+      ul.textContent = "";
+      await nextPaint();
+
+      const mount1k = await measure(() => {
+        const frag = document.createDocumentFragment();
+        for (const it of items) {
+          const li = document.createElement("li");
+          li.textContent = it.label;
+          byId.set(it.id, li);
+          frag.appendChild(li);
+        }
+        ul.appendChild(frag);
+      });
+      const swapEnds = await measure(() => {
+        const a = byId.get(0);
+        const b = byId.get(999);
+        if (a && b) {
+          const bNext = b.nextSibling;
+          ul.insertBefore(b, a);
+          ul.insertBefore(a, bNext);
+        }
+      });
+      const reverse1k = await measure(() => {
+        for (const it of reversed) {
+          const el = byId.get(it.id);
+          if (el) ul.appendChild(el);
+        }
+      });
+      const shuffle1k = await measure(() => {
+        for (const it of shuffled) {
+          const el = byId.get(it.id);
+          if (el) ul.appendChild(el);
+        }
+      });
+      const filter20 = await measure(() => {
+        for (const [id, el] of byId) {
+          if (!keepIds.has(id)) el.remove();
+        }
+        for (const it of filtered) {
+          const el = byId.get(it.id);
+          if (el) ul.appendChild(el);
+        }
+      });
+      const clear = await measure(() => {
+        ul.textContent = "";
+        byId.clear();
+      });
+      return { mount1k, swapEnds, reverse1k, shuffle1k, filter20, clear };
+    },
+
+    /** @param {number} count */
+    async runHydration(count) {
+      await nextPaint();
+      const t0 = performance.now();
+      for (let i = 0; i < count; i += 1) {
+        lmn(`#hc-${i}`, {
+          "data-hydrated": true,
+          do(_el, { price }) {
+            lmn(price, null, "Rp 19.500");
+          },
+        });
+      }
+      await nextPaint();
+      const elapsedMs = performance.now() - t0;
+      const remainingSlots = document.querySelectorAll("[data-lmn]").length;
+      return { elapsedMs, count, remainingSlots };
+    },
+  };
+}
+
 test("lmnop (bench)", async (t) => {
   t.after(flushBenchTables);
 
   await t.test("op (Node -> bench-lmnop-op.md)", async (t) => {
     beginFragment("bench-lmnop-op.md");
-    /** @type {Array<{ Workload: string, Throughput: string, Elapsed: string, Check: string }>} */
+    /** @type {Array<{ Workload: string, Throughput: string, Elapsed: string, Detail: string }>} */
     const rows = [];
 
     await t.test("1. Wide fan-out (1->1000 x 50)", async () => {
@@ -570,7 +731,7 @@ test("lmnop (bench)", async (t) => {
         Workload: `1. Wide fan-out (1->${subsCount} x ${ticks})`,
         Throughput: `${Math.round(((subsCount * ticks) / elapsedMs) * 1000).toLocaleString()} upd/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `sink=${sink}`,
+        Detail: `sink=${sink}`,
       });
     });
 
@@ -606,7 +767,7 @@ test("lmnop (bench)", async (t) => {
         Workload: `2. Diamond coalescing (4->1 x ${ticks})`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `evals=${evals}/${ticks}, last=${last}`,
+        Detail: `evals=${evals}/${ticks}, last=${last}`,
       });
     });
 
@@ -638,7 +799,7 @@ test("lmnop (bench)", async (t) => {
         Workload: `3. Dynamic branch switch (${ticks} ticks)`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `last=${seen}`,
+        Detail: `last=${seen}`,
       });
     });
 
@@ -661,7 +822,7 @@ test("lmnop (bench)", async (t) => {
         Workload: `4. Scope create/bind/abort (${cycles})`,
         Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `heapDelta=${deltaMiB} MiB`,
+        Detail: `heapDelta=${deltaMiB} MiB`,
       });
     });
 
@@ -690,7 +851,7 @@ test("lmnop (bench)", async (t) => {
         Workload: `5. Keyed race storm (${totalOps} ops, 4 lanes)`,
         Throughput: `${Math.round((totalOps / elapsedMs) * 1000).toLocaleString()} ops/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `stale=${stale}`,
+        Detail: `stale=${stale}`,
       });
     });
 
@@ -721,7 +882,7 @@ test("lmnop (bench)", async (t) => {
         Workload: `6. Derived memo skip (${selectors} x ${switches})`,
         Throughput: `${Math.round(((selectors * switches) / elapsedMs) * 1000).toLocaleString()} chk/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `applies=${applies}/${switches * 2 - 1}`,
+        Detail: `applies=${applies}/${switches * 2 - 1}`,
       });
     });
 
@@ -746,15 +907,86 @@ test("lmnop (bench)", async (t) => {
         Workload: `7. Standalone state/bind/dispose (${cycles})`,
         Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `heapDelta=${deltaMiB} MiB`,
+        Detail: `heapDelta=${deltaMiB} MiB`,
+      });
+    });
+
+    await t.test("8. op.computed deep chain (100-deep x 1000)", async () => {
+      const depth = 100;
+      const ticks = 1_000;
+      let last = 0;
+      let elapsedMs = 0;
+      await op(
+        { key: "bench-comp-deep", state: { v: 0 } },
+        async ({ state, computed, bind, abort }) => {
+          /** @type {import("../src/op.d.ts").ComputedSignal<number>} */
+          let cur = computed(() => state.v + 1);
+          for (let i = 1; i < depth; i += 1) {
+            const prev = cur;
+            cur = computed(() => prev() + 1);
+          }
+          bind(cur, (val) => {
+            last = val;
+          });
+          const t0 = performance.now();
+          for (let tick = 1; tick <= ticks; tick += 1) {
+            state.v = tick;
+            await flush();
+          }
+          elapsedMs = performance.now() - t0;
+          abort();
+        },
+      );
+      assert.equal(last, ticks + depth);
+      rows.push({
+        Workload: `8. op.computed deep chain (${depth}-deep x ${ticks})`,
+        Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
+        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Detail: `last=${last}`,
+      });
+    });
+
+    await t.test("9. op.computed diamond cutoff (4->1->100 x 1000)", async () => {
+      const ticks = 1_000;
+      const fanOut = 100;
+      let applies = 0;
+      let elapsedMs = 0;
+      await op(
+        { key: "bench-comp-cut", state: { a: 0, b: 0, c: 0, d: 0 } },
+        async ({ state, computed, bind, abort }) => {
+          const sum = computed(() => state.a + state.b + state.c + state.d);
+          const bucket = computed(() => Math.floor(sum() / 100));
+          for (let i = 0; i < fanOut; i += 1) {
+            bind(bucket, () => {
+              applies += 1;
+            });
+          }
+          applies = 0;
+          const t0 = performance.now();
+          for (let tick = 1; tick <= ticks; tick += 1) {
+            state.a = tick;
+            state.b = tick;
+            state.c = tick;
+            state.d = tick;
+            await flush();
+          }
+          elapsedMs = performance.now() - t0;
+          abort();
+        },
+      );
+      rows.push({
+        Workload: `9. op.computed diamond cutoff (4->1->${fanOut} x ${ticks})`,
+        Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
+        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Detail: `applies=${applies}`,
       });
     });
 
     recordReport({
       title: "bench-node: op",
-      columns: ["Workload", "Throughput", "Elapsed", "Check"],
+      columns: ["Workload", "Throughput", "Elapsed", "Detail"],
       align: ["left", "right", "right", "left"],
-      codeCols: ["Throughput", "Elapsed", "Check"],
+      codeCols: ["Throughput", "Elapsed", "Detail"],
       rows,
       fragment: "bench-lmnop-op.md",
     });
@@ -762,7 +994,17 @@ test("lmnop (bench)", async (t) => {
 
   await t.test("ssr (Node -> bench-lmnop-ssr.md)", async (t) => {
     beginFragment("bench-lmnop-ssr.md");
-    /** @type {Array<{ Workload: string, Throughput: string, Elapsed: string, Check: string }>} */
+    const escRe = /[&<>"]/;
+    /** @param {string} s */
+    const escHtml = (s) =>
+      escRe.test(s)
+        ? s
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+        : s;
+    /** @type {Array<{ Workload: string, Throughput: string, Elapsed: string, "Ratio": string, Detail: string }>} */
     const rows = [];
 
     await t.test("1. Template table render (1000 rows x 10)", () => {
@@ -777,24 +1019,35 @@ test("lmnop (bench)", async (t) => {
       for (let r = 0; r < rounds; r += 1) {
         const list = new Array(rowCount);
         for (let i = 0; i < rowCount; i += 1) {
-          list[i] = ssr("#bench-row", {
-            "data-idx": i,
-            do(_el, { id, name, price }) {
-              ssr(id, null, i + 1);
-              ssr(name, null, `Kopi Susu #${i}`);
-              ssr(price, null, "Rp 18.000");
-            },
-          });
+          list[i] = ssr(
+            "#bench-row",
+            { "data-idx": i },
+            { id: i + 1, name: `Kopi Susu #${i}`, price: "Rp 18.000" },
+          );
         }
         htmlLen = String(ssr("table", null, [ssr("tbody", null, list)])).length;
       }
       const elapsedMs = performance.now() - t0;
       ssr.tpl("bench-row", null);
+
+      let vanLen = 0;
+      const tv0 = performance.now();
+      for (let r = 0; r < rounds; r += 1) {
+        let body = "";
+        for (let i = 0; i < rowCount; i += 1) {
+          body += `<tr class="row" data-idx="${i}"><td data-lmn="id">${i + 1}</td><td data-lmn="name">${escHtml(`Kopi Susu #${i}`)}</td><td data-lmn="price">Rp 18.000</td></tr>`;
+        }
+        vanLen = `<table><tbody>${body}</tbody></table>`.length;
+      }
+      const vanMs = performance.now() - tv0;
+      assert.equal(htmlLen, vanLen, "ssr template output length must match vanilla");
+
       rows.push({
         Workload: `1. Template table render (${rowCount} rows x ${rounds})`,
         Throughput: `${Math.round(((rowCount * rounds) / elapsedMs) * 1000).toLocaleString()} rows/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `bytes=${htmlLen.toLocaleString()}`,
+        Ratio: `${(elapsedMs / Math.max(vanMs, 0.05)).toFixed(2)}x`,
+        Detail: `bytes=${htmlLen.toLocaleString()}`,
       });
     });
 
@@ -814,11 +1067,22 @@ test("lmnop (bench)", async (t) => {
         }
         const html = String(ssr("ul", null, items));
         const elapsedMs = performance.now() - t0;
+
+        const tv0 = performance.now();
+        let inner = "";
+        for (let i = 0; i < nodeCount; i += 1) {
+          inner += `<li class="item" data-id="${i}">${escHtml(sample)}</li>`;
+        }
+        const vanHtml = `<ul>${inner}</ul>`;
+        const vanMs = performance.now() - tv0;
+        assert.equal(html.length, vanHtml.length, "ssr list length must match vanilla");
+
         rows.push({
           Workload: label,
           Throughput: `${Math.round((nodeCount / elapsedMs) * 1000).toLocaleString()} nodes/s`,
           Elapsed: `${elapsedMs.toFixed(1)} ms`,
-          Check: `bytes=${html.length.toLocaleString()}`,
+          Ratio: `${(elapsedMs / Math.max(vanMs, 0.05)).toFixed(2)}x`,
+          Detail: `bytes=${html.length.toLocaleString()}`,
         });
       });
     }
@@ -832,37 +1096,73 @@ test("lmnop (bench)", async (t) => {
       let lastLen = 0;
       const t0 = performance.now();
       for (let i = 0; i < requests; i += 1) {
-        let page;
-        await op({ key: "bench-ssr-req" }, ({ track }) => {
-          page = ssr("#bench-card", {
-            id: `c-${i}`,
-            do(_el, { title, price }) {
-              track(
-                Promise.resolve().then(() => {
-                  ssr(title, null, `Item ${i}`);
-                  ssr(price, null, "Rp 20.000");
-                }),
-              );
-            },
-          });
+        const page = await op({ key: "bench-ssr-req" }, async () => {
+          const data = await Promise.resolve({ title: `Item ${i}`, price: "Rp 20.000" });
+          return ssr("#bench-card", { id: `c-${i}` }, data);
         });
         lastLen = String(page).length;
       }
       const elapsedMs = performance.now() - t0;
       ssr.tpl("bench-card", null);
+
+      const tv0 = performance.now();
+      for (let i = 0; i < requests; i += 1) {
+        const data = await Promise.resolve({ title: `Item ${i}`, price: "Rp 20.000" });
+        void `<article id="c-${i}"><h3 data-lmn="title">${escHtml(data.title)}</h3><span data-lmn="price">${escHtml(data.price)}</span></article>`;
+      }
+      const vanMs = performance.now() - tv0;
+
       rows.push({
         Workload: `4. Async op + ssr track() (${requests.toLocaleString()} reqs)`,
         Throughput: `${Math.round((requests / elapsedMs) * 1000).toLocaleString()} req/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Check: `bytes=${lastLen}`,
+        Ratio: `${(elapsedMs / Math.max(vanMs, 0.05)).toFixed(2)}x`,
+        Detail: `bytes=${lastLen}`,
+      });
+    });
+
+    await t.test("5. ssr.stream() progressive TTFB (1000 rows)", async () => {
+      const batches = 10;
+      const perBatch = 100;
+      const totalRows = batches * perBatch;
+      ssr.tpl(
+        "stream-row",
+        '<template><tr><td data-lmn="id"></td><td data-lmn="name"></td></tr></template>',
+      );
+      async function* rowBatches() {
+        for (let b = 0; b < batches; b += 1) {
+          await Promise.resolve();
+          const out = new Array(perBatch);
+          for (let i = 0; i < perBatch; i += 1) {
+            const id = b * perBatch + i;
+            out[i] = ssr("#stream-row", null, { id, name: `Row #${id}` });
+          }
+          yield out;
+        }
+      }
+      const t0 = performance.now();
+      let ttfbMs = -1;
+      let bytes = 0;
+      for await (const chunk of ssr.stream(["<table><tbody>", rowBatches(), "</tbody></table>"])) {
+        if (ttfbMs < 0) ttfbMs = performance.now() - t0;
+        bytes += chunk.length;
+      }
+      const elapsedMs = performance.now() - t0;
+      ssr.tpl("stream-row", null);
+      rows.push({
+        Workload: `5. ssr.stream() progressive TTFB (${totalRows} rows)`,
+        Throughput: `${Math.round((totalRows / elapsedMs) * 1000).toLocaleString()} rows/s`,
+        Elapsed: `${elapsedMs.toFixed(1)} ms`,
+        Ratio: "—",
+        Detail: `ttfb=${ttfbMs.toFixed(2)}ms, bytes=${bytes.toLocaleString()}`,
       });
     });
 
     recordReport({
       title: "bench-node: ssr",
-      columns: ["Workload", "Throughput", "Elapsed", "Check"],
-      align: ["left", "right", "right", "left"],
-      codeCols: ["Throughput", "Elapsed", "Check"],
+      columns: ["Workload", "Throughput", "Elapsed", "Ratio", "Detail"],
+      align: ["left", "right", "right", "right", "left"],
+      codeCols: ["Throughput", "Elapsed", "Ratio", "Detail"],
       rows,
       fragment: "bench-lmnop-ssr.md",
     });
@@ -870,16 +1170,36 @@ test("lmnop (bench)", async (t) => {
 
   await t.test("lmn (CDP -> bench-lmnop-lmn.md)", async (t) => {
     beginFragment("bench-lmnop-lmn.md");
+
+    const HYD_COUNT = 2_000;
+    ssr.tpl(
+      "hyd-card",
+      '<template><article class="card"><h3 data-lmn="title"></h3><span data-lmn="price"></span></article></template>',
+    );
+    const hydCards = new Array(HYD_COUNT);
+    for (let i = 0; i < HYD_COUNT; i += 1) {
+      hydCards[i] = ssr(
+        "#hyd-card",
+        { id: `hc-${i}`, "data-ssr": true },
+        { title: `Item #${i}`, price: "Rp 18.000" },
+      );
+    }
+    const hydHtml = hydCards.map(String).join("");
+    ssr.tpl("hyd-card", null);
+
     const pages = {
       "/lmn-bench.html": '<!doctype html><html><body><div id="root"></div></body></html>',
       "/__cdp/lmn-bench.mjs": cdpModule(lmnBrowserBench, { "/src/lmnop.js": ["lmn", "op"] }),
       "/__krausest.html":
         '<!doctype html><html><body><table><tbody id="tbody"></tbody></table></body></html>',
       "/__cdp/krausest.mjs": cdpModule(krausestBrowserBench, { "/src/lmnop.js": ["lmn", "op"] }),
+      "/__list-hyd.html": `<!doctype html><html><body><ul id="list-root"></ul><div id="hyd-root">${hydHtml}</div></body></html>`,
+      "/__cdp/list-hyd.mjs": cdpModule(listAndHydrationBrowserBench, { "/src/lmnop.js": ["lmn"] }),
     };
 
     let lmnMd = "";
     let krausestMd = "";
+    let listHydMd = "";
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/lmn-bench.html", { coverage: false });
@@ -897,7 +1217,7 @@ test("lmnop (bench)", async (t) => {
           Elapsed: "—",
           Nodes: base.Nodes,
           Listeners: base.JSEventListeners,
-          HeapUsed: formatMiB(base.JSHeapUsedSize),
+          Heap: formatMiB(base.JSHeapUsedSize),
           Layouts: 0,
         },
       ];
@@ -917,7 +1237,7 @@ test("lmnop (bench)", async (t) => {
           Elapsed: elapsed,
           Nodes: m.Nodes,
           Listeners: m.JSEventListeners,
-          HeapUsed: formatMiB(m.JSHeapUsedSize),
+          Heap: formatMiB(m.JSHeapUsedSize),
           Layouts: lDelta,
         });
         return m;
@@ -992,7 +1312,7 @@ test("lmnop (bench)", async (t) => {
 
         lmnMd = recordReport({
           title: "bench-lmnop-lmn: DOM & race storm",
-          columns: ["Phase", "Throughput", "Elapsed", "Nodes", "Listeners", "HeapUsed", "Layouts"],
+          columns: ["Phase", "Throughput", "Elapsed", "Nodes", "Listeners", "Heap", "Layouts"],
           align: ["left", "right", "right", "right", "right", "right", "right"],
           codeCols: ["Throughput", "Elapsed"],
           rows,
@@ -1046,33 +1366,108 @@ test("lmnop (bench)", async (t) => {
           ratioProd *= ratio;
           return {
             Operation: k,
-            "lmnop (ms)": lMs.toFixed(2),
-            "vanillajs (ms)": vMs.toFixed(2),
-            "Ratio (lmnop/vanilla)": `${ratio.toFixed(2)}x`,
+            lmnop: `${lMs.toFixed(2)} ms`,
+            Vanilla: `${vMs.toFixed(2)} ms`,
+            Ratio: `${ratio.toFixed(2)}x`,
           };
         });
 
         const geoMean = ratioProd ** (1 / keys.length);
         kRows.push({
           Operation: "Geometric mean",
-          "lmnop (ms)": "—",
-          "vanillajs (ms)": "—",
-          "Ratio (lmnop/vanilla)": `${geoMean.toFixed(2)}x`,
+          lmnop: "—",
+          Vanilla: "—",
+          Ratio: `${geoMean.toFixed(2)}x`,
         });
 
         krausestMd = recordReport({
           title: "bench-lmnop-lmn: krausest",
-          columns: ["Operation", "lmnop (ms)", "vanillajs (ms)", "Ratio (lmnop/vanilla)"],
+          columns: ["Operation", "lmnop", "Vanilla", "Ratio"],
           align: ["left", "right", "right", "right"],
-          codeCols: ["Operation", "lmnop (ms)", "vanillajs (ms)", "Ratio (lmnop/vanilla)"],
+          codeCols: ["Operation", "lmnop", "Vanilla", "Ratio"],
           rows: kRows,
+        });
+      });
+
+      await t.test("7. Keyed lmn.list & SSR hydration (CDP)", async () => {
+        const lhTab = await openTab("/__list-hyd.html", { coverage: false });
+        const lhMod = "/__cdp/list-hyd.mjs";
+
+        await lhTab.callModule(lhMod, "runVanillaListRound");
+        await lhTab.callModule(lhMod, "runListRound");
+        const listKeys = ["mount1k", "swapEnds", "reverse1k", "shuffle1k", "filter20", "clear"];
+        /** @type {Record<string, number[]>} */
+        const lRuns = Object.fromEntries(listKeys.map((k) => [k, /** @type {number[]} */ ([])]));
+        /** @type {Record<string, number[]>} */
+        const vRuns = Object.fromEntries(listKeys.map((k) => [k, /** @type {number[]} */ ([])]));
+        let reusedOk = true;
+        for (let r = 0; r < 3; r += 1) {
+          /** @type {Record<string, any>} */
+          const vOut = await lhTab.callModule(lhMod, "runVanillaListRound");
+          /** @type {Record<string, any>} */
+          const lOut = await lhTab.callModule(lhMod, "runListRound");
+          reusedOk = reusedOk && Boolean(lOut.reusedOk);
+          for (const k of listKeys) {
+            vRuns[k].push(Number(vOut[k]));
+            lRuns[k].push(Number(lOut[k]));
+          }
+        }
+        assert.equal(reusedOk, true, "lmn.list must reuse keyed DOM nodes across reorders");
+
+        const beforeHyd = await lhTab.snapshotMetrics();
+        /** @type {{ elapsedMs: number, count: number, remainingSlots: number }} */
+        const hyd = await lhTab.callModule(lhMod, "runHydration", HYD_COUNT);
+        const afterHyd = await lhTab.snapshotMetrics();
+        await lhTab.closeTab();
+
+        assert.equal(hyd.remainingSlots, 0, "SSR hydration must consume all [data-lmn] attributes");
+        const nodeDelta = afterHyd.Nodes - beforeHyd.Nodes;
+        assert.ok(nodeDelta <= 0, `SSR hydration must not recreate DOM nodes (delta=${nodeDelta})`);
+
+        /** @param {number[]} arr */
+        const median = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)] ?? 0;
+        /** @param {string} workload @param {string} key @param {string} detail */
+        const makeRow = (workload, key, detail) => {
+          const lMs = median(lRuns[key]);
+          const vMs = median(vRuns[key]);
+          return {
+            Workload: workload,
+            lmnop: `${lMs.toFixed(2)} ms`,
+            Vanilla: `${vMs.toFixed(2)} ms`,
+            Ratio: `${(lMs / Math.max(vMs, 0.1)).toFixed(2)}x`,
+            Detail: detail,
+          };
+        };
+
+        const lhRows = [
+          makeRow("lmn.list: mount1k", "mount1k", "1,000 keyed rows (DocumentFragment)"),
+          makeRow("lmn.list: swapEnds (1k)", "swapEnds", "2-node outer swap fast-path"),
+          makeRow("lmn.list: reverse1k", "reverse1k", "worst-case LIS reorder"),
+          makeRow("lmn.list: shuffle1k (seeded)", "shuffle1k", "LIS minimal insertBefore moves"),
+          makeRow("lmn.list: filter20% (1k -> 200)", "filter20", "keyed node reuse verified"),
+          makeRow("lmn.list: clear", "clear", "textContent fast-clear"),
+          {
+            Workload: `ssr -> lmn hydrate (${HYD_COUNT.toLocaleString()} cards)`,
+            lmnop: `${Math.round((HYD_COUNT / hyd.elapsedMs) * 1000).toLocaleString()} cards/s`,
+            Vanilla: "—",
+            Ratio: "—",
+            Detail: `${hyd.elapsedMs.toFixed(1)} ms | Nodes=${nodeDelta >= 0 ? `+${nodeDelta}` : nodeDelta}`,
+          },
+        ];
+
+        listHydMd = recordReport({
+          title: "bench-lmnop-lmn: list & hydration",
+          columns: ["Workload", "lmnop", "Vanilla", "Ratio", "Detail"],
+          align: ["left", "right", "right", "right", "left"],
+          codeCols: ["lmnop", "Vanilla", "Ratio", "Detail"],
+          rows: lhRows,
         });
       });
     });
 
     writeFragment(
       "bench-lmnop-lmn.md",
-      `#### Core DOM & Race Storm\n\n${lmnMd}\n\n#### Krausest DOM Benchmark\n\n${krausestMd}`,
+      `#### Core DOM & Race Storm\n\n${lmnMd}\n\n#### Krausest DOM Benchmark\n\n${krausestMd}\n\n#### Keyed List & SSR Hydration\n\n${listHydMd}`,
     );
   });
 });

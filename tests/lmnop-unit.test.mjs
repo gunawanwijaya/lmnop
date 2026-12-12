@@ -1,7 +1,9 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
+import { collectTargetPaths, hopChildPath } from "../src/lmn.js";
 import { op, ssr } from "../src/lmnop.js";
+import { lmn as ssrLmn } from "../src/ssr.js";
 import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
 
 /** @param {number} seed */
@@ -68,6 +70,8 @@ function lmnBrowserUnit({ lmn, op }) {
 
     async symbolAttrsTextNodeReuseAndEventTeardown() {
       const icon = lmn("#icon-bolt", { class: "ic", width: 16 });
+      const symEl = /** @type {Element} */ (document.getElementById("icon-bolt"));
+      assertEq(lmn(symEl).tagName.toLowerCase(), "svg");
       assertEq(icon.namespaceURI, "http://www.w3.org/2000/svg");
       assertEq(icon.querySelector("use")?.getAttribute("href"), "#icon-bolt");
 
@@ -99,6 +103,7 @@ function lmnBrowserUnit({ lmn, op }) {
 
           const firstTextNode = card.firstChild;
           lmn(card, null, "mutated");
+          lmn([card], null, "mutated");
           assertEq(card.firstChild === firstTextNode, true, "reused TextNode");
           assertEq(card.textContent, "mutated");
 
@@ -129,6 +134,7 @@ function lmnBrowserUnit({ lmn, op }) {
       const heroA = lmn('<section class="hero">hi</section>');
       const heroB = lmn('<section class="hero">hi</section>', { class: "override" });
       assertEq(heroA.tagName, "SECTION");
+      assertEq(lmn("<x-item>hi</x-item>").tagName, "X-ITEM");
       assertEq(heroB.getAttribute("class"), "override");
 
       const topTpl1 = lmn(
@@ -179,6 +185,13 @@ function lmnBrowserUnit({ lmn, op }) {
         { a: "from-map" },
       );
       assertEq(combinedSeen, "from-map:1");
+      let liveSlotSeen = "";
+      lmn(lmn("div", null, [lmn("span", { "data-lmn": "k" }, "v")]), {
+        do(_e, { k }) {
+          liveSlotSeen = k[0].textContent ?? "";
+        },
+      });
+      assertEq(liveSlotSeen, "v");
     },
 
     async batchCloningAndSvgTableNamespaces() {
@@ -223,7 +236,23 @@ function lmnBrowserUnit({ lmn, op }) {
 
       const pair = lmn("#tpl-pair", null, { icon: [lmn("b", null, "*")] });
       assertEq(pair.querySelectorAll("i.ic > b").length, 2);
-      assertEq(lmn("#tpl-mixed").tagName, "DIV");
+      assertEq(lmn("#tpl-mixed", null, "extra").tagName, "DIV");
+      assertEq(
+        lmn(
+          '<b></b><i data-lmn="s"></i>',
+          {
+            do(_e, s) {
+              void s;
+            },
+          },
+          { s: "ok" },
+        ).tagName,
+        "DIV",
+      );
+      assertEq(
+        lmn("<div><i>1</i></div>", null, [lmn("u", null, "2")]).querySelectorAll("u").length,
+        1,
+      );
 
       const singleFrag = document.createDocumentFragment();
       singleFrag.append(document.createTextNode("  "), lmn("p", null, "frag-p"));
@@ -316,6 +345,112 @@ function lmnBrowserUnit({ lmn, op }) {
       const fTpl = /** @type {HTMLTemplateElement} */ (fDoc.getElementById("frame-tpl"));
       const clonedInFrame = lmn(fTpl, { "data-ok": true });
       assertEq(clonedInFrame.ownerDocument === fDoc, true);
+    },
+
+    async keyedListReconciler() {
+      let badThrew = false;
+      try {
+        lmn.list(
+          /** @type {any} */ (null),
+          [],
+          (x) => x,
+          () => lmn("li"),
+        );
+      } catch (e) {
+        badThrew = e instanceof TypeError;
+      }
+      assertEq(badThrew, true, "lmn.list null parent throws TypeError");
+
+      const ul = lmn("ul", null, "seed");
+      /** @param {{ id: number, v: string }} it */
+      const mk = (it) => lmn("li", { "data-id": it.id }, it.v);
+      /** @param {Element} el @param {{ id: number, v: string }} it */
+      const upd = (el, it) => {
+        lmn(el, null, it.v);
+      };
+      const keyOf = (/** @type {{ id: number }} */ it) => it.id;
+
+      // Fresh mount (clears seed text)
+      const rowA = { id: 1, v: "a" };
+      const rowB = { id: 2, v: "b" };
+      const rowC = { id: 3, v: "c" };
+      const rowD = { id: 4, v: "d" };
+      lmn.list(ul, [rowA, rowB, rowC, rowD], keyOf, mk, upd);
+      const n1 = ul.children[0];
+      const n2 = ul.children[1];
+      const n4 = ul.children[3];
+      assertEq(ul.textContent, "abcd");
+
+      // 2-node outer swap with interior mismatch ([4, 3, 2, 1]) + prefix/suffix 2-swap ([1, 4, 3, 2])
+      lmn.list(ul, [rowD, rowC, rowB, rowA], keyOf, mk, upd);
+      assertEq(ul.textContent, "dcba");
+      lmn.list(ul, [rowA, { id: 4, v: "D" }, rowC, { id: 2, v: "B" }], keyOf, mk, upd);
+      assertEq(ul.textContent, "aDcB");
+      assertEq(ul.children[0] === n1 && ul.children[1] === n4 && ul.children[3] === n2, true);
+
+      // Pure insertion in middle
+      lmn.list(
+        ul,
+        [rowA, { id: 4, v: "D" }, { id: 5, v: "e" }, rowC, { id: 2, v: "B" }],
+        keyOf,
+        mk,
+        upd,
+      );
+      assertEq(ul.textContent, "aDecB");
+
+      // Pure removal from middle
+      lmn.list(ul, [rowA, rowC, { id: 2, v: "B" }], keyOf, mk, upd);
+      assertEq(ul.textContent, "acB");
+
+      // General LIS reorder + new insertion + removal
+      lmn.list(
+        ul,
+        [
+          { id: 2, v: "b2" },
+          { id: 6, v: "f" },
+          { id: 1, v: "a2" },
+          { id: 7, v: "g" },
+          { id: 3, v: "c2" },
+        ],
+        keyOf,
+        mk,
+        upd,
+      );
+      assertEq(ul.textContent, "b2fa2gc2");
+      assertEq(ul.children[2] === n1, true, "reused keyed node across LIS");
+
+      // Reverse order LIS binary-search path ([3, 1, 7, 6, 2])
+      lmn.list(
+        ul,
+        [
+          { id: 3, v: "c3" },
+          { id: 1, v: "a3" },
+          { id: 7, v: "g2" },
+          { id: 6, v: "f2" },
+          { id: 2, v: "b3" },
+        ],
+        keyOf,
+        mk,
+        upd,
+      );
+      assertEq(ul.textContent, "c3a3g2f2b3");
+
+      // Complete disjoint replacement fast-path (reusedCount === 0)
+      lmn.list(
+        ul,
+        [
+          { id: 10, v: "x" },
+          { id: 11, v: "y" },
+        ],
+        keyOf,
+        mk,
+        upd,
+      );
+      assertEq(ul.textContent, "xy");
+
+      // Empty clear
+      lmn.list(ul, [], keyOf, mk, upd);
+      assertEq(ul.children.length, 0);
     },
 
     async consoleWarningsSerial() {
@@ -584,29 +719,29 @@ test("lmnop (unit)", async (t) => {
         );
         ssr.tpl("icon-star", '<symbol id="icon-star"><path d="M0 0"/></symbol>');
 
-        let card;
-        await op({ key: "ssr-job" }, ({ track }) => {
-          card = ssr("#product-card", {
+        let doRan = false;
+        const card = ssr(
+          "#product-card",
+          {
             id: "c-42",
             "data-ssr": true,
             "data-skip": false,
-            async do(el, { img, title, price }) {
-              assert.equal(el.getAttribute("id"), "c-42");
-              track(
-                Promise.resolve().then(() => {
-                  ssr(img, { src: '/a.webp?x=1&y="2"' });
-                  ssr(title, null, 'Es <script>alert("1")</script>');
-                  ssr(price, null, [ssr("#icon-star", { class: "ic" }), " Rp 18.000"]);
-                }),
-              );
+            "data-q": '/a.webp?x=1&y="2"',
+            do() {
+              doRan = true;
             },
-          });
-        });
+          },
+          {
+            title: 'Es <script>alert("1")</script>',
+            price: [ssr("#icon-star", { class: "ic" }), " Rp 18.000"],
+          },
+        );
+        assert.equal(doRan, false, "1-pass ssr ignores do()");
 
         const html = String(card);
         assert.match(
           html,
-          /^<article class="card" data-base="1" data-bare="yes" id="c-42" data-ssr>/,
+          /^<article class="card" data-base="1" data-bare="yes" id="c-42" data-ssr\b/,
         );
         assert.doesNotMatch(html, /data-skip/);
         assert.doesNotMatch(html, /<\/img>/);
@@ -618,7 +753,9 @@ test("lmnop (unit)", async (t) => {
           html,
           /<svg aria-hidden="true" class="ic"><use href="#icon-star"><\/use><\/svg>/,
         );
-        assert.equal(/** @type {any} */ (card).textContent.includes("Rp 18.000"), true);
+        assert.equal(html.includes("Rp 18.000"), true);
+        assert.match(html, /data-q="\/a\.webp\?x=1&amp;y=&quot;2&quot;"/);
+        assert.doesNotMatch(html, /\bdo=/);
 
         const sCard1 = ssr('<div><span data-lmn="badge"></span></div>');
         const sCard2 = ssr('<div><span data-lmn="badge"></span></div>');
@@ -654,8 +791,17 @@ test("lmnop (unit)", async (t) => {
         const p2 = ssr("div", null, [child]);
         assert.equal(String(p1), "<div></div>");
         assert.equal(String(p2), "<div><em>move-me</em></div>");
-        child.replaceWith(ssr("strong", null, "swapped"));
-        assert.equal(String(p2), "<div><strong>swapped</strong></div>");
+        assert.equal(ssrLmn, ssr);
+        const tree = { tag: "div", childNodes: [{ tag: "span", attr: "a", childNodes: [] }] };
+        const paths = collectTargetPaths(
+          tree,
+          (n) => Boolean(n.tag),
+          (n) => n.attr ?? null,
+          true,
+        );
+        assert.equal(hopChildPath(tree, paths[0].path), tree.childNodes[0]);
+        assert.equal(String(ssr(p1, null, "fast-one")), "<div>fast-one</div>");
+        assert.equal(String(ssr([p1], null, "fast-arr")[0]), "<div>fast-arr</div>");
 
         const warnings = [];
         const origWarn = console.warn;
@@ -936,6 +1082,80 @@ test("lmnop (unit)", async (t) => {
       },
     );
 
+    await t.test(
+      "positive/negative: op.computed pull memoization, cycle guard & ssr.stream",
+      async () => {
+        assert.throws(() => op.computed(/** @type {any} */ (null)), TypeError);
+
+        const ac = new AbortController();
+        const st = op.state({ a: 2, b: 3, unused: 0 }, { signal: ac.signal });
+        let evals = 0;
+        const sum = op.computed(
+          () => {
+            evals += 1;
+            return st.a + st.b;
+          },
+          { signal: ac.signal },
+        );
+        const parity = op.computed(() => (sum() % 2 === 0 ? "even" : "odd"));
+
+        assert.equal(evals, 0, "lazy before first read");
+        let seen = "";
+        const stop = op.bind(() => {
+          seen = `${sum()}:${parity()}`;
+        });
+        assert.equal(evals, 1);
+        assert.equal(seen, "5:odd");
+
+        // Multiple reads while clean hit cache
+        assert.equal(sum(), 5);
+        assert.equal(evals, 1);
+
+        st.a = 4;
+        st.b = 1; // sum is still 5!
+        await Promise.resolve();
+        assert.equal(evals, 2);
+        assert.equal(seen, "5:odd");
+
+        // Scoped ctx.computed + circular computed guard
+        await op({ state: { x: 10 } }, ({ state, computed }) => {
+          const dbl = computed(() => state.x * 2);
+          assert.equal(dbl(), 20);
+          /** @type {any} */
+          let cyc;
+          cyc = computed(() => cyc() + 1);
+          assert.throws(() => cyc(), RangeError);
+        });
+
+        parity.dispose();
+        parity.dispose();
+        assert.equal(parity(), "odd");
+        stop();
+        ac.abort();
+
+        // ssr.stream progressive chunks (functions, promises, arrays, iterables, async generators)
+        async function* bodyGen() {
+          yield ssr("li", null, "one");
+          yield Promise.resolve(ssr("li", null, "two"));
+        }
+        const chunks = [];
+        for await (const c of ssr.stream(() => [
+          "<!doctype html>",
+          [null, false, 42, new Set(["-ok-"])],
+          bodyGen(),
+        ])) {
+          chunks.push(c);
+        }
+        assert.equal(chunks.join(""), "<!doctype html>42-ok-<li>one</li><li>two</li>");
+
+        await assert.rejects(async () => {
+          for await (const _ of ssr.stream({ badObj: true })) {
+            // throws
+          }
+        }, TypeError);
+      },
+    );
+
     await t.test("edge: dispose.mute(), debounce, and custom schedule", async () => {
       const st = op.state({ a: 1, b: "x" });
       let selfRuns = 0;
@@ -1014,14 +1234,11 @@ test("lmnop (unit)", async (t) => {
       '<template><article class="ssr-card"><h3 data-lmn="title"></h3><span data-lmn="price"></span></article></template>',
     );
     const serverHtml = String(
-      ssr("#ssr-card", {
-        id: "hydrated-card-1",
-        "data-ssr": true,
-        do(_el, { title, price }) {
-          ssr(title, null, "Kopi Tubruk");
-          ssr(price, null, "Rp 15.000");
-        },
-      }),
+      ssr(
+        "#ssr-card",
+        { id: "hydrated-card-1", "data-ssr": true },
+        { title: "Kopi Tubruk", price: "Rp 15.000" },
+      ),
     );
 
     const pages = {
@@ -1050,7 +1267,7 @@ test("lmnop (unit)", async (t) => {
     };
 
     await withBrowser(pages, async ({ openTab }) => {
-      const tab = await openTab("/lmn.html", { coverageInclude: /^\/src\/lmn\.js$/ });
+      const tab = await openTab("/lmn.html", { coverageInclude: /^\/src\/dom\.js$/ });
       await runCdpUnits(t, tab, "/__cdp/lmn.mjs", [
         ["negative: source validation & batch guards", "sourceValidationAndBatchGuards"],
         [
@@ -1066,15 +1283,19 @@ test("lmnop (unit)", async (t) => {
           "positive/edge: shimmer hydration & cross-realm iframe",
           "shimmerHydrationAndCrossRealmIframe",
         ],
+        [
+          "positive/edge: lmn.list keyed reconciler (swap, LIS, replace & clear)",
+          "keyedListReconciler",
+        ],
         ["negative: console.warn guards on invalid children & attrs", "consoleWarningsSerial"],
       ]);
 
       const cov = await tab.closeTab();
-      const stats = cov["src/lmn.js"];
-      assert.ok(stats, "Expected V8 coverage entry for src/lmn.js");
+      const stats = cov["src/dom.js"];
+      assert.ok(stats, "Expected V8 coverage entry for src/dom.js");
       assert.ok(
         stats.linePct >= 95 && stats.funcPct >= 95 && stats.branchPct >= 90,
-        `src/lmn.js coverage below gate: lines=${stats.linePct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
+        `src/dom.js coverage below gate: lines=${stats.linePct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
       );
     });
   });

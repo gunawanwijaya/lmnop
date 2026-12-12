@@ -85,13 +85,14 @@ export function verifyExertRules(stagedOnly = false) {
     throw new Error("[X01] extensions/ must remain dangling (excluded from package.json files)");
   }
 
-  // Layer 1 (Kernel): lmn, op, ssr must have 0 cross-imports and 0 Node builtins
-  for (const mod of ["src/lmn.js", "src/op.js", "src/ssr.js"]) {
+  // Layer 1 (Kernel): lmn & op are zero-import; dom & ssr may import ./lmn.js only; 0 Node builtins
+  for (const mod of ["src/lmn.js", "src/dom.js", "src/op.js", "src/ssr.js"]) {
     const code = readFileSync(resolve(ROOT, mod), "utf8");
-    if (/^\s*import\s+.*from\s+/m.test(code)) {
-      throw new Error(
-        `[X01] Import detected inside kernel ${mod}; lmn, op, and ssr must stay zero-import.`,
-      );
+    const allowCore = mod === "src/dom.js" || mod === "src/ssr.js";
+    for (const m of code.matchAll(/^\s*import\s+.*from\s+["']([^"']+)["']/gm)) {
+      if (!allowCore || m[1] !== "./lmn.js") {
+        throw new Error(`[X01] Disallowed import "${m[1]}" inside kernel ${mod}.`);
+      }
     }
     if (/from\s+["']node:|\bprocess\.|\bBuffer\b/.test(code)) {
       throw new Error(`[X02] Node-only builtin/global detected inside browser-safe ${mod}.`);
@@ -111,7 +112,7 @@ export function verifyExertRules(stagedOnly = false) {
 
   const arCode = readFileSync(resolve(ROOT, "layar/src/ar.js"), "utf8");
   if (
-    /lmn\.js["']/.test(arCode) ||
+    /(?:lmn|dom)\.js["']/.test(arCode) ||
     /\b(window\.|document\.|HTMLElement|customElements|ResizeObserver)\b/.test(arCode)
   ) {
     throw new Error("[X01] layar/src/ar.js must remain zero-DOM.");
@@ -133,7 +134,7 @@ export function verifyExertRules(stagedOnly = false) {
           throw new Error(`[X01] Cross-import to vis detected inside davis/src/${file}.`);
         }
         if (
-          /lmn\.js["']/.test(code) ||
+          /(?:lmn|dom)\.js["']/.test(code) ||
           /\b(window\.|document\.|HTMLElement|customElements|ResizeObserver)\b/.test(code)
         ) {
           throw new Error(`[X01] davis/src/${file} must remain zero-DOM.`);

@@ -17,16 +17,16 @@
       "types": "./src/lmnop.d.ts",
       "import": "./src/lmnop.js"
     },
-    "./lmn": {
-      "types": "./src/lmnop.d.ts",
-      "import": "./src/lmn.js"
+    "./dom": {
+      "types": "./src/dom.d.ts",
+      "import": "./src/dom.js"
     },
     "./op": {
-      "types": "./src/lmnop.d.ts",
+      "types": "./src/op.d.ts",
       "import": "./src/op.js"
     },
     "./ssr": {
-      "types": "./src/lmnop.d.ts",
+      "types": "./src/ssr.d.ts",
       "import": "./src/ssr.js"
     },
     "./layar": {
@@ -71,9 +71,9 @@
     "sync": "node scripts/sync-readme.mjs --write",
     "verify": "node scripts/hooks.mjs verify",
     "test": "node --test tests/*-unit.test.mjs",
-    "test:cov": "node tests/_lib.test.mjs --clean && (CDP_COV_SUMMARY=1 node --test --experimental-test-coverage --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-include=\"layar/src/ar.js\" --test-coverage-include=\"davis/src/da*.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*-unit.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "test:cov": "node tests/_lib.test.mjs --clean && (CDP_COV_SUMMARY=1 node --test --experimental-test-coverage --test-coverage-include=\"src/lmn.js\" --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-include=\"layar/src/ar.js\" --test-coverage-include=\"davis/src/da*.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*-unit.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "size": "node tests/node-all-size.bench.mjs",
-    "bench": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/*-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "bench": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test --test-concurrency=1 tests/*-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "bench:lmnop": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/lmnop-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "bench:layar": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/layar-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "bench:davis": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/davis-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
