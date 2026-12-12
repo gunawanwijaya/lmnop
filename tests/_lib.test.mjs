@@ -155,8 +155,8 @@ export function printReportTable({ title, columns, rows, align = [], verdict }) 
     const m = val.match(/^([+-]?\d+(?:\.\d+)?)%$/);
     if (!m) return `\x1b[2m${padded}\x1b[0m`;
     const pct = Number(m[1]);
-    if (pct > 15) return `\x1b[32m${padded}\x1b[0m`;
-    if (pct < -15) return `\x1b[31m${padded}\x1b[0m`;
+    if (pct > 10) return `\x1b[32m${padded}\x1b[0m`;
+    if (pct < -10) return `\x1b[31m${padded}\x1b[0m`;
     return `\x1b[2m${padded}\x1b[0m`;
   };
 

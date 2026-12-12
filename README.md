@@ -823,15 +823,15 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 <!-- bench-lmnop-op.md -->
 | Workload                                         |          Throughput |   Elapsed | Detail                        |
 | :----------------------------------------------- | ------------------: | --------: | :---------------------------- |
-| 1. Wide fan-out (1->1000 x 50)                   |   `4,041,437 upd/s` | `12.4 ms` | `sink=1275000`                |
-| 2. Diamond coalescing (4->1 x 2000)              |   `447,317 ticks/s` |  `4.5 ms` | `evals=2000/2000, last=20000` |
-| 3. Dynamic branch switch (5000 ticks)            | `1,430,851 ticks/s` |  `3.5 ms` | `last=5000`                   |
-| 4. Scope create/bind/abort (5000)                |     `160,763 ops/s` | `31.1 ms` | `heapDelta=10.53 MiB`         |
-| 5. Keyed race storm (5000 ops, 4 lanes)          |     `250,483 ops/s` | `20.0 ms` | `stale=0`                     |
-| 6. Derived memo skip (1000 x 100)                |   `5,294,510 chk/s` | `18.9 ms` | `applies=199/199`             |
-| 7. Standalone state/bind/dispose (10000)         |   `2,656,783 ops/s` |  `3.8 ms` | `heapDelta=-12.15 MiB`        |
-| 8. op.computed deep chain (100-deep x 1000)      |    `49,007 ticks/s` | `20.4 ms` | `last=1100`                   |
-| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `53,753 ticks/s` | `18.6 ms` | `applies=4000`                |
+| 1. Wide fan-out (1->1000 x 50)                   |   `3,780,529 upd/s` | `13.2 ms` | `sink=1275000`                |
+| 2. Diamond coalescing (4->1 x 2000)              |   `717,180 ticks/s` |  `2.8 ms` | `evals=2000/2000, last=20000` |
+| 3. Dynamic branch switch (5000 ticks)            | `1,089,926 ticks/s` |  `4.6 ms` | `last=5000`                   |
+| 4. Scope create/bind/abort (5000)                |     `252,432 ops/s` | `19.8 ms` | `heapDelta=8.50 MiB`          |
+| 5. Keyed race storm (5000 ops, 4 lanes)          |     `227,438 ops/s` | `22.0 ms` | `stale=0`                     |
+| 6. Derived memo skip (1000 x 100)                |   `4,708,776 chk/s` | `21.2 ms` | `applies=199/199`             |
+| 7. Standalone state/bind/dispose (10000)         |   `2,806,052 ops/s` |  `3.6 ms` | `heapDelta=-12.25 MiB`        |
+| 8. op.computed deep chain (100-deep x 1000)      |    `52,376 ticks/s` | `19.1 ms` | `last=1100`                   |
+| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `58,468 ticks/s` | `17.1 ms` | `applies=4000`                |
 <!-- /bench-lmnop-op.md -->
 
 ### 3. Standalone `ssr` Serialization & Async Hydration (`bench-lmnop-ssr.md`)
@@ -839,11 +839,11 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 <!-- bench-lmnop-ssr.md -->
 | Workload                                     |          Throughput |   Elapsed | Detail                      |
 | :------------------------------------------- | ------------------: | --------: | :-------------------------- |
-| 1. Template table render (1000 rows x 10)    |  `1,386,455 rows/s` |  `7.2 ms` | `bytes=135,703`             |
-| 2. Clean text tree (10,000 nodes)            | `2,070,445 nodes/s` |  `4.8 ms` | `bytes=648,899`             |
-| 3. XSS-escaped tree (10,000 nodes)           |   `851,057 nodes/s` | `11.8 ms` | `bytes=1,238,899`           |
-| 4. Async op + ssr track() (2,000 reqs)       |     `273,081 req/s` |  `7.3 ms` | `bytes=105`                 |
-| 5. ssr.stream() progressive TTFB (1000 rows) |    `865,351 rows/s` |  `1.2 ms` | `ttfb=0.00ms, bytes=67,810` |
+| 1. Template table render (1000 rows x 10)    |  `1,207,905 rows/s` |  `8.3 ms` | `bytes=135,703`             |
+| 2. Clean text tree (10,000 nodes)            | `1,482,416 nodes/s` |  `6.7 ms` | `bytes=648,899`             |
+| 3. XSS-escaped tree (10,000 nodes)           |   `623,615 nodes/s` | `16.0 ms` | `bytes=1,238,899`           |
+| 4. Async op + ssr track() (2,000 reqs)       |     `242,788 req/s` |  `8.2 ms` | `bytes=105`                 |
+| 5. ssr.stream() progressive TTFB (1000 rows) |    `561,193 rows/s` |  `1.8 ms` | `ttfb=0.02ms, bytes=67,810` |
 <!-- /bench-lmnop-ssr.md -->
 
 ### 4. Standalone `ar` Async State Relay & Pool (`bench-layar-ar.md`)
@@ -865,10 +865,10 @@ All tables below are generated and verified 1:1 from `node_modules/.cache/lmnop/
 | Phase                                 |       Throughput |    Elapsed |  Nodes | Listeners |     Heap | Layouts |
 | :------------------------------------ | ---------------: | ---------: | -----: | --------: | -------: | ------: |
 | 0. Baseline (idle)                    |                — |          — |      7 |         0 | 0.53 MiB |       0 |
-| 1. Burst prepend (25,000 rows)        |  `28,441 rows/s` | `879.0 ms` | 175008 |         0 | 0.62 MiB |       1 |
-| 2. async do(el) stream (100,000 rows) | `716,332 rows/s` | `139.6 ms` |  35008 |         1 | 1.11 MiB |       2 |
-| 3. State + do() click (10,000x10)     |  `688,705 upd/s` | `145.2 ms` |  20007 |     10001 | 6.58 MiB |       1 |
-| 4. Async race storm (2,500 ops)       |   `43,253 ops/s` |  `57.8 ms` |      8 |         3 | 0.82 MiB |       2 |
+| 1. Burst prepend (25,000 rows)        |  `25,720 rows/s` | `972.0 ms` | 175008 |         0 | 1.17 MiB |       1 |
+| 2. async do(el) stream (100,000 rows) | `682,128 rows/s` | `146.6 ms` |  35008 |         1 | 1.11 MiB |       2 |
+| 3. State + do() click (10,000x10)     |  `640,205 upd/s` | `156.2 ms` |  20007 |     10001 | 6.57 MiB |       1 |
+| 4. Async race storm (2,500 ops)       |   `33,333 ops/s` |  `75.0 ms` |      8 |         3 | 0.82 MiB |       2 |
 | 5. Post-teardown + GC                 |                — |          — |      7 |         0 | 0.80 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
@@ -877,28 +877,28 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
 | Operation        |       lmnop |     Vanilla |   Ratio |
 | :--------------- | ----------: | ----------: | ------: |
-| `create1k`       |  `19.20 ms` |  `19.20 ms` | `1.00x` |
-| `replace1k`      |  `20.50 ms` |  `21.10 ms` | `0.97x` |
-| `partialUpdate`  |  `16.90 ms` |  `16.80 ms` | `1.01x` |
-| `selectRow`      |  `16.70 ms` |  `17.00 ms` | `0.98x` |
-| `swapRows`       |  `16.70 ms` |  `16.70 ms` | `1.00x` |
-| `removeRow`      |  `16.70 ms` |  `16.70 ms` | `1.00x` |
-| `append1k`       |  `21.60 ms` |  `22.20 ms` | `0.97x` |
-| `clear`          |  `16.60 ms` |  `16.90 ms` | `0.98x` |
-| `create10k`      | `219.50 ms` | `201.30 ms` | `1.09x` |
-| `Geometric mean` |           — |           — | `1.00x` |
+| `create1k`       |  `15.60 ms` |  `17.40 ms` | `0.90x` |
+| `replace1k`      |  `17.10 ms` |  `17.90 ms` | `0.96x` |
+| `partialUpdate`  |   `1.90 ms` |   `2.60 ms` | `0.73x` |
+| `selectRow`      |   `0.10 ms` |   `0.00 ms` | `1.00x` |
+| `swapRows`       |   `1.40 ms` |   `1.30 ms` | `1.08x` |
+| `removeRow`      |   `1.10 ms` |   `1.40 ms` | `0.79x` |
+| `append1k`       |  `19.40 ms` |  `17.10 ms` | `1.13x` |
+| `clear`          |   `3.30 ms` |   `3.00 ms` | `1.10x` |
+| `create10k`      | `190.50 ms` | `181.90 ms` | `1.05x` |
+| `Geometric mean` |           — |           — | `0.96x` |
 
 #### Keyed List & SSR Hydration
 
 | Workload                         |            lmnop |    Vanilla |   Ratio | Detail                                |
 | :------------------------------- | ---------------: | ---------: | ------: | :------------------------------------ |
-| lmn.list: mount1k                |       `20.20 ms` | `20.70 ms` | `0.98x` | `1,000 keyed rows (DocumentFragment)` |
-| lmn.list: swapEnds (1k)          |       `16.90 ms` | `16.80 ms` | `1.01x` | `2-node outer swap fast-path`         |
-| lmn.list: reverse1k              |       `16.80 ms` | `17.10 ms` | `0.98x` | `worst-case LIS reorder`              |
-| lmn.list: shuffle1k (seeded)     |       `17.20 ms` | `16.80 ms` | `1.02x` | `LIS minimal insertBefore moves`      |
-| lmn.list: filter20% (1k -> 200)  |       `16.80 ms` | `16.70 ms` | `1.01x` | `keyed node reuse verified`           |
-| lmn.list: clear                  |       `16.90 ms` | `16.70 ms` | `1.01x` | `textContent fast-clear`              |
-| ssr -> lmn hydrate (2,000 cards) | `88,106 cards/s` |          — |       — | <code>22.7 ms &#124; Nodes=+0</code>  |
+| lmn.list: mount1k                |       `14.30 ms` | `12.30 ms` | `1.16x` | `1,000 keyed rows (DocumentFragment)` |
+| lmn.list: swapEnds (1k)          |        `0.70 ms` |  `0.60 ms` | `1.17x` | `2-node outer swap fast-path`         |
+| lmn.list: reverse1k              |       `12.00 ms` | `14.00 ms` | `0.86x` | `worst-case LIS reorder`              |
+| lmn.list: shuffle1k (seeded)     |       `14.10 ms` | `14.20 ms` | `0.99x` | `LIS minimal insertBefore moves`      |
+| lmn.list: filter20% (1k -> 200)  |        `3.70 ms` |  `5.20 ms` | `0.71x` | `keyed node reuse verified`           |
+| lmn.list: clear                  |        `1.10 ms` |  `1.20 ms` | `0.92x` | `textContent fast-clear`              |
+| ssr -> lmn hydrate (2,000 cards) | `60,976 cards/s` |          — |       — | <code>32.8 ms &#124; Nodes=+0</code>  |
 <!-- /bench-lmnop-lmn.md -->
 
 ### 6. Headless Chromium CDP: Spatial Stage `lay` + `ar` (`bench-layar-lay.md`)

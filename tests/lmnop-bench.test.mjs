@@ -31,7 +31,8 @@ const formatMiB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
  * @param {number} [rounds]
  * @returns {Promise<T>}
  */
-async function benchMedian(fn, rounds = 3) {
+async function benchMedian(fn, rounds = 7) {
+  await fn();
   await fn();
   /** @type {T[]} */
   const samples = [];
@@ -523,10 +524,10 @@ function krausestBrowserBench({ lmn, op }) {
 
   /** @param {() => void} fn */
   const measure = async (fn) => {
-    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    await nextPaint();
     const t0 = performance.now();
     fn();
-    await nextPaint();
+    void document.body.offsetHeight;
     return performance.now() - t0;
   };
 
@@ -574,10 +575,10 @@ function listAndHydrationBrowserBench({ lmn }) {
 
   /** @param {() => void} fn */
   const measure = async (fn) => {
-    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    await nextPaint();
     const t0 = performance.now();
     fn();
-    await nextPaint();
+    void document.body.offsetHeight;
     return performance.now() - t0;
   };
 
