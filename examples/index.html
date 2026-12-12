@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop — Full Suite Showcase (lmnop + layar + davis)</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="bar">
+        <span class="meta"
+          >Live combined stage: <code>lmn</code> + <code>op</code> + <code>ssr</code> +
+          <code>lay</code> + <code>ar</code> + <code>da</code> + <code>vis</code></span
+        >
+        <select id="region" class="push-end">
+          <option value="id-jkt">id-jkt</option>
+          <option value="sg-sin">sg-sin</option>
+          <option value="us-sjc">us-sjc</option>
+        </select>
+        <button id="refresh" type="button">Refresh Stage</button>
+      </div>
+
+      <div id="stage-mount"></div>
+    </main>
+
+    <script type="module">
+    import { da, vis } from "../davis/src/davis.js";
+    import { ar, lay } from "../layar/src/layar.js";
+    import { ssr } from "../src/lmnop.js";
+
+    ar.limit(4);
+
+    // Pre-render an SSR summary badge (zero DOM) to hydrate inside the `ssrPane`
+    const ssrBadgeHtml = String(
+      ssr("div", { id: "suite-ssr-badge", "data-ssr": true }, [
+        ssr("strong", { "data-lmn": "label" }, "SSR Ready"),
+        " · ",
+        ssr("span", { "data-lmn": "region" }, "id-jkt"),
+      ]),
+    );
+
+    const stage = lay(
+      {
+        views: {
+          suite: {
+            $display: "grid",
+            pill: { index: 0, showLatency: true },
+            ssrPane: { index: 1 },
+            chart: { index: 2 },
+            telemetry: { index: 3 },
+          },
+        },
+        panes: {
+          // 1. layar remote dangling extension
+          pill: {
+            use: "/extensions/layar/heartbeat-pill.js",
+            state: { service: "id-jkt", up: true, rps: 120 },
+          },
+          // 2. ssr -> lmn hydration + op reactive bind
+          ssrPane: {
+            use: ({ lmn, scope, bind }) => {
+              const wrap = lmn("div");
+              wrap.innerHTML = ssrBadgeHtml;
+              const badge = wrap.firstElementChild;
+              lmn(badge, {
+                "data-hydrated": true,
+                do(_el, { label, region }) {
+                  lmn(label, null, "Hydrated via lmn()");
+                  bind(
+                    () => scope.region,
+                    (r) => lmn(region, null, String(r)),
+                  );
+                },
+              });
+              return lmn("div", null, [badge, lmn("pre", null, ssrBadgeHtml)]);
+            },
+          },
+          // 3. davis: da() streaming DAG -> vis.area()
+          chart: {
+            use: ({ lmn, scope, bind }) => {
+              const host = lmn("div");
+              bind(() => {
+                const seed = scope.region === "id-jkt" ? 1 : scope.region === "sg-sin" ? 2 : 3;
+                const rows = Array.from({ length: 180 }, (_, i) => ({
+                  t: i,
+                  v: 40 + seed * 15 + Math.sin(i * 0.1 + seed) * 18,
+                }));
+                const plan = da(
+                  {
+                    version: 1,
+                    nodes: {
+                      s: { op: "source", bind: "rows" },
+                      w: {
+                        op: "window",
+                        from: "s",
+                        size: 12,
+                        step: 1,
+                        cols: { lo: ["min", "$v"], hi: ["max", "$v"] },
+                      },
+                      p: { op: "pack", from: "w", cols: ["t", "lo", "hi"] },
+                    },
+                    outputs: { out: "p" },
+                  },
+                  { sources: { rows } },
+                );
+                host.replaceChildren(
+                  vis.area(plan.stream("out"), { label: `da -> vis.area (${scope.region})` }),
+                );
+              });
+              return host;
+            },
+          },
+          // 4. davis: vis self-telemetry stream
+          telemetry: {
+            use: ({ signal }) =>
+              vis.line(vis.telemetry.stream({ metric: "points", signal }), {
+                label: "vis.telemetry (points retained)",
+                windowX: 25,
+              }),
+          },
+        },
+      },
+      {
+        $scope: ar.url(undefined, { region: "id-jkt" }),
+        pill: ar(
+          async ({ scope }) => ({
+            service: scope.region,
+            up: true,
+            rps: 90 + Math.random() * 60,
+          }),
+          { every: 3000, jitter: 0.1 },
+        ),
+      },
+      { view: "suite", scope: { region: "id-jkt" } },
+    );
+
+    document.getElementById("stage-mount").replaceChildren(stage);
+    const regionSel = /** @type {HTMLSelectElement} */ (document.getElementById("region"));
+    regionSel.value = stage.scope.region || "id-jkt";
+    regionSel.addEventListener("change", () => {
+      stage.scope.region = regionSel.value;
+    });
+    document.getElementById("refresh").addEventListener("click", () => void stage.refresh());
+    </script>
+  </body>
+</html>

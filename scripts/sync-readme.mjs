@@ -7,6 +7,7 @@ import { CACHE_ROOT, ensureFragmentsDir, FRAGMENTS_DIR } from "./paths.mjs";
 
 const ROOT = process.cwd();
 const README_PATH = resolve(ROOT, "README.md");
+const QUALITY_PATH = resolve(ROOT, "QUALITY.md");
 const EXERT_PATH = resolve(ROOT, ".exert.jsonl");
 const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/node-all-size.bench.mjs");
 
@@ -111,29 +112,25 @@ function generateRepoFragments() {
     };
   });
   writeFragment(
-    "exports.md",
+    "doc-exports.md",
     renderMarkdownTable(["Import Specifier", "Runtime Entry", "Type Declarations"], exportRows),
   );
 
-  const kernelDts = readFileSync(resolve(ROOT, "src/lmnop.d.ts"), "utf8");
-  writeFragment(
-    "definitions.md",
-    renderMarkdownTable(
-      ["Symbol", "Kind", "Signature", "Description"],
-      parseDefinitions(kernelDts, "src/lmnop.d.ts"),
-    ),
-  );
-
-  const layarDtsPath = resolve(ROOT, "layar/src/layar.d.ts");
-  if (existsSync(layarDtsPath)) {
-    const layarDts = readFileSync(layarDtsPath, "utf8");
-    writeFragment(
-      "definitions-layar.md",
-      renderMarkdownTable(
-        ["Symbol", "Kind", "Signature", "Description"],
-        parseDefinitions(layarDts, "layar/src/layar.d.ts"),
-      ),
-    );
+  for (const [frag, rel] of [
+    ["doc-definitions-lmnop.md", "src/lmnop.d.ts"],
+    ["doc-definitions-layar.md", "layar/src/layar.d.ts"],
+    ["doc-definitions-davis.md", "davis/src/davis.d.ts"],
+  ]) {
+    const full = resolve(ROOT, rel);
+    if (existsSync(full)) {
+      writeFragment(
+        frag,
+        renderMarkdownTable(
+          ["Symbol", "Kind", "Signature", "Description"],
+          parseDefinitions(readFileSync(full, "utf8"), rel),
+        ),
+      );
+    }
   }
 
   const scriptsObj = /** @type {Record<string, string>} */ (pkg.scripts ?? {});
@@ -141,7 +138,82 @@ function generateRepoFragments() {
     Script: name === "prepare" ? "`npm install` (`prepare`)" : `\`npm run ${name}\``,
     Command: `\`${cmd}\``,
   }));
-  writeFragment("scripts.md", renderMarkdownTable(["Script", "Command"], scriptRows));
+  writeFragment("doc-scripts.md", renderMarkdownTable(["Script", "Command"], scriptRows));
+  generateUnitAuditFragments();
+}
+
+function generateUnitAuditFragments() {
+  const testDir = resolve(ROOT, "tests");
+  const nodeTestRe = /await\s+t\.test\(\s*["`]([^"`\n]+)["`]/g;
+  const cdpUnitRe =
+    /\[\s*["`]((?:positive|negative|edge)[^"`\n]+)["`]\s*,\s*["`][a-zA-Z0-9_]+["`]\s*,?\s*\]/g;
+
+  /** @param {string} name */
+  const categorize = (name) => {
+    const lower = name.toLowerCase();
+    /** @type {string[]} */
+    const tags = [];
+    if (
+      /negative|error|guard|invalid|unsafe|__proto__|missing|throw|reject|bad|abort|timeout|breaker/.test(
+        lower,
+      )
+    ) {
+      tags.push("Negative / Guard");
+    }
+    if (
+      /edge|race|storm|fuzz|cycle|cap|quota|stall|hwm|compaction|evict|flush|limit|preempt/.test(
+        lower,
+      )
+    ) {
+      tags.push("Edge / Race / Scale");
+    }
+    return tags.length ? tags.join(", ") : "Positive";
+  };
+
+  /** @type {Record<string, Array<Record<string, string>>>} */
+  const buckets = {
+    "unit-lmnop-op.md": [],
+    "unit-lmnop-ssr.md": [],
+    "unit-lmnop-lmn.md": [],
+    "unit-layar-ar.md": [],
+    "unit-layar-lay.md": [],
+    "unit-davis-da.md": [],
+    "unit-davis-vis.md": [],
+  };
+
+  for (const [domain, nodeSub, cdpSub] of [
+    ["lmnop", "op", "lmn"],
+    ["layar", "ar", "lay"],
+    ["davis", "da", "vis"],
+  ]) {
+    const file = `${domain}-unit.test.mjs`;
+    const full = resolve(testDir, file);
+    if (!existsSync(full)) continue;
+    const content = readFileSync(full, "utf8");
+
+    for (const m of content.matchAll(nodeTestRe)) {
+      const name = m[1].trim();
+      if (/\((Node|CDP)\)$/.test(name)) continue;
+      const key =
+        domain === "lmnop" && /\bssr\b/i.test(name)
+          ? "unit-lmnop-ssr.md"
+          : `unit-${domain}-${nodeSub}.md`;
+      buckets[key].push({ Runtime: "Node", Category: categorize(name), "Verified Case": name });
+    }
+
+    for (const m of content.matchAll(cdpUnitRe)) {
+      const name = m[1].trim();
+      buckets[`unit-${domain}-${cdpSub}.md`].push({
+        Runtime: "CDP",
+        Category: categorize(name),
+        "Verified Case": name,
+      });
+    }
+  }
+
+  for (const [frag, rows] of Object.entries(buckets)) {
+    writeFragment(frag, renderMarkdownTable(["Runtime", "Category", "Verified Case"], rows));
+  }
 }
 
 /**
@@ -218,80 +290,107 @@ export function syncReadme({ write, requireAllBenchmarks }) {
   }
 
   const markerRe = /<!--\s*([a-z0-9._-]+\.md)\s*-->([\s\S]*?)<!--\s*\/\1\s*-->/g;
+  const docs = [
+    { name: "README.md", path: README_PATH, content: readme, mutated },
+    ...(existsSync(QUALITY_PATH)
+      ? [
+          {
+            name: "QUALITY.md",
+            path: QUALITY_PATH,
+            content: readFileSync(QUALITY_PATH, "utf8"),
+            mutated: false,
+          },
+        ]
+      : []),
+  ];
+
   /** @type {Set<string>} */
-  const readmeMarkers = new Set();
-  for (const m of readme.matchAll(markerRe)) {
-    readmeMarkers.add(m[1]);
+  const allMarkers = new Set();
+  for (const doc of docs) {
+    for (const m of doc.content.matchAll(markerRe)) {
+      allMarkers.add(m[1]);
+    }
   }
 
   const diskFragments = readdirSync(fragDir).filter((f) => f.endsWith(".md"));
   for (const file of diskFragments) {
-    if (!readmeMarkers.has(file)) {
+    if (!allMarkers.has(file)) {
       throw new Error(
-        `[X08] Fragment "${file}" exists in fragments/ but README.md has no <!-- ${file} --><!-- /${file} --> marker.`,
+        `[X08] Fragment "${file}" exists in fragments/ but neither README.md nor QUALITY.md has a <!-- ${file} --><!-- /${file} --> marker.`,
       );
     }
   }
 
-  for (const markerName of readmeMarkers) {
-    const fragPath = resolve(fragDir, markerName);
-    const exists = existsSync(fragPath);
+  let totalVerified = 0;
+  for (const doc of docs) {
+    /** @type {Set<string>} */
+    const docMarkers = new Set();
+    for (const m of doc.content.matchAll(markerRe)) docMarkers.add(m[1]);
+    totalVerified += docMarkers.size;
 
-    if (!exists) {
-      if (requireAllBenchmarks) {
+    for (const markerName of docMarkers) {
+      const fragPath = resolve(fragDir, markerName);
+      const exists = existsSync(fragPath);
+
+      if (!exists) {
+        if (requireAllBenchmarks) {
+          throw new Error(
+            `[X08] Missing fragment "${markerName}". Run "npm run bench:all" before committing.`,
+          );
+        }
+        const blockMatch = doc.content.match(
+          new RegExp(
+            `<!--\\s*${markerName.replace(/\./g, "\\.")}\\s*-->([\\s\\S]*?)<!--\\s*/${markerName.replace(/\./g, "\\.")}\\s*-->`,
+          ),
+        );
+        if (!blockMatch?.[1]?.trim()) {
+          throw new Error(`[X08] Empty marker <!-- ${markerName} --> in ${doc.name}.`);
+        }
+        continue;
+      }
+
+      const body = readFileSync(fragPath, "utf8").trim();
+      if (!body) {
         throw new Error(
-          `[X08] Missing fragment "${markerName}". Run "npm run bench:all" before committing.`,
+          `[X08] Fragment "${markerName}" is empty (benchmark in progress or failed). Run the benchmark first.`,
         );
       }
-      const blockMatch = readme.match(
-        new RegExp(`<!--\\s*${markerName}\\s*-->([\\s\\S]*?)<!--\\s*/${markerName}\\s*-->`),
-      );
-      if (!blockMatch?.[1]?.trim()) {
-        throw new Error(`[X08] Empty marker <!-- ${markerName} --> in README.md.`);
+
+      const expectedBlock = `<!-- ${markerName} -->\n${body}\n<!-- /${markerName} -->`;
+      if (doc.content.includes(expectedBlock)) {
+        continue;
       }
-      continue;
-    }
 
-    const body = readFileSync(fragPath, "utf8").trim();
-    if (!body) {
-      throw new Error(
-        `[X08] Fragment "${markerName}" is empty (benchmark in progress or failed). Run the benchmark first.`,
+      const isDeterministic =
+        markerName.startsWith("doc-") ||
+        (markerName.startsWith("unit-") && markerName !== "unit-cover-cdp.md") ||
+        markerName === "bench-size.md";
+      if (!write && !isDeterministic) {
+        continue;
+      }
+
+      if (!write) {
+        throw new Error(
+          `[X08] ${doc.name} marker <!-- ${markerName} --> is out of sync with fragments/${markerName}. Run "npm run sync".`,
+        );
+      }
+
+      const replaceRe = new RegExp(
+        `<!--\\s*${markerName.replace(/\./g, "\\.")}\\s*-->[\\s\\S]*?<!--\\s*/${markerName.replace(/\./g, "\\.")}\\s*-->`,
       );
+      doc.content = doc.content.replace(replaceRe, () => expectedBlock);
+      doc.mutated = true;
+      mutated = true;
     }
 
-    const expectedBlock = `<!-- ${markerName} -->\n${body}\n<!-- /${markerName} -->`;
-    if (readme.includes(expectedBlock)) {
-      continue;
+    if (doc.mutated) {
+      writeFileSync(doc.path, doc.content, "utf8");
+      console.log(`[sync-readme] updated ${doc.name} from fragments/*.md`);
     }
-
-    const isDeterministic =
-      markerName === "exports.md" ||
-      markerName === "definitions.md" ||
-      markerName === "definitions-layar.md" ||
-      markerName === "scripts.md" ||
-      markerName === "bench-size.md";
-    if (!write && !isDeterministic) {
-      continue;
-    }
-
-    if (!write) {
-      throw new Error(
-        `[X08] README.md marker <!-- ${markerName} --> is out of sync with fragments/${markerName}. Run "npm run sync".`,
-      );
-    }
-
-    const replaceRe = new RegExp(
-      `<!--\\s*${markerName.replace(/\./g, "\\.")}\\s*-->[\\s\\S]*?<!--\\s*/${markerName.replace(/\./g, "\\.")}\\s*-->`,
-    );
-    readme = readme.replace(replaceRe, () => expectedBlock);
-    mutated = true;
   }
 
-  if (mutated) {
-    writeFileSync(README_PATH, readme, "utf8");
-    console.log("[sync-readme] updated README.md from fragments/*.md");
-  } else {
-    console.log(`[sync-readme] OK — ${readmeMarkers.size} markers verified.`);
+  if (!mutated) {
+    console.log(`[sync-readme] OK — ${totalVerified} markers verified.`);
   }
   return mutated;
 }
@@ -300,4 +399,34 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const write = process.argv.includes("--write");
   const requireAllBenchmarks = process.argv.includes("--strict") || write;
   syncReadme({ write, requireAllBenchmarks });
+}
+
+/**
+ * Replace named <!-- marker -->...<!-- /marker --> blocks inside a target markdown file.
+ * @param {string} filePath
+ * @param {Record<string, string>} blocks
+ */
+export function syncFileMarkers(filePath, blocks) {
+  let content = readFileSync(filePath, "utf8");
+  for (const [marker, body] of Object.entries(blocks)) {
+    const openTag = `<!-- ${marker} -->`;
+    const closeTag = `<!-- /${marker} -->`;
+    const startIdx = content.indexOf(openTag);
+    const endIdx = content.indexOf(closeTag);
+    if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) {
+      throw new Error(`Missing or malformed markers ${openTag} ... ${closeTag} in ${filePath}`);
+    }
+    const before = content.slice(0, startIdx + openTag.length);
+    const after = content.slice(endIdx);
+    content = `${before}\n${body.trim()}\n${after}`;
+  }
+  const biomeBin = resolve(
+    ROOT,
+    process.platform === "win32" ? "node_modules/.bin/biome.cmd" : "node_modules/.bin/biome",
+  );
+  const formatted = execFileSync(biomeBin, ["format", `--stdin-file-path=${filePath}`], {
+    input: content,
+    encoding: "utf8",
+  });
+  writeFileSync(filePath, formatted);
 }

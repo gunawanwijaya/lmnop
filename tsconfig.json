@@ -20,7 +20,7 @@
     "src/**/*.d.ts",
     "layar/src/**/*.js",
     "layar/src/**/*.d.ts",
-    "layar/widgets/**/*.js",
+    "extensions/**/*.js",
     "scripts/**/*.mjs",
     "tests/**/*.mjs"
   ]

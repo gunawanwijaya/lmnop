@@ -1,0 +1,1194 @@
+// @ts-check
+import assert from "node:assert/strict";
+import test from "node:test";
+import { da, OPEN_TAG, QUOTA_TAG } from "../davis/src/da.js";
+import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
+
+/**
+ * @param {{
+ *   da: typeof import("../davis/src/da.js").da,
+ *   vis: any,
+ *   lmn: typeof import("../src/lmnop.js").lmn,
+ * }} deps
+ */
+function visBrowserUnit({ da, vis, lmn }) {
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  /** @param {number} ms */
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const getGrid = () => {
+    let grid = /** @type {HTMLElement | null} */ (document.getElementById("vis-grid"));
+    if (!grid) {
+      const root = document.getElementById("root");
+      if (!root) throw new Error("Missing #root mount");
+      grid = /** @type {HTMLElement} */ (
+        lmn("div", {
+          id: "vis-grid",
+          style: "display:grid;grid-template-columns:repeat(3,320px);gap:8px",
+        })
+      );
+      lmn(root, null, [grid]);
+    }
+    return grid;
+  };
+
+  const n = 60;
+  const x = Float64Array.from({ length: n }, (_, i) => i);
+  const y = Float64Array.from({ length: n }, (_, i) => Math.sin(i * 0.2) * 50 + i);
+  const yCorr = Float64Array.from({ length: n }, (_, i) => i * 2.5 + 10);
+  const lo = Float64Array.from({ length: n }, (_, i) => y[i] - 5);
+  const hi = Float64Array.from({ length: n }, (_, i) => y[i] + 5);
+
+  /**
+   * @param {number} svgCeiling
+   * @param {number} maxInteractiveCharts
+   * @param {number} winX
+   */
+  const runRenderPass = async (svgCeiling, maxInteractiveCharts, winX) => {
+    const grid = getGrid();
+    vis.budget({
+      maxTotalPoints: 10_000_000,
+      maxInteractiveCharts,
+      maxInteractivePoints: 4000,
+      passivePoints: 256,
+      svgCeiling,
+      frameBudgetMs: 1000,
+    });
+    const sync = vis.syncCursor();
+    const cLine = vis.line(da.frame([x, y]), {
+      sync,
+      ...(winX ? { windowX: winX } : {}),
+      label: "line",
+    });
+    const cArea = vis.area(da.frame([x, lo, hi]), {
+      sync,
+      ...(winX ? { windowX: winX } : {}),
+      label: "area",
+    });
+    const cScatter = vis.scatter(da.frame([x, yCorr]), { label: "scatter" });
+    const cCandle = vis.candle(
+      da.frame([
+        x,
+        x.map((v) => v - 8),
+        x.map((v) => v - 3),
+        x,
+        x.map((v) => v + 3),
+        x.map((v) => v + 8),
+      ]),
+      { ...(winX ? { windowX: winX } : {}), label: "candle" },
+    );
+    const cBins = vis.bins(da.frame([y]), { label: "bins" });
+    const cPie = vis.pie(da.frame([[40, 35, 25]]), { labels: ["A", "B", "C"] });
+    const cPieFull = vis.pie(da.frame([[100]]), { labels: ["Solo"] });
+    const cSpans = vis.spans(
+      da.frame([
+        [0, 10, 20, 30],
+        [12, 12, 12, 15],
+        [0, 1, 2, 3],
+        [0, 2, 0, 1],
+      ]),
+    );
+    const cGrid = vis.grid(
+      da.frame(
+        [
+          [-1, 0, 1],
+          [0.5, -0.5, 2],
+        ],
+        { kind: "grid" },
+      ),
+    );
+    const all = [cLine, cArea, cScatter, cCandle, cBins, cPie, cPieFull, cSpans, cGrid];
+
+    lmn(grid, null, all);
+    await Promise.all(all.map((el) => el.done));
+    await raf();
+
+    for (const el of all) {
+      el.activate();
+      const stg = el.querySelector(".davis-vis-stage");
+      if (!stg) continue;
+      const r = stg.getBoundingClientRect();
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const mx = el === cPie ? cx + Math.min(r.width, r.height) * 0.3 : cx;
+      const my = cy;
+      stg.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 1, clientX: mx, clientY: my, bubbles: true }),
+      );
+      if (el === cLine) {
+        stg.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -120,
+            ctrlKey: true,
+            clientX: mx,
+            clientY: my,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        stg.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: -40, bubbles: true, cancelable: true }),
+        );
+        stg.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 2,
+            clientX: mx,
+            clientY: r.bottom - 6,
+            bubbles: true,
+          }),
+        );
+        stg.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 2,
+            clientX: mx - 20,
+            clientY: r.bottom - 6,
+            bubbles: true,
+          }),
+        );
+        stg.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 2,
+            clientX: mx - 20,
+            clientY: r.bottom - 6,
+            bubbles: true,
+          }),
+        );
+        stg.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 1,
+            clientX: mx,
+            clientY: my,
+            bubbles: true,
+          }),
+        );
+      }
+    }
+    await raf();
+    await raf();
+
+    cLine.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    cLine.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+    );
+    cGrid.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    cGrid.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await raf();
+
+    for (const [el, offX, offY] of /** @type {const} */ ([
+      [cGrid, 2, 2],
+      [cPie, 0.5, 0.5],
+      [cScatter, 0.05, 0.95],
+    ])) {
+      const stg = el.querySelector(".davis-vis-stage");
+      if (!stg) continue;
+      const r = stg.getBoundingClientRect();
+      stg.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          clientX: offX <= 1 ? r.left + r.width * offX : r.left + offX,
+          clientY: offY <= 1 ? r.top + r.height * offY : r.top + offY,
+          bubbles: true,
+        }),
+      );
+    }
+    await raf();
+
+    for (const el of all) {
+      el.querySelector(".davis-vis-stage")?.dispatchEvent(
+        new PointerEvent("pointerleave", { bubbles: true }),
+      );
+    }
+    cGrid.push(
+      da.frame(
+        [
+          [2, 0],
+          [0, -2],
+        ],
+        { kind: "grid" },
+      ),
+    );
+    await raf();
+    lmn(grid, null, []);
+    await wait(15);
+  };
+
+  return {
+    async svgSuiteAndInteractions() {
+      await runRenderPass(500, 10, 0);
+    },
+
+    async canvasSuiteAndInteractions() {
+      await runRenderPass(0, 10, 25);
+    },
+
+    async storeGovernorAndInputEdgeCases() {
+      const grid = getGrid();
+      vis.budget({
+        maxTotalPoints: 10_000_000,
+        maxInteractiveCharts: 3,
+        maxInteractivePoints: 4096,
+        passivePoints: 256,
+        svgCeiling: 0,
+        frameBudgetMs: 16,
+      });
+
+      const ctrl = new AbortController();
+      const cGrow = vis.line(
+        da.frame([
+          [0, 1, 2],
+          [1, 2, 3],
+        ]),
+        { windowX: 200 },
+      );
+      const cNull = vis.line(null, { windowX: 200 });
+      const cFlat = vis.line(
+        da.frame([
+          [0, 1, 2],
+          [5, 5, 5],
+        ]),
+        { windowX: 100 },
+      );
+      const cScales = vis.line(
+        da.frame([
+          [0, 1, 2, 3],
+          [2e9, 5e6, 5e4, 0.125],
+        ]),
+      );
+      const cSmallK = vis.line(
+        da.frame([
+          [0, 1],
+          [10_000, 10_005],
+        ]),
+      );
+      const cSync = vis.line([
+        da.frame([
+          [0, 1, 2],
+          [1, 2, 3],
+        ]),
+      ]);
+
+      async function* asyncFrames() {
+        yield da.frame([
+          [0, 1],
+          [10, 5],
+        ]);
+        yield [
+          da.frame([
+            [2, 3],
+            [5, 5],
+          ]),
+          da.frame([[4], [1]]),
+        ];
+      }
+      const cAsync = vis.line(asyncFrames());
+
+      const selfChart = vis.line(
+        vis.telemetry.stream({
+          metric: "points",
+          sampleMs: 25,
+          heartbeatMs: 60,
+          signal: ctrl.signal,
+        }),
+        { windowX: 1 },
+      );
+
+      lmn(grid, null, [cGrow, cNull, cFlat, cScales, cSmallK, cSync, cAsync, selfChart]);
+      await Promise.all([
+        cGrow.done,
+        cNull.done,
+        cFlat.done,
+        cScales.done,
+        cSmallK.done,
+        cSync.done,
+        cAsync.done,
+      ]);
+      await raf();
+
+      selfChart.activate();
+      cFlat.activate();
+      cScales.activate();
+      cSmallK.activate();
+      cGrow.activate();
+      cGrow.push(
+        da.frame([
+          Float64Array.from({ length: 3000 }, (_, i) => i + 3),
+          Float64Array.from({ length: 3000 }, (_, i) => 3000 - i),
+        ]),
+      );
+      vis.budget({
+        maxInteractiveCharts: 1,
+        maxDaInflightPoints: 524_288,
+        maxTotalPoints: 500,
+        frameBudgetMs: 0.0001,
+      });
+      cGrow.push(
+        da.frame([
+          [4000, 4001, 4002],
+          [10, 5, 1],
+        ]),
+      );
+      cGrow.push(
+        da.frame([
+          [4010, 4011],
+          [7, 7],
+        ]),
+      );
+      cGrow.push(da.frame([[4020], [9]]));
+      await raf();
+      await raf();
+
+      let badPushThrew = false;
+      try {
+        cNull.push(/** @type {any} */ ({ notAFrame: true }));
+      } catch (e) {
+        badPushThrew = e instanceof TypeError;
+      }
+      if (!badPushThrew) throw new Error("Expected TypeError on invalid push()");
+
+      let badInputThrew = false;
+      try {
+        await vis.line(/** @type {any} */ (123)).done;
+      } catch (e) {
+        badInputThrew = e instanceof TypeError;
+      }
+      if (!badInputThrew) throw new Error("Expected TypeError on invalid vis() input");
+
+      async function* slowAsync() {
+        yield da.frame([[0], [1]]);
+        await wait(15);
+        yield [da.frame([[1], [2]])];
+      }
+      const cAbort = vis.line(slowAsync());
+      grid.appendChild(cAbort);
+      await wait(5);
+      cAbort.remove();
+      await wait(25);
+
+      ctrl.abort();
+      lmn(grid, null, []);
+      await wait(25);
+      cNull.push(da.frame([[999], [999]]));
+
+      /** @type {(() => void) | null} */
+      let bindCb = null;
+      const paneSlot = vis(
+        /** @type {any} */ ({
+          id: "p1",
+          host: grid,
+          state: { matrix: da.frame([x, y]), title: "layar-chart" },
+          view: {},
+          scope: {},
+          signal: new AbortController().signal,
+          lmn,
+          bind(/** @type {() => void} */ fn) {
+            bindCb = fn;
+          },
+        }),
+      );
+      /** @type {(() => void) | null} */ (bindCb)?.();
+      lmn(grid, null, [paneSlot]);
+      await raf();
+      lmn(grid, null, []);
+      await wait(20);
+    },
+  };
+}
+
+test("davis (unit)", async (t) => {
+  await t.test("da (Node)", async (t) => {
+    await t.test(
+      "negative: validate() catches syntax, schema, cycle, missing refs & dead hints",
+      () => {
+        const badJson = da.validate('{\n  "version": 1,\n  bad\n}');
+        assert.equal(badJson.ok, false);
+        assert.equal(badJson.diagnostics[0].stage, "syntax");
+
+        assert.equal(da.validate(null).ok, false);
+        assert.equal(da.validate({ version: 2, nodes: null, outputs: [] }).ok, false);
+        assert.equal(da.validate({ version: 1, nodes: {}, outputs: null }).ok, false);
+
+        const dagCheck = da.validate({
+          version: 1,
+          nodes: {
+            __proto__: { op: "source", bind: "x" },
+            badOp: { op: "bogus" },
+            emptySrc: { op: "source", bind: "" },
+            shortMux: { op: "mux", from: ["missingUp"] },
+            missingFrom: { op: "filter", from: "ghost", where: true },
+            cycA: { op: "select", from: "cycB", cols: ["x"] },
+            cycB: { op: "select", from: "cycA", cols: ["x"] },
+            deadNode: { op: "source", bind: "unused" },
+          },
+          outputs: { out1: "cycA", badOut: "nope" },
+        });
+        assert.equal(dagCheck.ok, false);
+        assert.ok(dagCheck.diagnostics.some((d) => d.message.includes("Cycle detected")));
+        assert.ok(dagCheck.diagnostics.some((d) => d.severity === "hint"));
+
+        assert.throws(() => da({ version: 2, nodes: {}, outputs: {} }, { sources: {} }), TypeError);
+      },
+    );
+
+    await t.test(
+      "positive: dtypes, fixed:0..18 math, casts, conditionals, comparisons & expressions",
+      async () => {
+        const plan = da(
+          JSON.stringify({
+            version: 1,
+            params: { bonus: 5, flag: true },
+            nodes: {
+              s: {
+                op: "source",
+                bind: "rows",
+                schema: {
+                  a: "fixed:4",
+                  b: "fixed:2",
+                  z0: "fixed:0",
+                  f: "f64",
+                  i: "i32",
+                  ok: "bool",
+                  tag: "dict",
+                },
+              },
+              calc: {
+                op: "assign",
+                from: "s",
+                cols: {
+                  sumFix: ["add", "$a", "$b"],
+                  subFix: ["sub", "$a", { $lit: "1.2500", dtype: "fixed:4" }],
+                  mulFix: ["mul", "$a", { $lit: "-2.0000", dtype: "fixed:4" }],
+                  divFix: ["div", "$a", "$b"],
+                  divZeroFix: ["div", "$a", { $lit: "0", dtype: "fixed:4" }],
+                  modFix: ["mod", "$a", "$b"],
+                  scaleDown: ["cast", "$a", "fixed:2"],
+                  scaleUp: ["cast", "$b", "fixed:4"],
+                  fixToStr: ["cast", "$a", "utf8"],
+                  z0Str: ["cast", "$z0", "utf8"],
+                  numToFix: ["cast", "$f", "fixed:2"],
+                  numToI32: ["cast", "$f", "i32"],
+                  litNum: { $lit: 42, dtype: "f64" },
+                  boolLit: false,
+                  unaryMath: [
+                    "add",
+                    ["round", ["sqrt", ["abs", ["neg", "$f"]]], 2],
+                    ["sub", ["exp", 0], ["log", 1]],
+                  ],
+                  fMath: ["mod", ["div", ["mul", ["sub", "$f", 1], 3], 2], 5],
+                  cmpFix: ["and", ["gt", "$a", "$b"], ["or", ["lte", "$b", "$a"], ["not", "$ok"]]],
+                  cmpEq: [
+                    "and",
+                    ["eq", "$tag", { $lit: "alpha", dtype: "utf8" }],
+                    ["neq", "$i", 99],
+                  ],
+                  cmpRange: ["and", ["gte", "$f", 0], ["lt", "$f", 100]],
+                  coal: ["coalesce", "$a", { $param: "bonus" }],
+                  nullCheck: ["isNull", "$a"],
+                  picked: ["if", { $param: "flag" }, "$f", null],
+                },
+              },
+              sel: {
+                op: "select",
+                from: "calc",
+                cols: [
+                  "sumFix",
+                  "subFix",
+                  "mulFix",
+                  "divFix",
+                  "divZeroFix",
+                  "modFix",
+                  "scaleDown",
+                  "scaleUp",
+                  "fixToStr",
+                  "z0Str",
+                  "numToFix",
+                  "numToI32",
+                  "litNum",
+                  "boolLit",
+                  "unaryMath",
+                  "fMath",
+                  "cmpFix",
+                  "cmpEq",
+                  "cmpRange",
+                  "coal",
+                  "nullCheck",
+                  "picked",
+                ],
+              },
+            },
+            outputs: { out: "sel" },
+          }),
+          {
+            sources: {
+              rows: [
+                { a: "10.5000", b: "2.25", z0: "99", f: 16.4, i: 4, ok: true, tag: "alpha" },
+                { a: "-4.1255", b: 1.5, z0: -7, f: Number.NaN, i: "bad", ok: 0, tag: null },
+                { a: "bad-num", b: "", z0: null, f: -9, i: 2.9, ok: "true", tag: "beta" },
+                { a: 3n * 10000n, b: "1e1", z0: 0, f: 0, i: 0, ok: false, tag: "alpha" },
+              ],
+            },
+          },
+        );
+
+        const rows = await plan.collect("out");
+        assert.ok(rows);
+        assert.equal(rows[0].sumFix, "12.7500");
+        assert.equal(rows[0].subFix, "9.2500");
+        assert.equal(rows[0].mulFix, "-21.0000");
+        assert.equal(rows[0].divZeroFix, null);
+        assert.equal(rows[0].scaleDown, "10.50");
+        assert.equal(rows[0].scaleUp, "2.2500");
+        assert.equal(rows[0].fixToStr, "10.5000");
+        assert.equal(rows[0].z0Str, "99");
+        assert.equal(rows[0].cmpFix, true);
+        assert.equal(rows[0].cmpEq, true);
+        assert.equal(rows[2].nullCheck, true);
+        assert.equal(rows[2].coal, "5.0000");
+
+        const autoPlan = da(
+          {
+            version: 1,
+            nodes: { s: { op: "source", bind: "autoRows" } },
+            outputs: { out: "s" },
+          },
+          {
+            sources: {
+              autoRows: [
+                { flag: true, numStr: "12.5", label: "hello" },
+                { flag: false, numStr: null, label: "" },
+              ],
+            },
+          },
+        );
+        const autoRows = await autoPlan.collect("out");
+        assert.equal(autoRows?.[0].flag, true);
+        assert.equal(autoRows?.[0].numStr, 12.5);
+      },
+    );
+
+    await t.test(
+      "positive: plan.all() + Response.clone(), via, fillNull, window, groupBy, sortBy, mux & concat",
+      async () => {
+        const resp = new Response("a,b\n1,10\n2,20\n");
+        /** @param {AsyncIterable<any>} upstream */
+        const pter = async function* (upstream) {
+          const dec = new TextDecoder();
+          let txt = "";
+          for await (const chunk of upstream) txt += dec.decode(chunk, { stream: true });
+          const lines = txt.trim().split("\n").slice(1);
+          for (const l of lines) {
+            const [a, b] = l.split(",");
+            yield { k: "g1", x: Number(a), y: Number(b), fx: "1.50" };
+          }
+          yield [
+            { k: "g2", x: 3, y: null, fx: null },
+            { k: "g2", x: 4, y: 40, fx: "2.50" },
+          ];
+        };
+
+        const plan = da(
+          {
+            version: 1,
+            nodes: {
+              sResp: { op: "source", bind: "httpResp" },
+              parsed: {
+                op: "via",
+                from: "sResp",
+                ext: "csv",
+                schema: { k: "utf8", x: "f64", y: "f64", fx: "fixed:2" },
+              },
+              sCols: {
+                op: "source",
+                bind: "colTable",
+                schema: { k: "utf8", x: "f64", y: "f64", fx: "fixed:2" },
+              },
+              sGen: {
+                op: "source",
+                bind: "syncIter",
+                schema: { k: "utf8", x: "f64", y: "f64", fx: "fixed:2" },
+              },
+              cat: { op: "concat", from: ["parsed", "sCols"] },
+              merged: { op: "mux", from: ["cat", "sGen"] },
+              filledF: { op: "fillNull", from: "merged", strategy: "forward" },
+              filledM: { op: "fillNull", from: "merged", strategy: "mean" },
+              filledObj: { op: "fillNull", from: "merged", strategy: { y: 99, fx: "9.99" } },
+              filledZ: { op: "fillNull", from: "merged", strategy: "zero" },
+              clean: { op: "dropNulls", from: "filledM", cols: ["x", "y"] },
+              filt: { op: "filter", from: "clean", where: ["gt", "$x", 0] },
+              win: {
+                op: "window",
+                from: "filt",
+                size: 3,
+                step: 1,
+                cols: {
+                  wMean: ["mean", "$y"],
+                  wMin: ["min", "$y"],
+                  wMax: ["max", "$y"],
+                  wSum: ["sum", "$y"],
+                  wStd: ["std", "$y"],
+                },
+              },
+              grpHash: {
+                op: "groupBy",
+                from: "win",
+                keys: ["k"],
+                maxGroups: 2,
+                aggs: {
+                  cnt: ["count", "$y"],
+                  s: ["sum", "$y"],
+                  m: ["mean", "$y"],
+                  lo: ["min", "$y"],
+                  hi: ["max", "$y"],
+                  sd: ["std", "$y"],
+                  p50: ["quantile", "$y", 0.5],
+                  fxSum: ["sum", "$fx"],
+                  fxMin: ["min", "$fx"],
+                  fxMax: ["max", "$fx"],
+                  fxAvg: ["mean", "$fx"],
+                },
+              },
+              sorted: { op: "sortBy", from: "grpHash", col: "k", dir: "desc" },
+              grpOrd: {
+                op: "groupBy",
+                from: "filt",
+                keys: ["k"],
+                ordered: true,
+                aggs: { lo: ["min", "$y"], hi: ["max", "$y"], avg: ["mean", "$y"] },
+              },
+            },
+            outputs: {
+              board: "sorted",
+              ordered: "grpOrd",
+              f1: "filledF",
+              f2: "filledObj",
+              f3: "filledZ",
+            },
+          },
+          {
+            sources: {
+              httpResp: resp,
+              colTable: { k: ["g1", "g3"], x: [5, 6], y: [50, null], fx: ["3.00", null] },
+              syncIter: new Set([{ k: "g4", x: 7, y: 70, fx: "4.00" }]),
+            },
+            exts: { csv: pter },
+          },
+          { batchRows: 16 },
+        );
+
+        const allOut = await plan.all();
+        assert.ok(allOut && allOut.board.length >= 2);
+        assert.ok(allOut.ordered.length >= 2);
+        assert.ok(allOut.f1.length >= 4 && allOut.f2.length >= 4 && allOut.f3.length >= 4);
+        assert.equal(allOut.f1.slice(0, 2).length, 2);
+        assert.ok(allOut.board.slice(0, 2).length >= 1);
+      },
+    );
+
+    await t.test(
+      "positive/negative: diamond multicast, grid/cols pack, da.frame, errors & quota",
+      async () => {
+        const saved = /** @type {any} */ (globalThis)[QUOTA_TAG];
+        delete (/** @type {any} */ (globalThis)[QUOTA_TAG]);
+        assert.equal(
+          da.quota({ maxTotalPoints: 10_000_000, maxDaInflightPoints: 524_288 }).max_total_points,
+          10_000_000,
+        );
+        /** @type {any} */ (globalThis)[QUOTA_TAG] = saved;
+
+        const standalone = da.frame(
+          [
+            [100, 101, 102],
+            [1, 2, 3],
+          ],
+          { kind: "cols", precision: "f32", cols: ["t", "v"] },
+        );
+        assert.deepEqual(standalone.shape, [2, 3]);
+        standalone.release();
+
+        const gridStandalone = da.frame(
+          [
+            [1, 2],
+            [3, 4],
+          ],
+          { kind: "grid", precision: "f64" },
+        );
+        assert.deepEqual(gridStandalone.shape, [2, 2]);
+
+        const diamond = da(
+          {
+            version: 1,
+            nodes: {
+              base: { op: "source", bind: "pts", schema: { x: "f64", y: "f32" } },
+              left: { op: "assign", from: "base", cols: { z: ["add", "$x", "$y"] } },
+              right: { op: "assign", from: "base", cols: { z: ["sub", "$x", "$y"] } },
+              joined: { op: "mux", from: ["left", "right"] },
+              pCols: {
+                op: "pack",
+                from: "joined",
+                kind: "cols",
+                cols: ["x", "z"],
+                precision: "f32",
+              },
+              pGrid: { op: "pack", from: "base", kind: "grid", cols: ["x", "y"], precision: "f64" },
+            },
+            outputs: { colsOut: "pCols", gridOut: "pGrid" },
+          },
+          {
+            sources: {
+              pts: Array.from({ length: 40 }, (_, i) => ({ x: i + 10, y: i * 0.5 })),
+            },
+          },
+          { batchRows: 16 },
+        );
+
+        const emptyRowsFromFrame = await diamond.peek("gridOut", 5);
+        assert.deepEqual(emptyRowsFromFrame, []);
+
+        let totalColsPts = 0;
+        for await (const frame of diamond.stream("colsOut")) {
+          totalColsPts += frame.shape[1];
+          frame.release();
+          frame.release();
+        }
+        assert.equal(totalColsPts, 80);
+
+        assert.throws(() => diamond.stream("missingOutput"), /unknown output/);
+
+        const maxRowsPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "big" },
+              srt: { op: "sortBy", from: "s", col: "v", dir: "asc" },
+            },
+            outputs: { raw: "s", srt: "srt" },
+          },
+          { sources: { big: Array.from({ length: 40 }, (_, i) => ({ v: 40 - i })) } },
+          { batchRows: 16, maxRamBytes: 16 * 128 },
+        );
+        await assert.rejects(
+          async () => await maxRowsPlan.collect("raw", { maxRows: 10 }),
+          RangeError,
+        );
+        await assert.rejects(
+          async () => await maxRowsPlan.all(["raw"], { maxRows: 10 }),
+          RangeError,
+        );
+        await assert.rejects(async () => await maxRowsPlan.collect("srt"), RangeError);
+
+        const badColPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "rows" },
+              f: { op: "filter", from: "s", where: ["gt", "$missing", 1] },
+            },
+            outputs: { out: "f" },
+          },
+          { sources: { rows: [{ x: 1 }] } },
+        );
+        await assert.rejects(async () => await badColPlan.collect("out"), /unknown column/);
+
+        const unboundSrc = da(
+          { version: 1, nodes: { s: { op: "source", bind: "missing" } }, outputs: { out: "s" } },
+          { sources: {} },
+        );
+        await assert.rejects(async () => await unboundSrc.collect("out"), /missing source binding/);
+
+        const unboundPter = da(
+          {
+            version: 1,
+            nodes: { s: { op: "source", bind: "x" }, v: { op: "via", from: "s", ext: "missing" } },
+            outputs: { out: "v" },
+          },
+          { sources: { x: [{ a: 1 }] } },
+        );
+        await assert.rejects(async () => await unboundPter.collect("out"), /missing ext/);
+
+        const ctrl = new AbortController();
+        for await (const f of /** @type {any} */ (diamond.stream("colsOut"))[OPEN_TAG](
+          ctrl.signal,
+        )) {
+          f.release();
+          ctrl.abort();
+          break;
+        }
+        assert.equal(da.quota().da_points_inflight, 0);
+        assert.equal(da.quota().da_plans_active, 0);
+      },
+    );
+
+    await t.test(
+      "negative/edge: unsafe keys, invalid expr, .with(), limit abort, multicast & sortBy caps",
+      async () => {
+        const unsafeDiag = da.validate({
+          version: 1,
+          nodes: { constructor: { op: "source", bind: "s" } },
+          outputs: { out: "constructor" },
+        });
+        assert.ok(
+          unsafeDiag.diagnostics.some((d) => d.stage === "schema" && d.nodeId === "constructor"),
+        );
+
+        const badExprPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "s", schema: { a: "f64", b: "f64" } },
+              bad: { op: "assign", from: "s", cols: { x: /** @type {any} */ ([]) } },
+            },
+            outputs: { out: "bad" },
+          },
+          { sources: { s: [{ a: 1, b: 2 }] } },
+        );
+        await assert.rejects(async () => await badExprPlan.peek("out"), TypeError);
+
+        const ccRows = [
+          { a: "1", b: null, c: null },
+          { a: "2", b: 10, c: null },
+          { a: "3", b: null, c: 5 },
+        ];
+        const castCoalescePlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "s", schema: { a: "utf8", b: "f64", c: "f64" } },
+              x: {
+                op: "assign",
+                from: "s",
+                cols: {
+                  num: ["cast", "$a", "f64"],
+                  bothNull: ["coalesce", "$b", "$c"],
+                },
+              },
+              flt: { op: "filter", from: "x", where: ["gt", "$num", 1] },
+              dn: { op: "dropNulls", from: "x", cols: ["b"] },
+            },
+            outputs: { flt: "flt", dn: "dn" },
+          },
+          { sources: { s: ccRows } },
+        );
+        const fltRes = await castCoalescePlan.peek("flt");
+        assert.ok(fltRes);
+        assert.equal(fltRes.length, 2);
+        const dnRes = await castCoalescePlan.peek("dn");
+        assert.ok(dnRes);
+        assert.equal(dnRes.length, 1);
+
+        const qSpec = {
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "s", schema: { x: "f64" } },
+            p: { op: "pack", from: "s", kind: "cols", cols: ["x"], precision: "f32" },
+          },
+          outputs: { rows: "s", packed: "p" },
+        };
+        async function* multiChunk() {
+          yield [{ x: 1 }, { x: 2 }, { x: 3 }];
+          yield [{ x: 4 }, { x: 5 }, { x: 6 }];
+        }
+        const limited = await da(qSpec, { sources: { s: multiChunk() } })
+          .peek("rows")
+          .with({ limit: 2, batchRows: 2 });
+        assert.ok(limited && limited.length >= 2);
+        const allRes = await da(qSpec, { sources: { s: [{ x: 1 }, { x: 2 }] } }).all();
+        assert.ok(allRes);
+        assert.equal(allRes.rows.length, 2);
+        assert.equal(allRes.packed.length, 0);
+
+        const ac = new AbortController();
+        const rs = new ReadableStream({
+          pull(ctrl) {
+            ctrl.enqueue(new TextEncoder().encode("1\n"));
+          },
+        });
+        const rsSpec = {
+          version: 1,
+          nodes: { s: { op: "source", bind: "s" } },
+          outputs: { out: "s" },
+        };
+        ac.abort();
+        await Promise.resolve(
+          da(rsSpec, { sources: { s: rs } }, { signal: ac.signal }).peek("out"),
+        ).catch(() => {});
+
+        async function* mixedSrc() {
+          yield { x: 1 };
+          yield { x: 2 };
+          yield { x: 3 };
+          yield new Uint8Array([1, 2]);
+          yield [{ x: 4 }, { x: 5 }, { x: 6 }];
+        }
+        const mixedOut = await da(rsSpec, { sources: { s: mixedSrc() } }, { batchRows: 2 }).peek(
+          "out",
+        );
+        assert.ok(mixedOut && mixedOut.length >= 5);
+
+        const fanSpec = {
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "s", schema: { x: "f64" } },
+            a: { op: "filter", from: "s", where: ["gt", "$x", 0] },
+            b: { op: "filter", from: "s", where: ["gt", "$x", 0] },
+          },
+          outputs: { a: "a", b: "b" },
+        };
+        async function* failingSrc() {
+          yield [{ x: 1 }];
+          throw new Error("boom-multicast");
+        }
+        await assert.rejects(
+          async () => await da(fanSpec, { sources: { s: failingSrc() } }).all(),
+          /boom-multicast/,
+        );
+
+        async function* manyBatches() {
+          for (let i = 1; i <= 12; i += 1) yield [{ x: i }];
+        }
+        const fanOk = await da(fanSpec, { sources: { s: manyBatches() } }, { batchRows: 1 }).all();
+        assert.ok(fanOk);
+        assert.equal(fanOk.a.length, 12);
+
+        const aggSpec = {
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "s", schema: { k: "utf8", v: "f64" } },
+            gOrd: {
+              op: "groupBy",
+              from: "s",
+              keys: ["k"],
+              ordered: true,
+              aggs: { total: ["sum", "$v"] },
+            },
+            gMax: {
+              op: "groupBy",
+              from: "s",
+              keys: ["k"],
+              maxGroups: 2,
+              aggs: { total: ["sum", "$v"] },
+            },
+            srt: { op: "sortBy", from: "s", col: "k", dir: "desc" },
+          },
+          outputs: { gOrd: "gOrd", gMax: "gMax", srt: "srt" },
+        };
+        const grpRows = [
+          { k: "a", v: 1 },
+          { k: "b", v: 2 },
+          { k: "c", v: 3 },
+          { k: null, v: 4 },
+        ];
+        const ordOut = await da(aggSpec, { sources: { s: grpRows } }, { batchRows: 1 }).peek(
+          "gOrd",
+        );
+        assert.ok(ordOut);
+        assert.equal(ordOut.length, 4);
+        const maxOut = await da(aggSpec, { sources: { s: grpRows } }).peek("gMax");
+        assert.ok(maxOut);
+        assert.equal(maxOut.length, 4);
+        const srtOut = await da(aggSpec, { sources: { s: grpRows } }).peek("srt");
+        assert.ok(srtOut);
+        assert.equal(srtOut[0].k, "c");
+
+        const bigRows = Array.from({ length: 20 }, (_, i) => ({ k: String(i), v: i }));
+        await assert.rejects(
+          async () =>
+            await da(aggSpec, { sources: { s: bigRows } }, { maxRamBytes: 128 }).peek("srt"),
+          RangeError,
+        );
+      },
+    );
+
+    await t.test(
+      "edge: active RS abort, batchRows flushes, multicast HWM backpressure, quota stall",
+      async () => {
+        const rsAc = new AbortController();
+        const slowRs = new ReadableStream({
+          async pull(ctrl) {
+            await new Promise((r) => setTimeout(r, 30));
+            ctrl.enqueue(new TextEncoder().encode("1\n"));
+          },
+        });
+        setTimeout(() => rsAc.abort(), 5);
+        await Promise.resolve(
+          da(
+            { version: 1, nodes: { s: { op: "source", bind: "s" } }, outputs: { out: "s" } },
+            { sources: { s: slowRs } },
+            { signal: rsAc.signal },
+          ).collect("out"),
+        ).catch(() => {});
+
+        const N = 20;
+        async function* arrFlushSrc() {
+          yield Array.from({ length: N }, (_, i) => ({ x: i }));
+          yield Array.from({ length: 10 }, (_, i) => ({ x: N + i }));
+        }
+        const shortRes = await da(
+          {
+            version: 1,
+            nodes: { s: { op: "source", bind: "s", schema: { x: "f64" } } },
+            outputs: { out: "s" },
+          },
+          { sources: { s: arrFlushSrc() } },
+          { batchRows: 16 },
+        ).peek("out", 5);
+        assert.equal(shortRes, undefined);
+
+        async function* objFlushSrc() {
+          for (let i = 0; i < N; i += 1) yield { x: i };
+        }
+        const objRes = await da(
+          {
+            version: 1,
+            nodes: { s: { op: "source", bind: "s", schema: { x: "f64" } } },
+            outputs: { out: "s" },
+          },
+          { sources: { s: objFlushSrc() } },
+          { batchRows: 16 },
+        ).collect("out");
+        assert.ok(objRes && objRes.length === N);
+
+        const ordRows = Array.from({ length: N }, (_, i) => ({ k: String(i), v: 1 }));
+        const ordBig = await da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "s", schema: { k: "utf8", v: "f64" } },
+              g: {
+                op: "groupBy",
+                from: "s",
+                keys: ["k"],
+                ordered: true,
+                aggs: { s: ["sum", "$v"] },
+              },
+            },
+            outputs: { g: "g" },
+          },
+          { sources: { s: ordRows } },
+          { batchRows: 16 },
+        ).collect("g");
+        assert.ok(ordBig && ordBig.length === N);
+
+        const hwmSpec = {
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "s", schema: { x: "f64" } },
+            fast: { op: "filter", from: "s", where: ["gt", "$x", -1] },
+            slow: { op: "via", from: "s", ext: "slowPass", schema: { x: "f64" } },
+          },
+          outputs: { fast: "fast", slow: "slow" },
+        };
+        /** @param {AsyncIterable<any>} inp */
+        async function* slowPass(inp) {
+          for await (const b of inp) {
+            await new Promise((r) => setTimeout(r, 2));
+            yield b;
+          }
+        }
+        async function* burstBatches() {
+          for (let i = 0; i < 24; i += 1) yield [{ x: i }];
+        }
+        const hwmOut = await da(hwmSpec, {
+          sources: { s: burstBatches() },
+          exts: { slowPass },
+        }).all();
+        assert.ok(hwmOut && hwmOut.fast.length === 24 && hwmOut.slow.length === 24);
+
+        const closeAc = new AbortController();
+        async function* slowBurst() {
+          for (let i = 0; i < 20; i += 1) {
+            await new Promise((r) => setTimeout(r, 4));
+            yield [{ x: i }];
+          }
+        }
+        setTimeout(() => closeAc.abort(), 10);
+        await Promise.resolve(
+          da(
+            hwmSpec,
+            { sources: { s: slowBurst() }, exts: { slowPass } },
+            { signal: closeAc.signal },
+          ).all(),
+        ).catch(() => {});
+
+        da.quota({ maxDaInflightPoints: 16 });
+        const packAc = new AbortController();
+        const packStream = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "s", schema: { x: "f64" } },
+              p: { op: "pack", from: "s", kind: "cols", cols: ["x"], precision: "f32" },
+            },
+            outputs: { p: "p" },
+          },
+          { sources: { s: Array.from({ length: 48 }, (_, i) => ({ x: i })) } },
+          { batchRows: 16, signal: packAc.signal },
+        ).stream("p");
+        const packIter = packStream[Symbol.asyncIterator]();
+        try {
+          const first = await packIter.next();
+          assert.ok(!first.done);
+          const secondP = packIter.next();
+          await new Promise((r) => setTimeout(r, 12));
+          first.value.release();
+          const second = await secondP;
+          assert.ok(!second.done);
+          const thirdP = packIter.next();
+          await new Promise((r) => setTimeout(r, 1));
+          packAc.abort();
+          await thirdP.catch(() => {});
+          second.value.release();
+        } finally {
+          await packIter.return?.().catch(() => {});
+          da.quota({ maxDaInflightPoints: 524_288 });
+        }
+      },
+    );
+  });
+
+  await t.test("vis (CDP)", async (t) => {
+    const pages = {
+      "/__vis_cov.html": '<!doctype html><meta charset="utf-8"><div id="root"></div>',
+      "/__cdp/vis.mjs": cdpModule(visBrowserUnit, {
+        "/davis/src/da.js": ["da"],
+        "/davis/src/vis.js": ["vis"],
+        "/src/lmnop.js": ["lmn"],
+      }),
+    };
+
+    await withBrowser(pages, async ({ openTab }) => {
+      const tab = await openTab("/__vis_cov.html", {
+        coverageInclude: /^\/davis\/src\/vis.*\.js$/,
+      });
+
+      await runCdpUnits(t, tab, "/__cdp/vis.mjs", [
+        [
+          "positive: SVG chart suite, pointer/wheel/keyboard scrub & minimap",
+          "svgSuiteAndInteractions",
+        ],
+        [
+          "positive: Canvas chart suite, windowed pan/zoom, scrub & grid",
+          "canvasSuiteAndInteractions",
+        ],
+        [
+          "negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort",
+          "storeGovernorAndInputEdgeCases",
+        ],
+      ]);
+
+      const cov = await tab.closeTab();
+      const expected = [
+        "davis/src/vis-gov.js",
+        "davis/src/vis-store.js",
+        "davis/src/vis-xy.js",
+        "davis/src/vis-part.js",
+        "davis/src/vis.js",
+      ];
+      for (const file of expected) {
+        assert.ok(cov[file], `Missing CDP coverage for ${file}`);
+        assert.ok(
+          cov[file].linePct >= 95,
+          `Expected >=95% line coverage for ${file}, got ${cov[file].linePct.toFixed(1)}%`,
+        );
+      }
+    });
+  });
+});

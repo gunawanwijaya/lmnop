@@ -36,7 +36,7 @@ export interface LayViewSpec {
 
 /** Pane definition inside `layar.{json,js}` mapping a widget source and seed state. */
 export interface LayPaneSpec<TState extends Record<string, any> = Record<string, any>> {
-  use?: string | LayarWidget<TState, any, any> | LaySpec;
+  use?: string | LayarExt<TState, any, any> | LaySpec;
   state?: TState;
 }
 
@@ -80,7 +80,7 @@ export interface PaneContext<
 }
 
 /** Universal contract for remote CDN widgets, inline micro-UI, or legacy wrappers. */
-export type LayarWidget<
+export type LayarExt<
   TState extends Record<string, any> = Record<string, any>,
   TScope extends Record<string, any> = Record<string, any>,
   TView extends ViewPaneOptions = ViewPaneOptions,
@@ -179,7 +179,7 @@ export interface LayElement<TScope extends Record<string, any> = Record<string, 
   view: string;
   readonly ready: Promise<void>;
   refresh(paneId?: string): Promise<void>;
-  swap(paneId: string, nextUse: string | LayarWidget<any, TScope, any> | LaySpec): Promise<void>;
+  swap(paneId: string, nextUse: string | LayarExt<any, TScope, any> | LaySpec): Promise<void>;
   destroy(): void;
 }
 
@@ -200,7 +200,7 @@ export interface LayOptions<TScope extends Record<string, any> = Record<string, 
   scope?: TScope;
   signal?: AbortSignal;
   /** Optional URL normalizer / origin allowlist hook for remote specs and widgets. */
-  resolve?: (url: string, kind: "spec" | "widget") => string;
+  resolve?: (url: string, kind: "spec" | "ext") => string;
 }
 
 /** Spatial stage builder (`lmnop/lay`). */

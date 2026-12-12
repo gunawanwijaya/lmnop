@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/lmnop/schemas/davis.v1.json",
+  "title": "Davis Columnar DAG Plan Specification (v1)",
+  "type": "object",
+  "required": ["version", "nodes", "outputs"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["number", "string", "boolean", "null"]
+      }
+    },
+    "nodes": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "dtype": {
+      "type": "string",
+      "pattern": "^(f64|f32|df64|i32|bool|utf8|dict|fixed:(?:[0-9]|1[0-8]))$"
+    },
+    "schemaMap": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/dtype"
+      }
+    },
+    "expr": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": ["$param"],
+          "additionalProperties": false,
+          "properties": {
+            "$param": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["$lit"],
+          "additionalProperties": false,
+          "properties": {
+            "$lit": {
+              "type": ["string", "number", "boolean", "null"]
+            },
+            "dtype": {
+              "$ref": "#/$defs/dtype"
+            }
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/expr"
+          }
+        }
+      ]
+    },
+    "node": {
+      "type": "object",
+      "required": ["op"],
+      "oneOf": [
+        {
+          "properties": {
+            "op": {
+              "const": "source"
+            },
+            "bind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "schema": {
+              "$ref": "#/$defs/schemaMap"
+            }
+          },
+          "required": ["op", "bind"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "via"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ext": {
+              "type": "string",
+              "minLength": 1
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "schema": {
+              "$ref": "#/$defs/schemaMap"
+            }
+          },
+          "required": ["op", "from", "ext"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "filter"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "where": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "required": ["op", "from", "where"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "select"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cols": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": ["op", "from", "cols"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "assign"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cols": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "$ref": "#/$defs/expr"
+              }
+            }
+          },
+          "required": ["op", "from", "cols"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "dropNulls"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cols": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": ["op", "from"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "fillNull"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "strategy": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": ["zero", "forward", "mean"]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            }
+          },
+          "required": ["op", "from", "strategy"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "window"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cols": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "enum": ["mean", "min", "max", "sum", "std"]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$.+"
+                  }
+                ]
+              }
+            }
+          },
+          "required": ["op", "from", "size", "cols"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "groupBy"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "keys": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "ordered": {
+              "type": "boolean"
+            },
+            "maxGroups": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "aggs": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "enum": ["sum", "mean", "min", "max", "std", "count", "quantile"]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$.+"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              }
+            }
+          },
+          "required": ["op", "from", "keys", "aggs"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "sortBy"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "col": {
+              "type": "string",
+              "minLength": 1
+            },
+            "dir": {
+              "type": "string",
+              "enum": ["asc", "desc"]
+            }
+          },
+          "required": ["op", "from", "col"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "enum": ["mux", "concat"]
+            },
+            "from": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "orderBy": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": ["op", "from"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "pack"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["cols", "grid"]
+            },
+            "cols": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "precision": {
+              "type": "string",
+              "enum": ["f32", "f64"]
+            }
+          },
+          "required": ["op", "from", "cols"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

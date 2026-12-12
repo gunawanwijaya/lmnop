@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>layar — Responsive Mobile-First &amp; Hot-Swap</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="bar">
+        <button id="btn-view" type="button">Toggle View (compact / wide)</button>
+        <button id="btn-swap" type="button">Hot-Swap Main Pane</button>
+        <span class="tag push-end" id="status-tag">resize window or click buttons</span>
+      </div>
+      <div id="app"></div>
+    </main>
+
+    <script type="module">
+    import { lay } from "../layar/src/layar.js";
+
+    const kpiCard =
+      (label, value) =>
+      ({ lmn, bind, scope }) =>
+        lmn("div", null, [
+          lmn("small", { class: "meta" }, label),
+          lmn("div", {
+            class: "kpi-val",
+            do: (el) =>
+              bind(() => {
+                el.textContent = `${value} (${scope.region})`;
+              }),
+          }),
+        ]);
+
+    const mainSummary = ({ lmn, bind, view, scope }) =>
+      lmn("div", null, [
+        lmn("h3", null, "Summary Pane (Survives View Morph)"),
+        lmn("p", {
+          class: "meta",
+          do: (el) =>
+            bind(() => {
+              el.textContent = `Region: ${scope.region} · Density: ${view.dense ? "compact" : "comfortable"}`;
+            }),
+        }),
+      ]);
+
+    const mainTable = ({ lmn, scope, bind }) =>
+      lmn("div", null, [
+        lmn("h3", null, "Hot-Swapped Table Widget"),
+        lmn("pre", {
+          class: "table-pre",
+          do: (el) =>
+            bind(() => {
+              el.textContent = JSON.stringify({ region: scope.region, mode: "table" }, null, 2);
+            }),
+        }),
+      ]);
+
+    // Nested LaySpec inherits `scope` reactively from the parent stage
+    const nestedMetrics = {
+      views: { strip: { $display: "flex", a: { index: 0 }, b: { index: 1 } } },
+      panes: {
+        a: { use: kpiCard("Orders/min", "142") },
+        b: { use: kpiCard("P95 Latency", "38ms") },
+      },
+    };
+
+    const stage = lay(
+      {
+        views: {
+          compact: { $display: "flex", main: { index: 0, dense: true }, metrics: { index: 1 } },
+          wide: {
+            $display: "grid",
+            main: { index: 0, dense: false },
+            sidebar: { index: 1 },
+            metrics: { index: 2 },
+          },
+        },
+        panes: {
+          main: { use: mainSummary },
+          sidebar: {
+            use: ({ lmn, scope }) =>
+              lmn("div", null, [
+                lmn("h4", null, "Desktop-Only Sidebar"),
+                lmn(
+                  "button",
+                  {
+                    type: "button",
+                    do: (btn) =>
+                      btn.addEventListener("click", () => {
+                        scope.region = scope.region === "id-jkt" ? "sg-sin" : "id-jkt";
+                      }),
+                  },
+                  "Switch Region Scope",
+                ),
+              ]),
+          },
+          metrics: { use: nestedMetrics },
+        },
+      },
+      {},
+      { view: window.innerWidth >= 760 ? "wide" : "compact", scope: { region: "id-jkt" } },
+    );
+
+    document.getElementById("app").replaceChildren(stage);
+    await stage.ready;
+
+    let swapped = false;
+    document.getElementById("btn-view").addEventListener("click", () => {
+      stage.view = stage.view === "wide" ? "compact" : "wide";
+      document.getElementById("status-tag").textContent = `active view: ${stage.view}`;
+    });
+    document.getElementById("btn-swap").addEventListener("click", async () => {
+      swapped = !swapped;
+      await stage.swap("main", swapped ? mainTable : mainSummary);
+    });
+    </script>
+  </body>
+</html>

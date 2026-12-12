@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop/davis — 8-Rank Matrix Gallery &amp; 12-Chart LRU Governor</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    gallery, 12-chart LRU governor &amp; OTel self-telemetry." >
+    <div id="app"></div>
+
+    <script type="module">
+    import { da, vis } from "../davis/src/davis.js";
+    import { lmn } from "../src/lmnop.js";
+
+    // Lock governor: 12 interactive charts max (2 meta + 8 gallery + 16 wallboard = 26 charts total!)
+    vis.budget({
+      maxTotalPoints: 10_000_000,
+      maxInteractiveCharts: 12,
+      maxInteractivePoints: 250_000,
+      passivePoints: 2048,
+      svgCeiling: 512,
+      frameBudgetMs: 8,
+    });
+
+    const hudEl = lmn("div", { class: "hud" });
+    const updateHud = () => {
+      const s = vis.telemetry.snapshot();
+      hudEl.textContent =
+        `[davis.governor] mounted=${s.vis_charts_mounted} (interactive=${s.vis_charts_interactive}/${s.budget.maxInteractiveCharts}, passive=${s.vis_charts_passive}) | ` +
+        `retained=${s.vis_points_retained.toLocaleString()}/${s.budget.maxTotalPoints.toLocaleString()} pts (${(s.vis_memory_bytes / 1024).toFixed(1)} KiB) | ` +
+        `da_inflight=${s.da_points_inflight} | compactions=${s.gov_compactions_total} | ` +
+        `LRU_swaps=${s.vis_governor_promotions_total}/${s.vis_governor_demotions_total} | frame=${s.vis_frame_last_ms}ms (p95=${s.vis_frame_p95_ms}ms)`;
+    };
+    vis.telemetry.addEventListener("sample", updateHud);
+
+    // -------------------------------------------------------------------------
+    // 1. Self-Instrumentation Meta-Panes (`vis` visualizing `vis.telemetry`)
+    // -------------------------------------------------------------------------
+    const metaCtrl = new AbortController();
+    const metaPointsChart = vis.line(
+      vis.telemetry.stream({ metric: "points", signal: metaCtrl.signal }),
+      {
+        label: "OTel Self-Gauge: vis_points_retained",
+        windowX: 30,
+      },
+    );
+    const metaFrameChart = vis.line(
+      vis.telemetry.stream({ metric: "frameMs", signal: metaCtrl.signal }),
+      {
+        label: "OTel Self-Gauge: vis_frame_last_ms",
+        windowX: 30,
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // 2. All 8 Matrix Ranks Built via `da` (`<= 512` SVG vs `> 512` HiDPI Canvas)
+    // -------------------------------------------------------------------------
+    const sharedTimelineSync = vis.syncCursor();
+
+    // Rank 1A: cols [1, 320] without labels -> `bins` (renders <svg> because 320 <= svgCeiling 512!)
+    const latencyScalars = Array.from({ length: 320 }, (_, i) => ({
+      ms: 18 + Math.sin(i * 0.3) * 6 + ((i * 17) % 19) * (i % 9 === 0 ? 2.1 : 0.6),
+    }));
+    const binsPlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "lat" },
+          p: { op: "pack", from: "s", cols: ["ms"] },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { lat: latencyScalars } },
+    );
+
+    // Rank 1B: cols [1, 5] with labels -> `pie` (Donut SVG)
+    const pieFrame = da.frame([[58, 21, 11, 6, 4]], {
+      kind: "cols",
+      cols: ["share"],
+    });
+    const pieWithLabels = { ...pieFrame, labels: ["QRIS", "VA", "Card", "Cash", "PayLater"] };
+
+    // Rank 2A: cols [2, 360] monotonic X -> `line` (<svg> + linked cursor)
+    const seriesRows = Array.from({ length: 360 }, (_, i) => ({
+      t: i,
+      rps: 140 + Math.sin(i * 0.06) * 35 + Math.cos(i * 0.19) * 12,
+    }));
+    const linePlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "rows" },
+          p: { op: "pack", from: "s", cols: ["t", "rps"] },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { rows: seriesRows } },
+    );
+
+    // Rank 2B: cols [2, 2400] unordered X -> `scatter` (auto HiDPI <canvas> + Welford OLS R²)
+    const scatterRows = Array.from({ length: 2400 }, (_, i) => {
+      const load = ((i * 73) % 100) + Math.sin(i) * 8;
+      return { load, lat: 12 + load * 0.62 + Math.cos(i * 1.9) * 16 };
+    });
+    const scatterPlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "rows" },
+          p: { op: "pack", from: "s", cols: ["load", "lat"] },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { rows: scatterRows } },
+    );
+
+    // Rank 3: cols [3, 360] -> `area` ([t, lo, hi] corridor + linked cursor!)
+    const areaPlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "rows" },
+          w: {
+            op: "window",
+            from: "s",
+            size: 16,
+            step: 1,
+            cols: { lo: ["min", "$rps"], hi: ["max", "$rps"] },
+          },
+          p: { op: "pack", from: "w", cols: ["t", "lo", "hi"] },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { rows: seriesRows } },
+    );
+
+    // Rank 4: cols [4, 64] -> `spans` (OTel Trace Waterfall: [startMs, durMs, lane, status])
+    const traceSpans = Array.from({ length: 64 }, (_, i) => ({
+      start: i * 5.2,
+      dur: 12 + ((i * 19) % 45),
+      lane: i % 8,
+      status: i % 17 === 0 ? 2 : 0,
+    }));
+    const spansPlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "spans" },
+          p: { op: "pack", from: "s", cols: ["start", "dur", "lane", "status"] },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { spans: traceSpans } },
+    );
+
+    // Rank 6: cols [6, 48] -> `candle` ([t, q0, q1, q2, q3, q4] quartile box-candle + linked cursor)
+    const candleRows = Array.from({ length: 48 }, (_, i) => {
+      const base = 100 + Math.sin(i * 0.22) * 18;
+      const drift = Math.cos(i * 0.5) * 6;
+      const lo = base - 4;
+      const hi = base + Math.abs(drift) + 4;
+      return {
+        t: i * 7.5,
+        q0: base - 9,
+        q1: drift >= 0 ? lo : hi,
+        q2: base + drift * 0.4,
+        q3: drift >= 0 ? hi : lo,
+        q4: base + 11,
+      };
+    });
+    const candlePlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "ohlc" },
+          p: { op: "pack", from: "s", cols: ["t", "q0", "q1", "q2", "q3", "q4"] },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { ohlc: candleRows } },
+    );
+
+    // Grid [12, 16]: dense 2D matrix heatmap -> `grid`
+    const heatRows = Array.from({ length: 12 }, (_, r) => {
+      const obj = {};
+      for (let c = 0; c < 16; c += 1) {
+        obj[`c${c}`] = Math.sin(r * 0.45) * Math.cos(c * 0.35) + (r === c ? 1.4 : 0);
+      }
+      return obj;
+    });
+    const gridPlan = da(
+      {
+        version: 1,
+        nodes: {
+          s: { op: "source", bind: "mat" },
+          p: {
+            op: "pack",
+            from: "s",
+            kind: "grid",
+            cols: Array.from({ length: 16 }, (_, c) => `c${c}`),
+          },
+        },
+        outputs: { out: "p" },
+      },
+      { sources: { mat: heatRows } },
+    );
+
+    const galleryHost = lmn("div", { class: "grid-gallery" }, [
+      vis(binsPlan.stream("out")),
+      vis(pieWithLabels),
+      vis(linePlan.stream("out"), { sync: sharedTimelineSync }),
+      vis(areaPlan.stream("out"), { sync: sharedTimelineSync }),
+      vis(candlePlan.stream("out"), { sync: sharedTimelineSync }),
+      vis(scatterPlan.stream("out")),
+      vis(spansPlan.stream("out")),
+      vis(gridPlan.stream("out")),
+    ]);
+
+    // -------------------------------------------------------------------------
+    // 3. 16-Chart Wallboard Stress Test (Triggers 12-Chart Cap + LRU Promotion)
+    // -------------------------------------------------------------------------
+    const wallHost = lmn("div", { class: "grid-gallery" });
+
+    async function* makeSyntheticMetricStream(seed, totalRows, chunkRows = 2048) {
+      let emitted = 0;
+      while (emitted < totalRows) {
+        const take = Math.min(chunkRows, totalRows - emitted);
+        const batch = new Array(take);
+        for (let i = 0; i < take; i += 1) {
+          const idx = emitted + i;
+          batch[i] = {
+            t: idx,
+            v: 50 + Math.sin((idx + seed * 40) * 0.015) * 25 + ((idx * (seed + 3)) % 17),
+          };
+        }
+        emitted += take;
+        yield batch;
+        await new Promise((r) => setTimeout(r, 8));
+      }
+    }
+
+    function mountSixteenWallboard(rowsPerChart = 12_000) {
+      wallHost.replaceChildren();
+      const wallSync = vis.syncCursor();
+      const charts = [];
+
+      for (let k = 0; k < 16; k += 1) {
+        const plan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "feed", schema: { t: "f32", v: "f32" } },
+              p: { op: "pack", from: "s", cols: ["t", "v"], precision: "f32" },
+            },
+            outputs: { out: "p" },
+          },
+          { sources: { feed: () => makeSyntheticMetricStream(k + 1, rowsPerChart) } },
+          { batchRows: 2048 },
+        );
+        charts.push(vis.line(plan.stream("out"), { sync: wallSync, label: `svc-${k + 1}` }));
+      }
+      wallHost.replaceChildren(...charts);
+    }
+
+    document.getElementById("app").replaceWith(
+      lmn("main", null, [
+        hudEl,
+
+        lmn("section", null, [
+          lmn(
+            "h3",
+            null,
+            "1. Live OTel Self-Observability (`vis` plotting `vis.telemetry.stream`)",
+          ),
+          lmn("div", { class: "grid-meta" }, [metaPointsChart, metaFrameChart]),
+        ]),
+
+        lmn("section", null, [
+          lmn(
+            "h3",
+            null,
+            "2. Auto-Inferred 8-Rank Matrix Gallery (`<= 512` pts via lmn <svg>, `> 512` pts via HiDPI <canvas>)",
+          ),
+          galleryHost,
+        ]),
+
+        lmn("section", null, [
+          lmn("div", { class: "bar" }, [
+            lmn("h3", null, "3. 16-Chart OTel Wallboard Stress Test (Exceeds 12-Interactive Cap)"),
+            lmn(
+              "button",
+              {
+                class: "primary",
+                type: "button",
+                do: (b) => b.addEventListener("click", () => mountSixteenWallboard(16_000)),
+              },
+              "Mount 16 Streaming Charts (256k pts)",
+            ),
+            lmn(
+              "button",
+              {
+                type: "button",
+                do: (b) => b.addEventListener("click", () => mountSixteenWallboard(80_000)),
+              },
+              "Heavy Burst (1.28M pts -> Compaction)",
+            ),
+            lmn(
+              "button",
+              {
+                class: "danger",
+                type: "button",
+                do: (b) =>
+                  b.addEventListener("click", () => {
+                    wallHost.replaceChildren(); // Tests automatic <da-vis> disconnectedCallback quota reclamation!
+                  }),
+              },
+              "Destroy Wallboard (Verify 0 Leaked Quota)",
+            ),
+          ]),
+          wallHost,
+        ]),
+      ]),
+    );
+
+    updateHud();
+    </script>
+  </body>
+</html>

@@ -77,8 +77,12 @@ export function verifyExertRules(stagedOnly = false) {
   if (pkg.sideEffects !== false) {
     throw new Error("[X01] package.json must set sideEffects: false");
   }
-  if ((pkg.files ?? []).some((/** @type {string} */ f) => f.includes("widget"))) {
-    throw new Error("[X01] layar/widgets/ must remain dangling (excluded from package.json files)");
+  if (
+    (pkg.files ?? []).some(
+      (/** @type {string} */ f) => f.includes("widget") || f.includes("extension"),
+    )
+  ) {
+    throw new Error("[X01] extensions/ must remain dangling (excluded from package.json files)");
   }
 
   // Layer 1 (Kernel): lmn, op, ssr must have 0 cross-imports and 0 Node builtins
@@ -108,20 +112,47 @@ export function verifyExertRules(stagedOnly = false) {
   const arCode = readFileSync(resolve(ROOT, "layar/src/ar.js"), "utf8");
   if (
     /lmn\.js["']/.test(arCode) ||
-    /\b(window|HTMLElement|customElements|ResizeObserver)\b/.test(arCode)
+    /\b(window\.|document\.|HTMLElement|customElements|ResizeObserver)\b/.test(arCode)
   ) {
     throw new Error("[X01] layar/src/ar.js must remain zero-DOM.");
   }
 
-  const widgetsDir = resolve(ROOT, "layar/widgets");
-  if (existsSync(widgetsDir)) {
-    for (const file of readdirSync(widgetsDir)) {
+  // Layer 2 (Davis): da* & vis* must stay browser-safe, decoupled, and da* zero-DOM
+  const davisDir = resolve(ROOT, "davis/src");
+  if (existsSync(davisDir)) {
+    for (const file of readdirSync(davisDir)) {
       if (!file.endsWith(".js")) continue;
-      const wSrc = readFileSync(resolve(widgetsDir, file), "utf8");
-      if (/^\s*import\s+/m.test(wSrc)) {
+      const code = readFileSync(resolve(davisDir, file), "utf8");
+      if (/from\s+["']node:|\bprocess\.|\bBuffer\b/.test(code)) {
         throw new Error(
-          `[X01] layar/widgets/${file} must use injected ctx (zero runtime imports).`,
+          `[X02] Node-only builtin/global detected inside browser-safe davis/src/${file}.`,
         );
+      }
+      if (file === "da.js" || file.startsWith("da-")) {
+        if (/vis(-[a-z]+)?\.js["']/.test(code)) {
+          throw new Error(`[X01] Cross-import to vis detected inside davis/src/${file}.`);
+        }
+        if (
+          /lmn\.js["']/.test(code) ||
+          /\b(window\.|document\.|HTMLElement|customElements|ResizeObserver)\b/.test(code)
+        ) {
+          throw new Error(`[X01] davis/src/${file} must remain zero-DOM.`);
+        }
+      }
+      if ((file === "vis.js" || file.startsWith("vis-")) && /da(-[a-z]+)?\.js["']/.test(code)) {
+        throw new Error(`[X01] Cross-import to da detected inside davis/src/${file}.`);
+      }
+    }
+  }
+
+  for (const extSub of ["extensions/layar", "extensions/davis"]) {
+    const extDir = resolve(ROOT, extSub);
+    if (!existsSync(extDir)) continue;
+    for (const file of readdirSync(extDir)) {
+      if (!file.endsWith(".js")) continue;
+      const wSrc = readFileSync(resolve(extDir, file), "utf8");
+      if (/^\s*import\s+/m.test(wSrc)) {
+        throw new Error(`[X01] ${extSub}/${file} must remain dangling (zero runtime imports).`);
       }
     }
   }
@@ -182,7 +213,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     run("npm", ["run", "size"]);
     const updatedReadme = syncReadme({ write: true, requireAllBenchmarks: true });
     if (updatedReadme) {
-      run("git", ["add", "--", "README.md"]);
+      run("git", ["add", "--", "README.md", "QUALITY.md"]);
     }
     verifyExertRules(true);
     const staged = listGitFiles(true).filter((f) => /\.(?:m?js|d\.ts|json|html|md)$/.test(f));

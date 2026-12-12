@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop/ssr — Server Serialization &amp; Client Hydration</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="ssr-grid">
+        <section class="panel">
+          <strong>1. Server Output (<code>ssr()</code> + <code>op()</code>)</strong>
+          <pre id="raw-html" class="ssr-raw"></pre>
+        </section>
+
+        <section class="panel">
+          <div class="bar">
+            <strong>2. Live DOM Mount</strong>
+            <button id="btn-hydrate" class="primary push-end" type="button">
+              Hydrate via lmn()
+            </button>
+          </div>
+          <div id="mount"></div>
+          <pre id="post-html" class="ssr-raw"></pre>
+        </section>
+      </div>
+    </main>
+
+    <script type="module">
+    import { lmn, op, ssr } from "../src/lmnop.js";
+
+    // Step 1: Simulate server-side rendering (zero DOM usage — runs identically in Node/Workers)
+    ssr.tpl(
+      "sku-card",
+      '<template><article class="ssr-card"><h3 data-lmn="title"></h3><div data-lmn="price"></div><button type="button" data-lmn="buy">Add (+1)</button></article></template>',
+    );
+
+    let serverNode;
+    await op({ key: "ssr-req", timeout: 2000 }, ({ track }) => {
+      serverNode = ssr("#sku-card", {
+        id: "hydrated-sku",
+        "data-ssr": true,
+        do(_el, { title, price }) {
+          track(
+            Promise.resolve({
+              name: 'Kopi Susu <img src=x onerror="alert(123)">',
+              unitPrice: 18_000,
+            }).then((item) => {
+              ssr(title, null, item.name); // XSS-escaped automatically
+              ssr(price, null, `Qty: 1 · Rp ${item.unitPrice.toLocaleString("id-ID")}`);
+            }),
+          );
+        },
+      });
+    });
+
+    const html = String(serverNode);
+    document.getElementById("raw-html").textContent = html;
+
+    // Inject raw SSR HTML into browser DOM (notice data-lmn attributes are preserved!)
+    const mount = document.getElementById("mount");
+    mount.innerHTML = html;
+    document.getElementById("post-html").textContent =
+      "// Click 'Hydrate via lmn()' to adopt DOM nodes & strip data-lmn";
+
+    // Step 2: Client hydration — adopts existing server DOM without recreating elements
+    document.getElementById("btn-hydrate").addEventListener("click", (ev) => {
+      ev.currentTarget.disabled = true;
+      lmn("#hydrated-sku", {
+        "data-hydrated": true,
+        do(_el, { price, buy }) {
+          return op({ key: "sku-client", state: { qty: 1 } }, ({ state, signal, bind }) => {
+            bind(
+              () => `Qty: ${state.qty} · Rp ${(state.qty * 18_000).toLocaleString("id-ID")}`,
+              (txt) => lmn(price, null, txt),
+            );
+            buy[0].addEventListener(
+              "click",
+              () => {
+                state.qty += 1;
+              },
+              { signal },
+            );
+          });
+        },
+      });
+      document.getElementById("post-html").textContent =
+        `// Hydrated in-place (data-lmn consumed):\n${mount.innerHTML}`;
+    });
+    </script>
+  </body>
+</html>

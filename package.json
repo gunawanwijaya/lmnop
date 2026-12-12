@@ -1,6 +1,6 @@
 {
   "name": "lmnop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Lightweight zero-VDOM DOM, SSR, template, slot, reactive op, and spatial screen stage library",
   "type": "module",
   "sideEffects": false,
@@ -40,11 +40,27 @@
     "./ar": {
       "types": "./layar/src/layar.d.ts",
       "import": "./layar/src/ar.js"
-    }
+    },
+    "./davis": {
+      "types": "./davis/src/davis.d.ts",
+      "default": "./davis/src/davis.js"
+    },
+    "./da": {
+      "types": "./davis/src/davis.d.ts",
+      "default": "./davis/src/da.js"
+    },
+    "./vis": {
+      "types": "./davis/src/davis.d.ts",
+      "default": "./davis/src/vis.js"
+    },
+    "./schemas/layar.v1.json": "./schemas/layar.v1.json",
+    "./schemas/davis.v1.json": "./schemas/davis.v1.json"
   },
   "files": [
     "src",
-    "layar/src"
+    "layar/src",
+    "davis/src",
+    "schemas"
   ],
   "scripts": {
     "prepare": "node scripts/hooks.mjs install",
@@ -54,17 +70,18 @@
     "typecheck": "tsc -p tsconfig.json",
     "sync": "node scripts/sync-readme.mjs --write",
     "verify": "node scripts/hooks.mjs verify",
-    "test": "node --test tests/node-*.test.mjs tests/cdp-*.test.mjs",
-    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-include=\"layar/src/ar.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/node-*.test.mjs tests/cdp-*.test.mjs",
+    "test": "node --test tests/*-unit.test.mjs",
+    "test:cov": "node tests/_lib.test.mjs --clean && (CDP_COV_SUMMARY=1 node --test --experimental-test-coverage --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-include=\"layar/src/ar.js\" --test-coverage-include=\"davis/src/da*.js\" --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*-unit.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "size": "node tests/node-all-size.bench.mjs",
-    "bench": "node tests/cdp-all.bench.mjs",
-    "bench:node": "node tests/node-all.bench.mjs",
-    "bench:krausest": "node tests/cdp-lmnop-krausest.bench.mjs",
-    "bench:all": "npm run size && npm run bench:node && npm run bench && npm run bench:krausest && npm run sync",
+    "bench": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/*-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "bench:lmnop": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/lmnop-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "bench:layar": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/layar-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "bench:davis": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/davis-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "bench:all": "npm run size && npm run bench && npm run sync",
     "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run verify",
     "actions:pin": "node scripts/check-actions.mjs --write",
     "actions:check": "node scripts/check-actions.mjs",
-    "ci": "npm run actions:check && npm run check && npm run bench:node && npm run bench"
+    "ci": "npm run actions:check && npm run check && npm run bench"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

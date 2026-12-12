@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop/lmn — Templates, Slots &amp; Animated SVG</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    slots, in-place TextNode updates &amp; standalone SMIL SVG." >
+    <main>
+      <div id="svg-mount"></div>
+      <div id="tpl-mount"></div>
+    </main>
+
+    <template id="item-tpl">
+      <li class="todo-item">
+        <input type="checkbox" data-lmn="chk">
+        <span class="label" data-lmn="text"></span>
+        <button type="button" data-lmn="del">&times;</button>
+      </li>
+    </template>
+
+    <script type="module">
+    import { lmn } from "../src/lmn.js";
+
+    // 1. Standalone Animated SVG (SMIL + <feGaussianBlur> filter + <linearGradient>)
+    const W = 600;
+    const H = 140;
+    const series = Array.from({ length: 24 }, (_, i) => 35 + ((i * 17) % 45));
+    const area = lmn("path", { fill: "url(#lmn-grad)", opacity: "0.32" });
+    const line = lmn("path", {
+      fill: "none",
+      stroke: "#38bdf8",
+      "stroke-width": 3,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      filter: "url(#lmn-glow)",
+    });
+    const dot = lmn("circle", { r: 5, fill: "#38bdf8" }, [
+      lmn("animate", {
+        attributeName: "r",
+        values: "4;7;4",
+        dur: "1.2s",
+        repeatCount: "indefinite",
+      }),
+    ]);
+    const latestEl = lmn("strong", null, "0");
+
+    const paintSvg = () => {
+      const step = W / (series.length - 1);
+      const d = series
+        .map(
+          (v, i) =>
+            `${i ? "L" : "M"}${(i * step).toFixed(1)},${(H - (v / 100) * (H - 20) - 10).toFixed(1)}`,
+        )
+        .join(" ");
+      const last = series.at(-1) ?? 50;
+      lmn(line, { d });
+      lmn(area, { d: `${d} L${W},${H} L0,${H} Z` });
+      lmn(dot, { cx: W, cy: (H - (last / 100) * (H - 20) - 10).toFixed(1) });
+      lmn(latestEl, null, `${Math.round(last * 10)} req/s`);
+    };
+
+    document.getElementById("svg-mount").replaceWith(
+      lmn("section", { class: "panel" }, [
+        lmn("div", { class: "row" }, [
+          lmn("strong", null, "1. Standalone SVG + SMIL + Filters"),
+          lmn("span", { class: "muted" }, ["Latest: ", latestEl]),
+          lmn(
+            "button",
+            {
+              type: "button",
+              class: "push-end",
+              do: (b) =>
+                b.addEventListener("click", () => {
+                  series.shift();
+                  series.push(15 + Math.random() * 75);
+                  paintSvg();
+                }),
+            },
+            "Push Sample",
+          ),
+        ]),
+        lmn("svg", { class: "chart", viewBox: `0 0 ${W} ${H}` }, [
+          lmn("defs", null, [
+            lmn("filter", { id: "lmn-glow" }, [
+              lmn("feGaussianBlur", { stdDeviation: 3, result: "b" }),
+              lmn("feMerge", null, [
+                lmn("feMergeNode", { in: "b" }),
+                lmn("feMergeNode", { in: "SourceGraphic" }),
+              ]),
+            ]),
+            lmn("linearGradient", { id: "lmn-grad", x1: 0, y1: 0, x2: 0, y2: 1 }, [
+              lmn("stop", { offset: "0%", "stop-color": "#38bdf8" }),
+              lmn("stop", { offset: "100%", "stop-color": "#38bdf8", "stop-opacity": 0 }),
+            ]),
+          ]),
+          area,
+          line,
+          dot,
+        ]),
+      ]),
+    );
+    paintSvg();
+
+    // 2. <template> Cloning & Host-Preserving [data-lmn] Slots
+    const list = lmn("ul", { class: "todo-list" });
+    const input = /** @type {HTMLInputElement} */ (
+      lmn("input", { class: "todo-input", type: "text", placeholder: "Add item via #item-tpl..." })
+    );
+    const addRow = (text, done = false) => {
+      list.append(
+        lmn("#item-tpl", {
+          "data-done": done,
+          do(row, { chk, text: lbl, del }) {
+            const box = /** @type {HTMLInputElement} */ (chk[0]);
+            box.checked = done;
+            box.addEventListener("change", () => lmn(row, { "data-done": box.checked }));
+            lmn(lbl, null, text);
+            del[0].addEventListener("click", () => row.remove());
+          },
+        }),
+      );
+    };
+    addRow("Clone <template> via lmn('#item-tpl')", true);
+    addRow("Mutate single TextNode in place (0 allocations)", false);
+
+    document.getElementById("tpl-mount").replaceWith(
+      lmn("section", { class: "panel" }, [
+        lmn("strong", null, "2. <template> Cloning & [data-lmn] Slot Mounting"),
+        lmn(
+          "form",
+          {
+            class: "row",
+            do: (f) =>
+              f.addEventListener("submit", (e) => {
+                e.preventDefault();
+                if (!input.value.trim()) return;
+                addRow(input.value.trim());
+                input.value = "";
+              }),
+          },
+          [input, lmn("button", { type: "submit" }, "Add")],
+        ),
+        list,
+      ]),
+    );
+    </script>
+  </body>
+</html>

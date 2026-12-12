@@ -12,8 +12,8 @@ const moduleCache = new Map();
 
 /**
  * @param {string} rawUrl
- * @param {"spec" | "widget"} kind
- * @param {((url: string, kind: "spec" | "widget") => string) | undefined} resolveUrl
+ * @param {"spec" | "ext"} kind
+ * @param {((url: string, kind: "spec" | "ext") => string) | undefined} resolveUrl
  */
 function loadRemote(rawUrl, kind, resolveUrl) {
   const url = resolveUrl ? resolveUrl(rawUrl, kind) : rawUrl;
@@ -80,7 +80,7 @@ function makeScopedBind(signal) {
 
 /**
  * @param {ReadonlyArray<string | import("./layar.d.ts").LaySpec>} list
- * @param {((url: string, kind: "spec" | "widget") => string) | undefined} resolveUrl
+ * @param {((url: string, kind: "spec" | "ext") => string) | undefined} resolveUrl
  * @returns {Promise<import("./layar.d.ts").LaySpec>}
  */
 async function resolveSpecs(list, resolveUrl) {
@@ -322,7 +322,7 @@ export function lay(sources, wiring = {}, options = {}) {
 
     if (!useTarget) return;
     const resolved =
-      typeof useTarget === "string" ? await loadRemote(useTarget, "widget", resolveUrl) : useTarget;
+      typeof useTarget === "string" ? await loadRemote(useTarget, "ext", resolveUrl) : useTarget;
     if (signal.aborted || epoch !== viewEpoch) return;
 
     if (isLaySpec(resolved)) {
@@ -330,7 +330,7 @@ export function lay(sources, wiring = {}, options = {}) {
       host.replaceChildren(nested);
       await nested.ready;
     } else {
-      const out = /** @type {import("./layar.d.ts").LayarWidget} */ (resolved)(ctx);
+      const out = /** @type {import("./layar.d.ts").LayarExt} */ (resolved)(ctx);
       if (out instanceof Element) host.replaceChildren(out);
       else if (typeof out === "function") {
         signal.addEventListener("abort", () => out(), { once: true });

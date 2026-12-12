@@ -10,6 +10,7 @@ import {
   renderMarkdownTable,
   writeFragment,
 } from "../scripts/sync-readme.mjs";
+import { printReportTable } from "./_lib.test.mjs";
 
 const bundleDir = resolve(CACHE_ROOT, "bundle");
 mkdirSync(bundleDir, { recursive: true });
@@ -71,8 +72,31 @@ const ENTRIES = [
     budget: 4400,
     stage: true,
   },
+  {
+    name: "da",
+    label: "`lmnop/da` (`davis/src/da.js`)",
+    entry: "davis/src/da.js",
+    budget: 18000,
+    stage: true,
+  },
+  {
+    name: "vis",
+    label: "`lmnop/vis` (`davis/src/vis.js`)",
+    entry: "davis/src/vis.js",
+    budget: 22000,
+    stage: true,
+  },
+  {
+    name: "davis",
+    label: "`lmnop/davis` (`davis/src/davis.js`)",
+    entry: "davis/src/davis.js",
+    budget: 38000,
+    stage: true,
+  },
 ];
 
+/** @type {Array<Record<string, string>>} */
+const cliRows = [];
 /** @type {Array<Record<string, string>>} */
 const mdRows = [];
 
@@ -97,15 +121,20 @@ for (const item of ENTRIES) {
     params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
   }).byteLength;
 
-  console.log(
-    `[size:${item.name}] minified=${rawBytes} B | gzip=${gzipBytes} B | brotli=${brotliBytes} B | map=${mapBuf.byteLength} B (budget <= ${item.budget} B)`,
-  );
-
   if (brotliBytes > item.budget) {
     throw new Error(
       `[X03] ${item.name} brotli size ${brotliBytes} B exceeds budget ${item.budget} B`,
     );
   }
+
+  cliRows.push({
+    Entry: `${item.name} (${item.entry})`,
+    Minified: `${rawBytes.toLocaleString()} B`,
+    "Gzip (L9)": `${gzipBytes.toLocaleString()} B`,
+    "Brotli (Q11)": `${brotliBytes.toLocaleString()} B`,
+    "Source Map": `${mapBuf.byteLength.toLocaleString()} B`,
+    Budget: `<= ${item.budget.toLocaleString()} B`,
+  });
 
   mdRows.push({
     Entry: item.label,
@@ -116,6 +145,13 @@ for (const item of ENTRIES) {
     Budget: `\`<= ${item.budget.toLocaleString()} B\``,
   });
 }
+
+printReportTable({
+  title: "bundle size report",
+  columns: ["Entry", "Minified", "Gzip (L9)", "Brotli (Q11)", "Source Map", "Budget"],
+  align: ["left", "right", "right", "right", "right", "right"],
+  rows: cliRows,
+});
 
 writeFragment(
   "bench-size.md",

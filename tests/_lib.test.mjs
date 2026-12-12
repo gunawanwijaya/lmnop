@@ -1,0 +1,821 @@
+// @ts-check
+import { execFileSync, spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join, resolve, sep } from "node:path";
+import { renderMarkdownTable, syncFileMarkers, writeFragment } from "../scripts/sync-readme.mjs";
+import { op } from "../src/op.js";
+
+export const ON_REFRESH = Symbol.for("layar.onRefresh");
+
+/** @param {number} ms */
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export const flush = () => Promise.resolve();
+
+/**
+ * @param {string} name
+ * @param {number} fallback
+ */
+export function readIntFlag(name, fallback) {
+  const prefix = `--${name}=`;
+  const hit = process.argv.find((arg) => arg.startsWith(prefix));
+  if (!hit) return fallback;
+  const parsed = Number.parseInt(hit.slice(prefix.length), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const CDP_COV_DIR = join(tmpdir(), "lmnop-cdp-cov");
+const REPORT_DIR = join(tmpdir(), "lmnop-bench-tables");
+let reportSeq = 0;
+
+/**
+ * @typedef {{
+ *   Nodes: number,
+ *   JSEventListeners: number,
+ *   JSHeapUsedSize: number,
+ *   LayoutCount: number,
+ *   RecalcStyleCount: number,
+ * }} CdpSnapshot
+ */
+
+/**
+ * @typedef {{
+ *   title: string,
+ *   columns: string[],
+ *   rows: Array<Record<string, string | number>>,
+ *   align?: Array<"left" | "right">,
+ *   codeCols?: string[],
+ *   verdict?: string,
+ *   fragment?: string,
+ *   template?: (tableMd: string, ctx: { title: string, verdict?: string }) => string,
+ *   syncTo?: Array<{ file: string, marker?: string, plain?: boolean }>,
+ * }} ReportSpec
+ */
+
+/** @type {Array<{ title: string, columns: string[], rows: Array<Record<string, string | number>>, align?: Array<"left" | "right">, verdict?: string }>} */
+const localReportQueue = [];
+
+/**
+ * Print a table in the same `ℹ` style as Node's built-in coverage report.
+ * @param {{ title: string, columns: string[], rows: Array<Record<string, string | number>>, align?: Array<"left" | "right">, verdict?: string }} item
+ */
+export function printReportTable({ title, columns, rows, align = [], verdict }) {
+  const widths = columns.map((col) =>
+    Math.max(col.length, ...rows.map((r) => String(r[col] ?? "").length)),
+  );
+  const fmt = (/** @type {string[]} */ cells) =>
+    cells
+      .map((val, i) => (align[i] === "right" ? val.padStart(widths[i]) : val.padEnd(widths[i])))
+      .join(" | ");
+  const header = fmt(columns);
+  const bar = "-".repeat(header.length);
+
+  console.log(`ℹ start of ${title}`);
+  console.log(`ℹ ${bar}`);
+  console.log(`ℹ ${header}`);
+  console.log(`ℹ ${bar}`);
+  for (const r of rows) {
+    console.log(`ℹ ${fmt(columns.map((c) => String(r[c] ?? "")))}`);
+  }
+  console.log(`ℹ ${bar}`);
+  if (verdict) console.log(`ℹ verdict: ${verdict}`);
+  console.log(`ℹ end of ${title}`);
+}
+
+/**
+ * Render and save a Markdown fragment (using `template` on save) and queue the clean CLI table.
+ * @param {ReportSpec} spec
+ */
+export function recordReport(spec) {
+  const {
+    title,
+    columns,
+    rows,
+    align = [],
+    codeCols = [],
+    verdict,
+    fragment,
+    template,
+    syncTo,
+  } = spec;
+
+  const codeSet = new Set(codeCols);
+  const mdRows = rows.map((r) =>
+    Object.fromEntries(
+      columns.map((c) => {
+        const val = String(r[c] ?? "");
+        const wrap = codeSet.has(c) && val !== "—" && val !== "";
+        return [c, wrap ? `\`${val}\`` : val];
+      }),
+    ),
+  );
+  const applyTemplate = (/** @type {string} */ tableMd) =>
+    template
+      ? template(tableMd, { title, verdict })
+      : verdict
+        ? `${tableMd}\n\nPost-GC verdict: \`${verdict}\``
+        : tableMd;
+
+  const md = applyTemplate(renderMarkdownTable(columns, mdRows, align));
+
+  if (fragment) {
+    writeFragment(fragment, md);
+    if (syncTo?.length) {
+      const plainMd = applyTemplate(renderMarkdownTable(columns, rows, align));
+      for (const target of syncTo) {
+        syncFileMarkers(target.file, {
+          [target.marker ?? fragment]: target.plain ? plainMd : md,
+        });
+      }
+    }
+  }
+
+  const cliPayload = { title, columns, rows, align, verdict };
+  if (process.env.BENCH_SUMMARY === "1") {
+    mkdirSync(REPORT_DIR, { recursive: true });
+    const slug = `${Date.now()}-${String(reportSeq++).padStart(2, "0")}-${title.replace(/[^a-z0-9]+/gi, "_")}.json`;
+    writeFileSync(join(REPORT_DIR, slug), JSON.stringify(cliPayload));
+    return md;
+  }
+  localReportQueue.push(cliPayload);
+  return md;
+}
+
+export function flushBenchTables() {
+  for (const item of localReportQueue.splice(0)) {
+    printReportTable(item);
+  }
+}
+
+/** @param {AbortSignal} sig */
+export function arHarness(sig) {
+  const state = op.state(
+    {
+      count: 0,
+      plain: 0,
+      nullProto: 0,
+      multiA: 0,
+      multiB: 0,
+      stream: /** @type {number[]} */ ([]),
+    },
+    { signal: sig },
+  );
+  const scope = op.state(
+    { service: "sla", window: "15m", limit: 10, live: true, q: "" },
+    { signal: sig },
+  );
+  const view = op.state({ index: 0 }, { signal: sig });
+  const status = op.state(
+    {
+      phase: "idle",
+      inflight: false,
+      tick: 0,
+      errors: 0,
+      latencyMs: 0,
+      updatedAt: 0,
+      error: null,
+    },
+    { signal: sig },
+  );
+  /** @type {Set<() => Promise<void>>} */
+  const refreshers = new Set();
+  const ctx = /** @type {any} */ ({
+    id: "p1",
+    host: null,
+    state,
+    scope,
+    view,
+    status,
+    lmn: () => null,
+    bind: (/** @type {() => any} */ g, /** @type {any} */ a, /** @type {any} */ o) =>
+      typeof a === "function"
+        ? op.bind(g, a, { ...o, signal: sig })
+        : op.bind(g, { ...a, signal: sig }),
+    signal: sig,
+    refresh: async () => {
+      await Promise.all([...refreshers].map((fn) => fn()));
+    },
+    [ON_REFRESH]: (/** @type {() => Promise<void>} */ fn) => {
+      refreshers.add(fn);
+    },
+    emit() {},
+    on() {},
+  });
+  return { ctx, state, scope, status };
+}
+
+/**
+ * Run exported browser unit functions as individual Node subtests.
+ * @param {{ test: (name: string, fn: () => Promise<any>) => Promise<void> }} t
+ * @param {{ callModule: <R>(moduleUrl: string, exportName?: string, ...args: unknown[]) => Promise<R> }} tab
+ * @param {string} modUrl
+ * @param {Array<[string, string]>} units
+ */
+export async function runCdpUnits(t, tab, modUrl, units) {
+  for (const [label, exportName] of units) {
+    await t.test(label, async () => {
+      await tab.callModule(modUrl, exportName);
+    });
+  }
+}
+
+/**
+ * Serialize a static, typechecked browser factory function into a virtual ES module.
+ * @param {Function} fn
+ * @param {Record<string, string[]>} imports
+ */
+export function cdpModule(fn, imports) {
+  const header = Object.entries(imports)
+    .map(([spec, names]) => `import { ${names.join(", ")} } from ${JSON.stringify(spec)};`)
+    .join("\n");
+  const bindings = Object.values(imports).flat().join(", ");
+  return `${header}\nexport default (${fn.toString()})({ ${bindings} });\n`;
+}
+
+/** @returns {string} */
+export function findChromeBinary() {
+  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) {
+    return process.env.CHROME_BIN;
+  }
+  const candidates =
+    process.platform === "darwin"
+      ? [
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+          "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ]
+      : process.platform === "win32"
+        ? [
+            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          ]
+        : ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"];
+
+  for (const bin of candidates) {
+    if (bin.includes(sep)) {
+      if (existsSync(bin)) return bin;
+      continue;
+    }
+    try {
+      const resolved = execFileSync("which", [bin], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      if (resolved) return resolved;
+    } catch {
+      // continue
+    }
+  }
+  throw new Error("No Chrome/Chromium binary found. Set CHROME_BIN=/path/to/chromium.");
+}
+
+/** @param {string} pathname */
+function mimeFor(pathname) {
+  const ext = extname(pathname);
+  if (ext === ".json") return "application/json; charset=utf-8";
+  if (ext === ".js" || ext === ".mjs") return "text/javascript; charset=utf-8";
+  if (ext === ".html") return "text/html; charset=utf-8";
+  return "text/plain; charset=utf-8";
+}
+
+/**
+ * @param {string} projectRoot
+ * @param {Record<string, string>} pages
+ */
+export function startLocalServer(projectRoot, pages) {
+  const allowedRoots = [
+    "src",
+    "layar",
+    "davis",
+    "extensions",
+    "schemas",
+    "tests",
+    "node_modules",
+  ].map((d) => resolve(projectRoot, d));
+  const server = createServer(async (req, res) => {
+    const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (Object.hasOwn(pages, reqUrl.pathname)) {
+      res.writeHead(200, { "content-type": mimeFor(reqUrl.pathname) });
+      res.end(pages[reqUrl.pathname]);
+      return;
+    }
+    const targetPath = resolve(projectRoot, `.${reqUrl.pathname}`);
+    if (allowedRoots.some((root) => targetPath.startsWith(`${root}${sep}`))) {
+      try {
+        const body = await readFile(targetPath);
+        res.writeHead(200, { "content-type": mimeFor(targetPath) });
+        res.end(body);
+        return;
+      } catch {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+    }
+    res.writeHead(204);
+    res.end();
+  });
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    server.once("error", rejectPromise);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") {
+        rejectPromise(new Error("Failed to bind loopback server"));
+        return;
+      }
+      resolvePromise({
+        origin: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((done) => server.close(() => done(undefined))),
+      });
+    });
+  });
+}
+
+/** @param {string} wsUrl */
+export async function connectCdp(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  let nextId = 1;
+  /** @type {Map<number, { resolve: (v: Record<string, unknown>) => void, reject: (e: Error) => void }>} */
+  const pending = new Map();
+
+  await new Promise((ok, bad) => {
+    ws.addEventListener("open", () => ok(undefined), { once: true });
+    ws.addEventListener("error", () => bad(new Error("CDP WebSocket failed")), { once: true });
+  });
+
+  ws.addEventListener("message", (ev) => {
+    const msg =
+      /** @type {{ id?: number, result?: Record<string, unknown>, error?: { message?: string } }} */ (
+        JSON.parse(String(ev.data))
+      );
+    if (typeof msg.id !== "number") return;
+    const entry = pending.get(msg.id);
+    if (!entry) return;
+    pending.delete(msg.id);
+    if (msg.error) entry.reject(new Error(msg.error.message ?? "CDP error"));
+    else entry.resolve(msg.result ?? {});
+  });
+
+  return {
+    /**
+     * @param {string} method
+     * @param {Record<string, unknown>} [params]
+     * @param {string} [sessionId]
+     */
+    send(method, params = {}, sessionId) {
+      const id = nextId++;
+      /** @type {Record<string, unknown>} */
+      const payload = { id, method, params };
+      if (sessionId) payload.sessionId = sessionId;
+      return new Promise((resolveCmd, rejectCmd) => {
+        pending.set(id, { resolve: resolveCmd, reject: rejectCmd });
+        ws.send(JSON.stringify(payload));
+      });
+    },
+    close() {
+      for (const entry of pending.values()) entry.reject(new Error("CDP closed"));
+      pending.clear();
+      ws.close();
+    },
+  };
+}
+
+/**
+ * @param {string} sourceText
+ * @param {{ functions: Array<{ functionName: string, ranges: Array<{ startOffset: number, endOffset: number, count: number }> }> }} scriptCov
+ */
+export function computeV8Coverage(sourceText, scriptCov) {
+  const len = sourceText.length;
+  const coveredBytes = new Uint8Array(len);
+  let totalFuncs = 0;
+  let coveredFuncs = 0;
+  let totalBranches = 0;
+  let coveredBranches = 0;
+
+  for (const fn of scriptCov.functions) {
+    if (fn.functionName !== "") {
+      totalFuncs += 1;
+      if ((fn.ranges[0]?.count ?? 0) > 0) coveredFuncs += 1;
+    }
+    for (let i = 0; i < fn.ranges.length; i += 1) {
+      const r = fn.ranges[i];
+      if (i > 0) {
+        totalBranches += 1;
+        if (r.count > 0) coveredBranches += 1;
+      }
+      if (i === 0) {
+        if (r.count > 0) coveredBytes.fill(1, r.startOffset, Math.min(len, r.endOffset));
+      } else if (r.count === 0) {
+        coveredBytes.fill(0, r.startOffset, Math.min(len, r.endOffset));
+      } else {
+        coveredBytes.fill(1, r.startOffset, Math.min(len, r.endOffset));
+      }
+    }
+  }
+
+  const lines = sourceText.split("\n");
+  let offset = 0;
+  let totalLines = 0;
+  let coveredLines = 0;
+  /** @type {number[]} */
+  const uncoveredLineNums = [];
+  let inBlockComment = false;
+
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx];
+    const trimmed = line.trim();
+    const start = offset;
+    const end = offset + line.length;
+    offset = end + 1;
+
+    if (trimmed.startsWith("/*")) inBlockComment = true;
+    const skip =
+      inBlockComment ||
+      trimmed === "" ||
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("*") ||
+      trimmed === "}" ||
+      trimmed === ");" ||
+      trimmed === "};";
+    if (trimmed.endsWith("*/")) inBlockComment = false;
+    if (skip) continue;
+
+    totalLines += 1;
+    let hit = false;
+    for (let b = start; b < end; b += 1) {
+      if (coveredBytes[b] === 1) {
+        hit = true;
+        break;
+      }
+    }
+    if (hit) coveredLines += 1;
+    else uncoveredLineNums.push(idx + 1);
+  }
+
+  return {
+    linePct: totalLines ? (coveredLines / totalLines) * 100 : 100,
+    funcPct: totalFuncs ? (coveredFuncs / totalFuncs) * 100 : 100,
+    branchPct: totalBranches ? (coveredBranches / totalBranches) * 100 : 100,
+    totalLines,
+    coveredLines,
+    totalFuncs,
+    coveredFuncs,
+    totalBranches,
+    coveredBranches,
+    uncoveredLineNums,
+  };
+}
+
+/**
+ * @template T
+ * @param {Record<string, string>} pages
+ * @param {(ctx: {
+ *   chromeBin: string,
+ *   origin: string,
+ *   openTab: (entryPath: string, opts?: { coverage?: boolean, autoReport?: boolean, coverageInclude?: RegExp }) => Promise<{
+ *     evalPage: <R>(expr: string) => Promise<R>,
+ *     callModule: <R>(moduleUrl: string, exportName?: string, ...args: unknown[]) => Promise<R>,
+ *     snapshotMetrics: (gc?: boolean) => Promise<CdpSnapshot>,
+ *     takeCoverage: (urlSuffix: string) => Promise<any>,
+ *     reportCoverage: (include?: RegExp) => Promise<Record<string, ReturnType<typeof computeV8Coverage>>>,
+ *     closeTab: () => Promise<Record<string, ReturnType<typeof computeV8Coverage>>>
+ *   }>
+ * }) => Promise<T>} fn
+ */
+export async function withBrowser(pages, fn) {
+  const chromeBin = findChromeBinary();
+  const profileDir = mkdtempSync(resolve(tmpdir(), "lmnop-cdp-"));
+  const server = await startLocalServer(process.cwd(), pages);
+
+  const args = [
+    "--headless=new",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profileDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-extensions",
+    "--disable-sync",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--mute-audio",
+    "--js-flags=--expose-gc",
+  ];
+  if (process.env.CI || process.env.CHROME_NO_SANDBOX === "1" || process.getuid?.() === 0) {
+    args.push("--no-sandbox", "--disable-setuid-sandbox");
+  }
+
+  const proc = spawn(chromeBin, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  /** @type {Awaited<ReturnType<typeof connectCdp>> | null} */
+  let cdp = null;
+
+  try {
+    const wsUrl = await new Promise((ok, bad) => {
+      let buf = "";
+      const timer = setTimeout(() => bad(new Error(`CDP timeout (${chromeBin}):\n${buf}`)), 20_000);
+      proc.once("error", (err) => {
+        clearTimeout(timer);
+        bad(err);
+      });
+      proc.once("exit", (code, sig) => {
+        clearTimeout(timer);
+        bad(new Error(`Chrome (${chromeBin}) exited early (code=${code}, sig=${sig}):\n${buf}`));
+      });
+      proc.stderr.on("data", (chunk) => {
+        buf += String(chunk);
+        const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (m?.[1]) {
+          clearTimeout(timer);
+          ok(m[1]);
+        }
+      });
+    });
+
+    cdp = await connectCdp(String(wsUrl));
+    const client = cdp;
+    const flagInclude = process.argv.find((a) => a.startsWith("--cdp-cov-include="))?.slice(18);
+    const defaultInclude = flagInclude
+      ? new RegExp(flagInclude)
+      : /^\/(src|layar\/src|davis\/src)\/[^/]+\.js$/;
+
+    /**
+     * @param {string} entryPath
+     * @param {{ coverage?: boolean, autoReport?: boolean, coverageInclude?: RegExp }} [opts]
+     */
+    const openTab = async (entryPath, opts = {}) => {
+      const covEnabled =
+        opts.coverage !== false &&
+        !process.argv.includes("--no-cdp-cov") &&
+        process.env.CDP_COV !== "0";
+      const created = await client.send("Target.createTarget", { url: "about:blank" });
+      const targetId = String(created.targetId);
+      const attached = await client.send("Target.attachToTarget", { targetId, flatten: true });
+      const sessionId = String(attached.sessionId);
+
+      await client.send("Runtime.enable", {}, sessionId);
+      await client.send("Page.enable", {}, sessionId);
+      if (covEnabled) {
+        await client.send("Profiler.enable", {}, sessionId);
+        await client.send(
+          "Profiler.startPreciseCoverage",
+          { callCount: true, detailed: true },
+          sessionId,
+        );
+      }
+
+      let metricsEnabled = false;
+      await client.send("Page.navigate", { url: `${server.origin}${entryPath}` }, sessionId);
+
+      /**
+       * @template R
+       * @param {string} expression
+       * @returns {Promise<R>}
+       */
+      const evalPage = async (expression) => {
+        const out = await client.send(
+          "Runtime.evaluate",
+          { expression, awaitPromise: true, returnByValue: true },
+          sessionId,
+        );
+        if (out.exceptionDetails) {
+          throw new Error(`Browser exception: ${JSON.stringify(out.exceptionDetails)}`);
+        }
+        const resObj = /** @type {{ value?: R }} */ (out.result ?? {});
+        return /** @type {R} */ (resObj.value);
+      };
+
+      await evalPage(`new Promise((ok) => {
+        const check = () => {
+          if (location.origin === ${JSON.stringify(server.origin)} && document.readyState === "complete") ok(true);
+          else setTimeout(check, 5);
+        };
+        check();
+      })`);
+
+      /**
+       * @template R
+       * @param {string} moduleUrl
+       * @param {string} [exportName]
+       * @param {unknown[]} callArgs
+       * @returns {Promise<R>}
+       */
+      const callModule = (moduleUrl, exportName = "runSuite", ...callArgs) =>
+        evalPage(
+          `import(${JSON.stringify(moduleUrl)}).then((m) => (m[${JSON.stringify(exportName)}] ?? m.default?.[${JSON.stringify(exportName)}])(...${JSON.stringify(callArgs)}))`,
+        );
+
+      /**
+       * @param {boolean} [gc]
+       * @returns {Promise<CdpSnapshot>}
+       */
+      const snapshotMetrics = async (gc = true) => {
+        if (!metricsEnabled) {
+          await client.send("Performance.enable", { timeDomain: "timeTicks" }, sessionId);
+          await client.send("HeapProfiler.enable", {}, sessionId);
+          metricsEnabled = true;
+        }
+        if (gc) {
+          await client.send("HeapProfiler.collectGarbage", {}, sessionId);
+          await evalPage("new Promise((r) => setTimeout(r, 12))");
+          await client.send("HeapProfiler.collectGarbage", {}, sessionId);
+        }
+        const raw = await client.send("Performance.getMetrics", {}, sessionId);
+        const list = /** @type {Array<{ name: string, value: number }>} */ (raw.metrics ?? []);
+        /** @type {Record<string, number>} */
+        const map = {};
+        for (const item of list) map[item.name] = item.value;
+        return {
+          Nodes: map.Nodes ?? 0,
+          JSEventListeners: map.JSEventListeners ?? 0,
+          JSHeapUsedSize: map.JSHeapUsedSize ?? 0,
+          LayoutCount: map.LayoutCount ?? 0,
+          RecalcStyleCount: map.RecalcStyleCount ?? 0,
+        };
+      };
+
+      /** @param {string} urlSuffix */
+      const takeCoverage = async (urlSuffix) => {
+        const snap = /** @type {{ result?: Array<any> }} */ (
+          await client.send("Profiler.takePreciseCoverage", {}, sessionId)
+        );
+        return (snap.result ?? []).find((entry) => String(entry.url).endsWith(urlSuffix)) ?? null;
+      };
+
+      let reported = false;
+      /** @param {RegExp} [include] */
+      const reportCoverage = async (include = opts.coverageInclude ?? defaultInclude) => {
+        /** @type {Record<string, ReturnType<typeof computeV8Coverage>>} */
+        const out = {};
+        if (!covEnabled) return out;
+        reported = true;
+        const snap = /** @type {{ result?: Array<any> }} */ (
+          await client.send("Profiler.takePreciseCoverage", {}, sessionId)
+        );
+        for (const entry of snap.result ?? []) {
+          const urlStr = String(entry.url ?? "");
+          if (!urlStr.startsWith(`${server.origin}/`)) continue;
+          const pathname = new URL(urlStr).pathname;
+          if (!include.test(pathname)) continue;
+          const relPath = pathname.slice(1);
+          const src = await readFile(resolve(process.cwd(), relPath), "utf8");
+          const stats = computeV8Coverage(src, entry);
+          out[relPath] = stats;
+          mkdirSync(CDP_COV_DIR, { recursive: true });
+          writeFileSync(
+            join(CDP_COV_DIR, `${relPath.replaceAll("/", "__")}.json`),
+            JSON.stringify({ file: relPath, ...stats }),
+          );
+          if (process.env.CDP_COV_SUMMARY !== "1") {
+            console.log(
+              `[cdp:cov] ${relPath} | lines=${stats.linePct.toFixed(2)}% | branches=${stats.branchPct.toFixed(2)}% | funcs=${stats.funcPct.toFixed(2)}% | uncovered=[${stats.uncoveredLineNums.join(",")}]`,
+            );
+          }
+        }
+        return out;
+      };
+
+      const closeTab = async () => {
+        const cov =
+          covEnabled && opts.autoReport !== false && !reported ? await reportCoverage() : {};
+        await client.send("Target.closeTarget", { targetId });
+        return cov;
+      };
+
+      return { evalPage, callModule, snapshotMetrics, takeCoverage, reportCoverage, closeTab };
+    };
+
+    return await fn({ chromeBin, origin: server.origin, openTab });
+  } finally {
+    cdp?.close();
+    if (proc.exitCode === null) {
+      proc.kill("SIGKILL");
+      await new Promise((r) => proc.once("exit", r));
+    }
+    await server.close();
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+}
+
+/** @param {number[]} nums */
+function formatLineRanges(nums) {
+  if (!nums.length) return "";
+  /** @type {string[]} */
+  const parts = [];
+  let start = nums[0];
+  let prev = nums[0];
+  for (let i = 1; i < nums.length; i += 1) {
+    if (nums[i] === prev + 1) {
+      prev = nums[i];
+    } else {
+      parts.push(start === prev ? String(start) : `${start}-${prev}`);
+      start = nums[i];
+      prev = nums[i];
+    }
+  }
+  parts.push(start === prev ? String(start) : `${start}-${prev}`);
+  return parts.join(" ");
+}
+
+if (process.argv.includes("--clean")) {
+  rmSync(CDP_COV_DIR, { recursive: true, force: true });
+  rmSync(REPORT_DIR, { recursive: true, force: true });
+}
+
+if (process.argv.includes("--report")) {
+  if (existsSync(CDP_COV_DIR)) {
+    const entries = readdirSync(CDP_COV_DIR)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(CDP_COV_DIR, f), "utf8")))
+      .sort((a, b) => a.file.localeCompare(b.file));
+
+    if (entries.length > 0) {
+      let totL = 0;
+      let covL = 0;
+      let totB = 0;
+      let covB = 0;
+      let totF = 0;
+      let covF = 0;
+      for (const e of entries) {
+        totL += e.totalLines;
+        covL += e.coveredLines;
+        totB += e.totalBranches;
+        covB += e.coveredBranches;
+        totF += e.totalFuncs;
+        covF += e.coveredFuncs;
+      }
+      const allL = totL ? (covL / totL) * 100 : 100;
+      const allB = totB ? (covB / totB) * 100 : 100;
+      const allF = totF ? (covF / totF) * 100 : 100;
+
+      const nameW = Math.max(14, ...entries.map((e) => e.file.length));
+      const bar = "-".repeat(nameW + 46);
+      const pad = (/** @type {number} */ n) => n.toFixed(2).padStart(6);
+
+      console.log("ℹ start of cdp coverage report");
+      console.log(`ℹ ${bar}`);
+      console.log(`ℹ ${"file".padEnd(nameW)} | line % | branch % | funcs % | uncovered lines`);
+      console.log(`ℹ ${bar}`);
+      for (const e of entries) {
+        const unc = formatLineRanges(e.uncoveredLineNums);
+        console.log(
+          `ℹ ${e.file.padEnd(nameW)} | ${pad(e.linePct)} |   ${pad(e.branchPct)} |  ${pad(e.funcPct)} | ${unc}`,
+        );
+      }
+      console.log(`ℹ ${bar}`);
+      console.log(
+        `ℹ ${"all cdp files".padEnd(nameW)} | ${pad(allL)} |   ${pad(allB)} |  ${pad(allF)} |`,
+      );
+      console.log(`ℹ ${bar}`);
+      console.log("ℹ end of cdp coverage report");
+
+      const mdRows = [
+        ...entries.map((e) => ({
+          File: `\`${e.file}\``,
+          "Line %": `${e.linePct.toFixed(2)}%`,
+          "Branch %": `${e.branchPct.toFixed(2)}%`,
+          "Funcs %": `${e.funcPct.toFixed(2)}%`,
+          "Uncovered Lines": formatLineRanges(e.uncoveredLineNums) || "—",
+        })),
+        {
+          File: "**all cdp files**",
+          "Line %": `**${allL.toFixed(2)}%**`,
+          "Branch %": `**${allB.toFixed(2)}%**`,
+          "Funcs %": `**${allF.toFixed(2)}%**`,
+          "Uncovered Lines": "—",
+        },
+      ];
+      writeFragment(
+        "unit-cover-cdp.md",
+        renderMarkdownTable(["File", "Line %", "Branch %", "Funcs %", "Uncovered Lines"], mdRows, [
+          "left",
+          "right",
+          "right",
+          "right",
+          "left",
+        ]),
+      );
+    }
+    rmSync(CDP_COV_DIR, { recursive: true, force: true });
+  }
+
+  if (existsSync(REPORT_DIR)) {
+    const files = readdirSync(REPORT_DIR)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    for (const f of files) {
+      printReportTable(JSON.parse(readFileSync(join(REPORT_DIR, f), "utf8")));
+    }
+    rmSync(REPORT_DIR, { recursive: true, force: true });
+  }
+}
