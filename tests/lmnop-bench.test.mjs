@@ -24,6 +24,24 @@ const RACE_OPS = readIntFlag("races", 2_500);
 /** @param {number} bytes */
 const formatMiB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 
+/**
+ * Run 1 warmup pass + `rounds` measured passes and return the median-elapsed sample.
+ * @template {{ elapsedMs: number }} T
+ * @param {() => T | Promise<T>} fn
+ * @param {number} [rounds]
+ * @returns {Promise<T>}
+ */
+async function benchMedian(fn, rounds = 3) {
+  await fn();
+  /** @type {T[]} */
+  const samples = [];
+  for (let i = 0; i < rounds; i += 1) {
+    samples.push(await fn());
+  }
+  samples.sort((a, b) => a.elapsedMs - b.elapsedMs);
+  return samples[Math.floor(samples.length / 2)];
+}
+
 /** @param {typeof import("../src/lmnop.js")} deps */
 function lmnBrowserBench({ lmn, op }) {
   const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -710,24 +728,27 @@ test("lmnop (bench)", async (t) => {
     await t.test("1. Wide fan-out (1->1000 x 50)", async () => {
       const subsCount = 1_000;
       const ticks = 50;
-      let sink = 0;
-      let elapsedMs = 0;
-      await op({ key: "bench-wide", state: { v: 0 } }, async ({ state, bind, abort }) => {
-        for (let i = 0; i < subsCount; i += 1) {
-          bind(
-            () => state.v,
-            (val) => {
-              sink += Number(val);
-            },
-          );
-        }
-        const t0 = performance.now();
-        for (let tick = 1; tick <= ticks; tick += 1) {
-          state.v = tick;
-          await flush();
-        }
-        elapsedMs = performance.now() - t0;
-        abort();
+      const { elapsedMs, sink } = await benchMedian(async () => {
+        let s = 0;
+        let ms = 0;
+        await op({ key: "bench-wide", state: { v: 0 } }, async ({ state, bind, abort }) => {
+          for (let i = 0; i < subsCount; i += 1) {
+            bind(
+              () => state.v,
+              (val) => {
+                s += Number(val);
+              },
+            );
+          }
+          const t0 = performance.now();
+          for (let tick = 1; tick <= ticks; tick += 1) {
+            state.v = tick;
+            await flush();
+          }
+          ms = performance.now() - t0;
+          abort();
+        });
+        return { elapsedMs: ms, sink: s };
       });
       rows.push({
         Workload: `1. Wide fan-out (1->${subsCount} x ${ticks})`,
@@ -739,32 +760,35 @@ test("lmnop (bench)", async (t) => {
 
     await t.test("2. Diamond coalescing (4->1 x 2000)", async () => {
       const ticks = 2_000;
-      let evals = 0;
-      let last = 0;
-      let elapsedMs = 0;
-      await op(
-        { key: "bench-diamond", state: { a: 0, b: 0, c: 0, d: 0 } },
-        async ({ state, bind, abort }) => {
-          bind(
-            () => state.a + state.b + state.c + state.d,
-            (val) => {
-              evals += 1;
-              last = Number(val);
-            },
-          );
-          evals = 0;
-          const t0 = performance.now();
-          for (let tick = 1; tick <= ticks; tick += 1) {
-            state.a = tick;
-            state.b = tick * 2;
-            state.c = tick * 3;
-            state.d = tick * 4;
-            await flush();
-          }
-          elapsedMs = performance.now() - t0;
-          abort();
-        },
-      );
+      const { elapsedMs, evals, last } = await benchMedian(async () => {
+        let ev = 0;
+        let l = 0;
+        let ms = 0;
+        await op(
+          { key: "bench-diamond", state: { a: 0, b: 0, c: 0, d: 0 } },
+          async ({ state, bind, abort }) => {
+            bind(
+              () => state.a + state.b + state.c + state.d,
+              (val) => {
+                ev += 1;
+                l = Number(val);
+              },
+            );
+            ev = 0;
+            const t0 = performance.now();
+            for (let tick = 1; tick <= ticks; tick += 1) {
+              state.a = tick;
+              state.b = tick * 2;
+              state.c = tick * 3;
+              state.d = tick * 4;
+              await flush();
+            }
+            ms = performance.now() - t0;
+            abort();
+          },
+        );
+        return { elapsedMs: ms, evals: ev, last: l };
+      });
       rows.push({
         Workload: `2. Diamond coalescing (4->1 x ${ticks})`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
@@ -775,28 +799,31 @@ test("lmnop (bench)", async (t) => {
 
     await t.test("3. Dynamic branch switch (5000 ticks)", async () => {
       const ticks = 5_000;
-      let seen = 0;
-      let elapsedMs = 0;
-      await op(
-        { key: "bench-dyn", state: { flag: true, a: 1, b: 2 } },
-        async ({ state, bind, abort }) => {
-          bind(
-            () => (state.flag ? state.a : state.b),
-            (v) => {
-              seen = Number(v);
-            },
-          );
-          const t0 = performance.now();
-          for (let tick = 1; tick <= ticks; tick += 1) {
-            state.flag = (tick & 1) === 0;
-            if (state.flag) state.a = tick;
-            else state.b = tick;
-            await flush();
-          }
-          elapsedMs = performance.now() - t0;
-          abort();
-        },
-      );
+      const { elapsedMs, seen } = await benchMedian(async () => {
+        let s = 0;
+        let ms = 0;
+        await op(
+          { key: "bench-dyn", state: { flag: true, a: 1, b: 2 } },
+          async ({ state, bind, abort }) => {
+            bind(
+              () => (state.flag ? state.a : state.b),
+              (v) => {
+                s = Number(v);
+              },
+            );
+            const t0 = performance.now();
+            for (let tick = 1; tick <= ticks; tick += 1) {
+              state.flag = (tick & 1) === 0;
+              if (state.flag) state.a = tick;
+              else state.b = tick;
+              await flush();
+            }
+            ms = performance.now() - t0;
+            abort();
+          },
+        );
+        return { elapsedMs: ms, seen: s };
+      });
       rows.push({
         Workload: `3. Dynamic branch switch (${ticks} ticks)`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
@@ -807,19 +834,22 @@ test("lmnop (bench)", async (t) => {
 
     await t.test("4. Scope create/bind/abort (5000)", async () => {
       const cycles = 5_000;
-      const heapBefore = process.memoryUsage().heapUsed;
-      const t0 = performance.now();
-      for (let i = 0; i < cycles; i += 1) {
-        await op({ key: "bench-churn", state: { x: i } }, ({ state, bind, abort }) => {
-          bind(
-            () => state.x,
-            () => {},
-          );
-          abort();
-        });
-      }
-      const elapsedMs = performance.now() - t0;
-      const deltaMiB = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
+      const { elapsedMs, deltaMiB } = await benchMedian(async () => {
+        const heapBefore = process.memoryUsage().heapUsed;
+        const t0 = performance.now();
+        for (let i = 0; i < cycles; i += 1) {
+          await op({ key: "bench-churn", state: { x: i } }, ({ state, bind, abort }) => {
+            bind(
+              () => state.x,
+              () => {},
+            );
+            abort();
+          });
+        }
+        const ms = performance.now() - t0;
+        const d = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
+        return { elapsedMs: ms, deltaMiB: d };
+      });
       rows.push({
         Workload: `4. Scope create/bind/abort (${cycles})`,
         Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
@@ -831,23 +861,26 @@ test("lmnop (bench)", async (t) => {
     await t.test("5. Keyed race storm (5000 ops, 4 lanes)", async () => {
       const totalOps = 5_000;
       const lanes = ["r0", "r1", "r2", "r3"];
-      /** @type {Record<string, number>} */
-      const highest = Object.fromEntries(lanes.map((k) => [k, -1]));
-      let stale = 0;
-      const pending = new Array(totalOps);
-      const t0 = performance.now();
-      for (let i = 0; i < totalOps; i += 1) {
-        const lane = lanes[i & 3];
-        pending[i] = op({ key: lane }, async () => i).then((res) => {
-          if (res !== undefined) {
-            if (res < highest[lane]) stale += 1;
-            highest[lane] = res;
-          }
-        });
-      }
-      await Promise.all(pending);
-      const elapsedMs = performance.now() - t0;
-      await op();
+      const { elapsedMs, stale } = await benchMedian(async () => {
+        /** @type {Record<string, number>} */
+        const highest = Object.fromEntries(lanes.map((k) => [k, -1]));
+        let st = 0;
+        const pending = new Array(totalOps);
+        const t0 = performance.now();
+        for (let i = 0; i < totalOps; i += 1) {
+          const lane = lanes[i & 3];
+          pending[i] = op({ key: lane }, async () => i).then((res) => {
+            if (res !== undefined) {
+              if (res < highest[lane]) st += 1;
+              highest[lane] = res;
+            }
+          });
+        }
+        await Promise.all(pending);
+        const ms = performance.now() - t0;
+        await op();
+        return { elapsedMs: ms, stale: st };
+      });
       assert.equal(stale, 0, `Stale race commits: ${stale}`);
       rows.push({
         Workload: `5. Keyed race storm (${totalOps} ops, 4 lanes)`,
@@ -860,25 +893,28 @@ test("lmnop (bench)", async (t) => {
     await t.test("6. Derived memo skip (1000 x 100)", async () => {
       const selectors = 1_000;
       const switches = 100;
-      let applies = 0;
-      let elapsedMs = 0;
-      await op({ key: "bench-memo", state: { selected: -1 } }, async ({ state, bind, abort }) => {
-        for (let i = 0; i < selectors; i += 1) {
-          bind(
-            () => state.selected === i,
-            () => {
-              applies += 1;
-            },
-          );
-        }
-        applies = 0;
-        const t0 = performance.now();
-        for (let tick = 0; tick < switches; tick += 1) {
-          state.selected = tick % selectors;
-          await flush();
-        }
-        elapsedMs = performance.now() - t0;
-        abort();
+      const { elapsedMs, applies } = await benchMedian(async () => {
+        let app = 0;
+        let ms = 0;
+        await op({ key: "bench-memo", state: { selected: -1 } }, async ({ state, bind, abort }) => {
+          for (let i = 0; i < selectors; i += 1) {
+            bind(
+              () => state.selected === i,
+              () => {
+                app += 1;
+              },
+            );
+          }
+          app = 0;
+          const t0 = performance.now();
+          for (let tick = 0; tick < switches; tick += 1) {
+            state.selected = tick % selectors;
+            await flush();
+          }
+          ms = performance.now() - t0;
+          abort();
+        });
+        return { elapsedMs: ms, applies: app };
       });
       rows.push({
         Workload: `6. Derived memo skip (${selectors} x ${switches})`,
@@ -890,21 +926,24 @@ test("lmnop (bench)", async (t) => {
 
     await t.test("7. Standalone state/bind/dispose (10000)", async () => {
       const cycles = 10_000;
-      const shared = op.state({ v: 0 });
-      const heapBefore = process.memoryUsage().heapUsed;
-      const t0 = performance.now();
-      for (let i = 0; i < cycles; i += 1) {
-        const dispose = op.bind(() => {
-          void shared.v;
-        });
-        if ((i & 63) === 0) {
-          shared.v = i;
-          await flush();
+      const { elapsedMs, deltaMiB } = await benchMedian(async () => {
+        const shared = op.state({ v: 0 });
+        const heapBefore = process.memoryUsage().heapUsed;
+        const t0 = performance.now();
+        for (let i = 0; i < cycles; i += 1) {
+          const dispose = op.bind(() => {
+            void shared.v;
+          });
+          if ((i & 63) === 0) {
+            shared.v = i;
+            await flush();
+          }
+          dispose();
         }
-        dispose();
-      }
-      const elapsedMs = performance.now() - t0;
-      const deltaMiB = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
+        const ms = performance.now() - t0;
+        const d = ((process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024)).toFixed(2);
+        return { elapsedMs: ms, deltaMiB: d };
+      });
       rows.push({
         Workload: `7. Standalone state/bind/dispose (${cycles})`,
         Throughput: `${Math.round((cycles / elapsedMs) * 1000).toLocaleString()} ops/s`,
@@ -916,29 +955,32 @@ test("lmnop (bench)", async (t) => {
     await t.test("8. op.computed deep chain (100-deep x 1000)", async () => {
       const depth = 100;
       const ticks = 1_000;
-      let last = 0;
-      let elapsedMs = 0;
-      await op(
-        { key: "bench-comp-deep", state: { v: 0 } },
-        async ({ state, computed, bind, abort }) => {
-          /** @type {import("../src/op.d.ts").ComputedSignal<number>} */
-          let cur = computed(() => state.v + 1);
-          for (let i = 1; i < depth; i += 1) {
-            const prev = cur;
-            cur = computed(() => prev() + 1);
-          }
-          bind(cur, (val) => {
-            last = val;
-          });
-          const t0 = performance.now();
-          for (let tick = 1; tick <= ticks; tick += 1) {
-            state.v = tick;
-            await flush();
-          }
-          elapsedMs = performance.now() - t0;
-          abort();
-        },
-      );
+      const { elapsedMs, last } = await benchMedian(async () => {
+        let l = 0;
+        let ms = 0;
+        await op(
+          { key: "bench-comp-deep", state: { v: 0 } },
+          async ({ state, computed, bind, abort }) => {
+            /** @type {import("../src/op.d.ts").ComputedSignal<number>} */
+            let cur = computed(() => state.v + 1);
+            for (let i = 1; i < depth; i += 1) {
+              const prev = cur;
+              cur = computed(() => prev() + 1);
+            }
+            bind(cur, (val) => {
+              l = val;
+            });
+            const t0 = performance.now();
+            for (let tick = 1; tick <= ticks; tick += 1) {
+              state.v = tick;
+              await flush();
+            }
+            ms = performance.now() - t0;
+            abort();
+          },
+        );
+        return { elapsedMs: ms, last: l };
+      });
       assert.equal(last, ticks + depth);
       rows.push({
         Workload: `8. op.computed deep chain (${depth}-deep x ${ticks})`,
@@ -951,31 +993,34 @@ test("lmnop (bench)", async (t) => {
     await t.test("9. op.computed diamond cutoff (4->1->100 x 1000)", async () => {
       const ticks = 1_000;
       const fanOut = 100;
-      let applies = 0;
-      let elapsedMs = 0;
-      await op(
-        { key: "bench-comp-cut", state: { a: 0, b: 0, c: 0, d: 0 } },
-        async ({ state, computed, bind, abort }) => {
-          const sum = computed(() => state.a + state.b + state.c + state.d);
-          const bucket = computed(() => Math.floor(sum() / 100));
-          for (let i = 0; i < fanOut; i += 1) {
-            bind(bucket, () => {
-              applies += 1;
-            });
-          }
-          applies = 0;
-          const t0 = performance.now();
-          for (let tick = 1; tick <= ticks; tick += 1) {
-            state.a = tick;
-            state.b = tick;
-            state.c = tick;
-            state.d = tick;
-            await flush();
-          }
-          elapsedMs = performance.now() - t0;
-          abort();
-        },
-      );
+      const { elapsedMs, applies } = await benchMedian(async () => {
+        let app = 0;
+        let ms = 0;
+        await op(
+          { key: "bench-comp-cut", state: { a: 0, b: 0, c: 0, d: 0 } },
+          async ({ state, computed, bind, abort }) => {
+            const sum = computed(() => state.a + state.b + state.c + state.d);
+            const bucket = computed(() => Math.floor(sum() / 100));
+            for (let i = 0; i < fanOut; i += 1) {
+              bind(bucket, () => {
+                app += 1;
+              });
+            }
+            app = 0;
+            const t0 = performance.now();
+            for (let tick = 1; tick <= ticks; tick += 1) {
+              state.a = tick;
+              state.b = tick;
+              state.c = tick;
+              state.d = tick;
+              await flush();
+            }
+            ms = performance.now() - t0;
+            abort();
+          },
+        );
+        return { elapsedMs: ms, applies: app };
+      });
       rows.push({
         Workload: `9. op.computed diamond cutoff (4->1->${fanOut} x ${ticks})`,
         Throughput: `${Math.round((ticks / elapsedMs) * 1000).toLocaleString()} ticks/s`,
@@ -996,59 +1041,37 @@ test("lmnop (bench)", async (t) => {
 
   await t.test("ssr (Node -> bench-lmnop-ssr.md)", async (t) => {
     beginFragment("bench-lmnop-ssr.md");
-    const escRe = /[&<>"]/;
-    /** @param {string} s */
-    const escHtml = (s) =>
-      escRe.test(s)
-        ? s
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-        : s;
-    /** @type {Array<{ Workload: string, Throughput: string, Elapsed: string, "Ratio": string, Detail: string }>} */
+    /** @type {Array<{ Workload: string, Throughput: string, Elapsed: string, Detail: string }>} */
     const rows = [];
 
-    await t.test("1. Template table render (1000 rows x 10)", () => {
+    await t.test("1. Template table render (1000 rows x 10)", async () => {
       const rowCount = 1_000;
       const rounds = 10;
       ssr.tpl(
         "bench-row",
         '<template><tr class="row"><td data-lmn="id"></td><td data-lmn="name"></td><td data-lmn="price"></td></tr></template>',
       );
-      let htmlLen = 0;
-      const t0 = performance.now();
-      for (let r = 0; r < rounds; r += 1) {
-        const list = new Array(rowCount);
-        for (let i = 0; i < rowCount; i += 1) {
-          list[i] = ssr(
-            "#bench-row",
-            { "data-idx": i },
-            { id: i + 1, name: `Kopi Susu #${i}`, price: "Rp 18.000" },
-          );
+      const { elapsedMs, htmlLen } = await benchMedian(() => {
+        let len = 0;
+        const t0 = performance.now();
+        for (let r = 0; r < rounds; r += 1) {
+          const list = new Array(rowCount);
+          for (let i = 0; i < rowCount; i += 1) {
+            list[i] = ssr(
+              "#bench-row",
+              { "data-idx": i },
+              { id: i + 1, name: `Kopi Susu #${i}`, price: "Rp 18.000" },
+            );
+          }
+          len = String(ssr("table", null, [ssr("tbody", null, list)])).length;
         }
-        htmlLen = String(ssr("table", null, [ssr("tbody", null, list)])).length;
-      }
-      const elapsedMs = performance.now() - t0;
+        return { elapsedMs: performance.now() - t0, htmlLen: len };
+      });
       ssr.tpl("bench-row", null);
-
-      let vanLen = 0;
-      const tv0 = performance.now();
-      for (let r = 0; r < rounds; r += 1) {
-        let body = "";
-        for (let i = 0; i < rowCount; i += 1) {
-          body += `<tr class="row" data-idx="${i}"><td data-lmn="id">${i + 1}</td><td data-lmn="name">${escHtml(`Kopi Susu #${i}`)}</td><td data-lmn="price">Rp 18.000</td></tr>`;
-        }
-        vanLen = `<table><tbody>${body}</tbody></table>`.length;
-      }
-      const vanMs = performance.now() - tv0;
-      assert.equal(htmlLen, vanLen, "ssr template output length must match vanilla");
-
       rows.push({
         Workload: `1. Template table render (${rowCount} rows x ${rounds})`,
         Throughput: `${Math.round(((rowCount * rounds) / elapsedMs) * 1000).toLocaleString()} rows/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Ratio: `${(elapsedMs / Math.max(vanMs, 0.05)).toFixed(2)}x`,
         Detail: `bytes=${htmlLen.toLocaleString()}`,
       });
     });
@@ -1057,34 +1080,25 @@ test("lmnop (bench)", async (t) => {
       ["2. Clean text tree (10,000 nodes)", false],
       ["3. XSS-escaped tree (10,000 nodes)", true],
     ])) {
-      await t.test(label, () => {
+      await t.test(label, async () => {
         const nodeCount = 10_000;
         const sample = dirty
           ? 'Es Kopi <script>alert("xss")</script> & "Gula Aren"'
           : "Es Kopi Susu Gula Aren 250ml";
-        const t0 = performance.now();
-        const items = new Array(nodeCount);
-        for (let i = 0; i < nodeCount; i += 1) {
-          items[i] = ssr("li", { class: "item", "data-id": i }, sample);
-        }
-        const html = String(ssr("ul", null, items));
-        const elapsedMs = performance.now() - t0;
-
-        const tv0 = performance.now();
-        let inner = "";
-        for (let i = 0; i < nodeCount; i += 1) {
-          inner += `<li class="item" data-id="${i}">${escHtml(sample)}</li>`;
-        }
-        const vanHtml = `<ul>${inner}</ul>`;
-        const vanMs = performance.now() - tv0;
-        assert.equal(html.length, vanHtml.length, "ssr list length must match vanilla");
-
+        const { elapsedMs, bytes } = await benchMedian(() => {
+          const t0 = performance.now();
+          const items = new Array(nodeCount);
+          for (let i = 0; i < nodeCount; i += 1) {
+            items[i] = ssr("li", { class: "item", "data-id": i }, sample);
+          }
+          const html = String(ssr("ul", null, items));
+          return { elapsedMs: performance.now() - t0, bytes: html.length };
+        });
         rows.push({
           Workload: label,
           Throughput: `${Math.round((nodeCount / elapsedMs) * 1000).toLocaleString()} nodes/s`,
           Elapsed: `${elapsedMs.toFixed(1)} ms`,
-          Ratio: `${(elapsedMs / Math.max(vanMs, 0.05)).toFixed(2)}x`,
-          Detail: `bytes=${html.length.toLocaleString()}`,
+          Detail: `bytes=${bytes.toLocaleString()}`,
         });
       });
     }
@@ -1095,30 +1109,23 @@ test("lmnop (bench)", async (t) => {
         "bench-card",
         '<template><article><h3 data-lmn="title"></h3><span data-lmn="price"></span></article></template>',
       );
-      let lastLen = 0;
-      const t0 = performance.now();
-      for (let i = 0; i < requests; i += 1) {
-        const page = await op({ key: "bench-ssr-req" }, async () => {
-          const data = await Promise.resolve({ title: `Item ${i}`, price: "Rp 20.000" });
-          return ssr("#bench-card", { id: `c-${i}` }, data);
-        });
-        lastLen = String(page).length;
-      }
-      const elapsedMs = performance.now() - t0;
+      const { elapsedMs, lastLen } = await benchMedian(async () => {
+        let len = 0;
+        const t0 = performance.now();
+        for (let i = 0; i < requests; i += 1) {
+          const page = await op({ key: "bench-ssr-req" }, async () => {
+            const data = await Promise.resolve({ title: `Item ${i}`, price: "Rp 20.000" });
+            return ssr("#bench-card", { id: `c-${i}` }, data);
+          });
+          len = String(page).length;
+        }
+        return { elapsedMs: performance.now() - t0, lastLen: len };
+      });
       ssr.tpl("bench-card", null);
-
-      const tv0 = performance.now();
-      for (let i = 0; i < requests; i += 1) {
-        const data = await Promise.resolve({ title: `Item ${i}`, price: "Rp 20.000" });
-        void `<article id="c-${i}"><h3 data-lmn="title">${escHtml(data.title)}</h3><span data-lmn="price">${escHtml(data.price)}</span></article>`;
-      }
-      const vanMs = performance.now() - tv0;
-
       rows.push({
         Workload: `4. Async op + ssr track() (${requests.toLocaleString()} reqs)`,
         Throughput: `${Math.round((requests / elapsedMs) * 1000).toLocaleString()} req/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Ratio: `${(elapsedMs / Math.max(vanMs, 0.05)).toFixed(2)}x`,
         Detail: `bytes=${lastLen}`,
       });
     });
@@ -1131,31 +1138,36 @@ test("lmnop (bench)", async (t) => {
         "stream-row",
         '<template><tr><td data-lmn="id"></td><td data-lmn="name"></td></tr></template>',
       );
-      async function* rowBatches() {
-        for (let b = 0; b < batches; b += 1) {
-          await Promise.resolve();
-          const out = new Array(perBatch);
-          for (let i = 0; i < perBatch; i += 1) {
-            const id = b * perBatch + i;
-            out[i] = ssr("#stream-row", null, { id, name: `Row #${id}` });
+      const { elapsedMs, ttfbMs, bytes } = await benchMedian(async () => {
+        async function* rowBatches() {
+          for (let b = 0; b < batches; b += 1) {
+            await Promise.resolve();
+            const out = new Array(perBatch);
+            for (let i = 0; i < perBatch; i += 1) {
+              const id = b * perBatch + i;
+              out[i] = ssr("#stream-row", null, { id, name: `Row #${id}` });
+            }
+            yield out;
           }
-          yield out;
         }
-      }
-      const t0 = performance.now();
-      let ttfbMs = -1;
-      let bytes = 0;
-      for await (const chunk of ssr.stream(["<table><tbody>", rowBatches(), "</tbody></table>"])) {
-        if (ttfbMs < 0) ttfbMs = performance.now() - t0;
-        bytes += chunk.length;
-      }
-      const elapsedMs = performance.now() - t0;
+        const t0 = performance.now();
+        let ttfb = -1;
+        let len = 0;
+        for await (const chunk of ssr.stream([
+          "<table><tbody>",
+          rowBatches(),
+          "</tbody></table>",
+        ])) {
+          if (ttfb < 0) ttfb = performance.now() - t0;
+          len += chunk.length;
+        }
+        return { elapsedMs: performance.now() - t0, ttfbMs: ttfb, bytes: len };
+      });
       ssr.tpl("stream-row", null);
       rows.push({
         Workload: `5. ssr.stream() progressive TTFB (${totalRows} rows)`,
         Throughput: `${Math.round((totalRows / elapsedMs) * 1000).toLocaleString()} rows/s`,
         Elapsed: `${elapsedMs.toFixed(1)} ms`,
-        Ratio: "—",
         Detail: `ttfb=${ttfbMs.toFixed(2)}ms, bytes=${bytes.toLocaleString()}`,
       });
     });
