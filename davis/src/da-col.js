@@ -5,6 +5,7 @@ export const QUOTA_TAG = Symbol.for("davis.quota");
 export const OPEN_TAG = Symbol.for("davis.open");
 
 export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+export const MAX_I32 = 0x7fff_ffff;
 
 // Shared 16-slot Int32Array atomic ledger indices (`da` + `vis`)
 export const Q_DA_PLANS_ACTIVE = 0;
@@ -33,14 +34,58 @@ export const POW10_NUM = Array.from({ length: 19 }, (_, i) => 10 ** i);
  * @typedef {{ rows: number, cols: Record<string, DaCol> }} DaBatch
  * @typedef {{
  *   readonly [FRAME_TAG]: true,
- *   readonly kind: "cols" | "grid",
+ *   readonly kind: "cols" | "grid" | "geo",
  *   readonly shape: readonly [number, number],
  *   readonly data: Float32Array | Float64Array,
  *   readonly origins: Float64Array,
  *   readonly cols: readonly string[],
+ *   readonly labels?: readonly string[],
  *   readonly release: () => void,
  * }} VisFrame
+ * @typedef {{
+ *   atomics: Int32Array,
+ *   sharedMemory: boolean,
+ *   wake?: Set<() => void>,
+ * }} QuotaLedger
  */
+
+/** @param {number} n */
+export function clampI32(n) {
+  const v = Math.trunc(n);
+  if (v < 1) return 1;
+  return Math.min(v, MAX_I32);
+}
+
+/** @returns {QuotaLedger} */
+export function ensureQuotaLedger() {
+  const host = /** @type {Record<symbol, QuotaLedger>} */ (/** @type {unknown} */ (globalThis));
+  const cur = host[QUOTA_TAG];
+  if (cur?.atomics instanceof Int32Array) {
+    if (!cur.wake) cur.wake = new Set();
+    return cur;
+  }
+  const canShare =
+    globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
+  const buf = canShare ? new SharedArrayBuffer(64) : new ArrayBuffer(64);
+  const atomics = new Int32Array(buf);
+  Atomics.store(atomics, Q_MAX_TOTAL_POINTS, 10_000_000);
+  Atomics.store(atomics, Q_MAX_INTERACTIVE_CHARTS, 12);
+  Atomics.store(atomics, Q_MAX_INTERACTIVE_POINTS, 1_000_000);
+  Atomics.store(atomics, Q_MAX_DA_INFLIGHT, 524_288);
+  const entry = { atomics, sharedMemory: canShare, wake: new Set() };
+  host[QUOTA_TAG] = entry;
+  return entry;
+}
+
+/** Wake any same-realm producers stalled on quota headroom. */
+export function notifyQuotaWake() {
+  const host = /** @type {Record<symbol, QuotaLedger>} */ (/** @type {unknown} */ (globalThis));
+  const wake = host[QUOTA_TAG]?.wake;
+  if (!wake || wake.size === 0) return;
+  const list = [...wake];
+  wake.clear();
+  for (let i = 0; i < list.length; i += 1) list[i]();
+}
 
 /** @param {string | undefined} raw */
 export function parseDType(raw = "f64") {
@@ -117,9 +162,17 @@ export function allocCol(dtypeSpec, rows) {
   return { dtype, scale, data, valid: null };
 }
 
-/** @param {DaCol} col @param {number} idx */
+/**
+ * First-class `NaN` validity check: `false` on validity-mask `0` or float `NaN`.
+ * @param {DaCol} col
+ * @param {number} idx
+ */
 export function isValidAt(col, idx) {
-  return col.valid === null || col.valid[idx] === 1;
+  if (col.valid !== null && col.valid[idx] === 0) return false;
+  if (col.data instanceof Float64Array || col.data instanceof Float32Array) {
+    return !Number.isNaN(col.data[idx]);
+  }
+  return true;
 }
 
 /** @param {DaCol} col @param {number} rows */
@@ -191,7 +244,11 @@ export function rowsToBatch(rows, schemaHint) {
     for (let r = 0; r < n; r += 1) {
       const raw = rows[r]?.[key];
       if (raw === null || raw === undefined || raw === "") {
-        ensureValidityMask(col, n)[r] = 0;
+        if (kind === "f64" || kind === "f32") {
+          /** @type {Float64Array | Float32Array} */ (col.data)[r] = Number.NaN;
+        } else {
+          ensureValidityMask(col, n)[r] = 0;
+        }
         continue;
       }
       if (kind === "fixed") {
@@ -209,8 +266,9 @@ export function rowsToBatch(rows, schemaHint) {
         /** @type {Array<any>} */ (col.data)[r] = String(raw);
       } else {
         const num = typeof raw === "number" ? raw : Number(raw);
-        if (!Number.isFinite(num)) ensureValidityMask(col, n)[r] = 0;
-        /** @type {Float64Array | Float32Array} */ else col.data[r] = num;
+        /** @type {Float64Array | Float32Array} */ (col.data)[r] = Number.isFinite(num)
+          ? num
+          : Number.NaN;
       }
     }
     cols[key] = col;
@@ -220,13 +278,13 @@ export function rowsToBatch(rows, schemaHint) {
 }
 
 /**
- * Convert up to `limit` rows of a `DaBatch` into plain inspection objects.
+ * Convert up to `limit` rows of a `DaBatch` into plain JSON-safe inspection objects.
  * @param {DaBatch} batch
  * @param {number} [limit]
  */
 export function batchToRows(batch, limit = batch.rows) {
   const take = Math.min(batch.rows, limit);
-  const keys = Object.keys(batch.cols);
+  const keys = Object.keys(batch.cols).filter((k) => !UNSAFE_KEYS.has(k));
   /** @type {Array<Record<string, unknown>>} */
   const out = new Array(take);
   for (let r = 0; r < take; r += 1) {
@@ -251,7 +309,7 @@ export function batchToRows(batch, limit = batch.rows) {
 /**
  * Filter rows of a `DaBatch` by index list into a compact `DaBatch`.
  * @param {DaBatch} batch
- * @param {readonly number[]} keep
+ * @param {ArrayLike<number>} keep
  * @returns {DaBatch}
  */
 export function gatherRows(batch, keep) {
@@ -260,10 +318,15 @@ export function gatherRows(batch, keep) {
   const cols = Object.create(null);
   for (const [k, src] of Object.entries(batch.cols)) {
     const dst = allocCol(src.dtype, m);
+    const isFloat = dst.data instanceof Float64Array || dst.data instanceof Float32Array;
     for (let i = 0; i < m; i += 1) {
       const idx = keep[i];
-      if (!isValidAt(src, idx)) ensureValidityMask(dst, m)[i] = 0;
-      else dst.data[i] = src.data[idx];
+      if (!isValidAt(src, idx)) {
+        if (isFloat) /** @type {Float64Array | Float32Array} */ (dst.data)[i] = Number.NaN;
+        else ensureValidityMask(dst, m)[i] = 0;
+      } else {
+        dst.data[i] = src.data[idx];
+      }
     }
     cols[k] = dst;
   }
@@ -271,7 +334,7 @@ export function gatherRows(batch, keep) {
 }
 
 /**
- * Build a standalone `VisFrame` directly from planar columns (`kind: "cols"`) or 2D rows (`kind: "grid"`).
+ * Build a standalone `Frame` directly from planar columns (`kind: "cols"`) or 2D rows (`kind: "grid"`).
  * @param {ReadonlyArray<ArrayLike<number>>} colsOrRows
  * @param {{ kind?: "cols" | "grid", cols?: readonly string[], precision?: "f32" | "f64" }} [opts]
  * @returns {VisFrame}
@@ -299,6 +362,143 @@ export function frameFromArrays(colsOrRows, opts = {}) {
     data,
     origins,
     cols: opts.cols ?? [],
+    release() {},
+  };
+}
+
+/**
+ * Unpack GeoJSON (`FeatureCollection`, `Feature`, `GeometryCollection`, `Point`, `LineString`, `Polygon`, etc.)
+ * into a planar origin-anchored `Frame` (`kind: "geo"`, shape `[5, N]` = `[lon, lat, value, geomKind, featId]`).
+ * `geomKind`: `1` = Point, `2` = LineString, `3` = Polygon; `NaN` rows delimit rings and multi-geometries.
+ * @param {any} geojson
+ * @param {import("./davis.d.ts").GeoOptions} [opts]
+ * @returns {VisFrame}
+ */
+export function frameFromGeoJson(geojson, opts = {}) {
+  if (!geojson || typeof geojson !== "object") {
+    throw new TypeError("da.geo(geojson): expected a GeoJSON object");
+  }
+  const prop = opts.prop;
+  const labelProp = opts.labelProp;
+  const useF32 = (opts.precision ?? "f32") === "f32";
+
+  /** @type {number[]} */
+  const lons = [];
+  /** @type {number[]} */
+  const lats = [];
+  /** @type {number[]} */
+  const vals = [];
+  /** @type {number[]} */
+  const kinds = [];
+  /** @type {number[]} */
+  const fids = [];
+  /** @type {string[]} */
+  const labels = [];
+
+  /** @param {number} lon @param {number} lat @param {number} val @param {number} k @param {number} fid */
+  const pushRow = (lon, lat, val, k, fid) => {
+    lons.push(lon);
+    lats.push(lat);
+    vals.push(val);
+    kinds.push(k);
+    fids.push(fid);
+  };
+
+  /** @param {number} k @param {number} fid */
+  const pushBreak = (k, fid) => {
+    if (lons.length > 0 && !Number.isNaN(lons[lons.length - 1])) {
+      pushRow(Number.NaN, Number.NaN, Number.NaN, k, fid);
+    }
+  };
+
+  /** @param {any} geom @param {number} val @param {number} fid */
+  const walkGeom = (geom, val, fid) => {
+    if (!geom || typeof geom !== "object") return;
+    const t = geom.type;
+    const c = geom.coordinates;
+    if (t === "GeometryCollection" && Array.isArray(geom.geometries)) {
+      for (let i = 0; i < geom.geometries.length; i += 1) walkGeom(geom.geometries[i], val, fid);
+    } else if (t === "Point" && Array.isArray(c)) {
+      pushRow(Number(c[0]), Number(c[1]), val, 1, fid);
+    } else if (t === "MultiPoint" && Array.isArray(c)) {
+      for (let i = 0; i < c.length; i += 1) pushRow(Number(c[i][0]), Number(c[i][1]), val, 1, fid);
+    } else if (t === "LineString" && Array.isArray(c)) {
+      for (let i = 0; i < c.length; i += 1) pushRow(Number(c[i][0]), Number(c[i][1]), val, 2, fid);
+      pushBreak(2, fid);
+    } else if (t === "MultiLineString" && Array.isArray(c)) {
+      for (let i = 0; i < c.length; i += 1) {
+        for (let j = 0; j < c[i].length; j += 1) {
+          pushRow(Number(c[i][j][0]), Number(c[i][j][1]), val, 2, fid);
+        }
+        pushBreak(2, fid);
+      }
+    } else if (t === "Polygon" && Array.isArray(c)) {
+      for (let r = 0; r < c.length; r += 1) {
+        for (let j = 0; j < c[r].length; j += 1) {
+          pushRow(Number(c[r][j][0]), Number(c[r][j][1]), val, 3, fid);
+        }
+        pushBreak(3, fid);
+      }
+    } else if (t === "MultiPolygon" && Array.isArray(c)) {
+      for (let p = 0; p < c.length; p += 1) {
+        for (let r = 0; r < c[p].length; r += 1) {
+          for (let j = 0; j < c[p][r].length; j += 1) {
+            pushRow(Number(c[p][r][j][0]), Number(c[p][r][j][1]), val, 3, fid);
+          }
+          pushBreak(3, fid);
+        }
+      }
+    }
+  };
+
+  let nextFid = 0;
+  const features =
+    geojson.type === "FeatureCollection" && Array.isArray(geojson.features)
+      ? geojson.features
+      : geojson.type === "Feature"
+        ? [geojson]
+        : [{ type: "Feature", geometry: geojson, properties: null }];
+
+  for (let i = 0; i < features.length; i += 1) {
+    const f = features[i];
+    const props = f?.properties;
+    const rawVal = prop && props && prop in props ? Number(props[prop]) : Number.NaN;
+    const val = Number.isFinite(rawVal) ? rawVal : 0;
+    const lbl = labelProp && props && props[labelProp] != null ? String(props[labelProp]) : "";
+    labels.push(lbl);
+    walkGeom(f?.geometry, val, nextFid);
+    nextFid += 1;
+  }
+
+  const N = lons.length;
+  const D = 5;
+  const origins = new Float64Array(D);
+  if (useF32) {
+    for (let i = 0; i < N; i += 1) {
+      if (Number.isFinite(lons[i]) && Number.isFinite(lats[i])) {
+        origins[0] = lons[i];
+        origins[1] = lats[i];
+        break;
+      }
+    }
+  }
+  const data = useF32 ? new Float32Array(D * N) : new Float64Array(D * N);
+  for (let i = 0; i < N; i += 1) {
+    data[i] = Number.isFinite(lons[i]) ? lons[i] - origins[0] : Number.NaN;
+    data[N + i] = Number.isFinite(lats[i]) ? lats[i] - origins[1] : Number.NaN;
+    data[2 * N + i] = vals[i];
+    data[3 * N + i] = kinds[i];
+    data[4 * N + i] = fids[i];
+  }
+
+  return {
+    [FRAME_TAG]: true,
+    kind: "geo",
+    shape: [D, N],
+    data,
+    origins,
+    cols: ["lon", "lat", "val", "kind", "featId"],
+    labels,
     release() {},
   };
 }

@@ -11,6 +11,8 @@ import {
   UNSAFE_KEYS,
 } from "./da-col.js";
 
+const MAX_EXPR_DEPTH = 64;
+
 const VALID_OPS = new Set([
   "source",
   "via",
@@ -27,11 +29,56 @@ const VALID_OPS = new Set([
   "pack",
 ]);
 
-/**
- * Compute 1-based `{ line, column, offset }` from a character offset in JSON text.
- * @param {string} text
- * @param {number} offset
- */
+/** @type {Record<string, string>} */
+const OP_ALIASES = {
+  "+": "add",
+  "-": "sub",
+  "*": "mul",
+  "/": "div",
+  "%": "mod",
+  "==": "eq",
+  "!=": "neq",
+  ">": "gt",
+  ">=": "gte",
+  "<": "lt",
+  "<=": "lte",
+  "&&": "and",
+  "||": "or",
+  "!": "not",
+};
+
+/** @type {Record<string, readonly [number, number]>} */
+const EXPR_ARITY = {
+  neg: [1, 1],
+  abs: [1, 1],
+  log: [1, 1],
+  exp: [1, 1],
+  sqrt: [1, 1],
+  not: [1, 1],
+  isNull: [1, 1],
+  round: [1, 2],
+  cast: [2, 2],
+  coalesce: [2, 2],
+  add: [2, 2],
+  sub: [2, 2],
+  mul: [2, 2],
+  div: [2, 2],
+  mod: [2, 2],
+  and: [2, 2],
+  or: [2, 2],
+  eq: [2, 2],
+  neq: [2, 2],
+  gt: [2, 2],
+  gte: [2, 2],
+  lt: [2, 2],
+  lte: [2, 2],
+  has: [2, 2],
+  prefix: [2, 2],
+  suffix: [2, 2],
+  if: [3, 3],
+};
+
+/** @param {string} text @param {number} offset */
 function offsetToSpan(text, offset) {
   const safe = Math.max(0, Math.min(text.length, offset));
   let line = 1;
@@ -48,7 +95,90 @@ function offsetToSpan(text, offset) {
 }
 
 /**
- * Deterministic 1-pass DAG validator (syntax, structure, topological cycles, reachability & fanOut).
+ * Ahead-of-time expression AST validator (depth cap, operator whitelist, arity & unsafe keys).
+ * @param {unknown} expr
+ * @param {string} pointer
+ * @param {string} nodeId
+ * @param {Array<any>} diagnostics
+ * @param {number} [depth]
+ */
+function validateExpr(expr, pointer, nodeId, diagnostics, depth = 0) {
+  if (depth > MAX_EXPR_DEPTH) {
+    diagnostics.push({
+      severity: "error",
+      stage: "typecheck",
+      pointer,
+      nodeId,
+      message: `Expression exceeds maximum nesting depth (${MAX_EXPR_DEPTH}).`,
+    });
+    return;
+  }
+  if (expr === null || typeof expr === "number" || typeof expr === "boolean") return;
+  if (typeof expr === "string") {
+    if (expr.startsWith("$") && UNSAFE_KEYS.has(expr.slice(1))) {
+      diagnostics.push({
+        severity: "error",
+        stage: "typecheck",
+        pointer,
+        nodeId,
+        message: `Unsafe column reference "${expr}".`,
+      });
+    }
+    return;
+  }
+  if (Array.isArray(expr)) {
+    if (expr.length < 2 || typeof expr[0] !== "string") {
+      diagnostics.push({
+        severity: "error",
+        stage: "typecheck",
+        pointer,
+        nodeId,
+        message: "Expression call must be a non-empty [op, ...args] tuple.",
+      });
+      return;
+    }
+    const rawOp = expr[0];
+    const fn = OP_ALIASES[rawOp] ?? rawOp;
+    const arity = EXPR_ARITY[fn];
+    if (!arity) {
+      diagnostics.push({
+        severity: "error",
+        stage: "typecheck",
+        pointer,
+        nodeId,
+        message: `Unknown expression operator "${rawOp}".`,
+      });
+      return;
+    }
+    const argc = expr.length - 1;
+    if (argc < arity[0] || argc > arity[1]) {
+      diagnostics.push({
+        severity: "error",
+        stage: "typecheck",
+        pointer,
+        nodeId,
+        message: `Operator "${rawOp}" expects ${arity[0]}..${arity[1]} args, got ${argc}.`,
+      });
+      return;
+    }
+    for (let i = 1; i < expr.length; i += 1) {
+      if (fn === "cast" && i === 2) continue;
+      validateExpr(expr[i], `${pointer}/${i}`, nodeId, diagnostics, depth + 1);
+    }
+    return;
+  }
+  if (typeof expr === "object" && ("$param" in expr || "$lit" in expr)) return;
+  diagnostics.push({
+    severity: "error",
+    stage: "typecheck",
+    pointer,
+    nodeId,
+    message: `Invalid expression node: ${JSON.stringify(expr)}.`,
+  });
+}
+
+/**
+ * Deterministic 1-pass DAG & expression AST validator.
  * @param {unknown} planTextOrObj
  */
 export function validate(planTextOrObj) {
@@ -111,6 +241,22 @@ export function validate(planTextOrObj) {
 
   /** @type {Record<string, string[]>} */
   const upstreams = Object.create(null);
+
+  /** @param {string} id @param {string} field @param {unknown} list */
+  const checkKeyList = (id, field, list) => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i += 1) {
+      if (UNSAFE_KEYS.has(String(list[i]))) {
+        diagnostics.push({
+          severity: "error",
+          stage: "schema",
+          pointer: `/nodes/${id}/${field}/${i}`,
+          nodeId: id,
+          message: `Unsafe key "${String(list[i])}" in ${field}.`,
+        });
+      }
+    }
+  };
 
   for (const [id, rawNode] of Object.entries(nodes)) {
     if (UNSAFE_KEYS.has(id)) {
@@ -180,6 +326,31 @@ export function validate(planTextOrObj) {
       upstreams[id] = [];
     } else {
       upstreams[id] = [n.from];
+    }
+
+    if (n.op === "filter" && "where" in n) {
+      validateExpr(n.where, `/nodes/${id}/where`, id, diagnostics);
+    } else if (n.op === "assign" && n.cols && typeof n.cols === "object") {
+      for (const [k, ex] of Object.entries(n.cols)) {
+        if (UNSAFE_KEYS.has(k)) {
+          diagnostics.push({
+            severity: "error",
+            stage: "schema",
+            pointer: `/nodes/${id}/cols/${k}`,
+            nodeId: id,
+            message: `Unsafe column name "${k}".`,
+          });
+        } else {
+          validateExpr(ex, `/nodes/${id}/cols/${k}`, id, diagnostics);
+        }
+      }
+    } else if (n.op === "select" || n.op === "dropNulls" || n.op === "pack") {
+      checkKeyList(id, "cols", n.cols);
+    } else if (n.op === "groupBy") {
+      checkKeyList(id, "keys", n.keys);
+      if (n.aggs && typeof n.aggs === "object") checkKeyList(id, "aggs", Object.keys(n.aggs));
+    } else if (n.op === "window" && n.cols && typeof n.cols === "object") {
+      checkKeyList(id, "cols", Object.keys(n.cols));
     }
   }
 
@@ -254,7 +425,7 @@ export function validate(planTextOrObj) {
 }
 
 /**
- * Evaluate a zero-`eval` prefix `DaExprSpec` over a `DaBatch` into a fresh `DaCol`.
+ * Evaluate a zero-`eval` prefix `Expr` over a `DaBatch` into a fresh `DaCol`.
  * @param {any} expr
  * @param {import("./da-col.js").DaBatch} batch
  * @param {Record<string, any>} params
@@ -263,11 +434,16 @@ export function validate(planTextOrObj) {
 export function evalExpr(expr, batch, params) {
   const n = batch.rows;
 
-  if (typeof expr === "string" && expr.startsWith("$")) {
-    const colName = expr.slice(1);
-    const hit = batch.cols[colName];
-    if (!hit) throw new Error(`da: unknown column "$${colName}"`);
-    return hit;
+  if (typeof expr === "string") {
+    if (expr.startsWith("$")) {
+      const colName = expr.slice(1);
+      const hit = batch.cols[colName];
+      if (!hit) throw new Error(`da: unknown column "$${colName}"`);
+      return hit;
+    }
+    const col = allocCol("utf8", n);
+    /** @type {Array<any>} */ (col.data).fill(expr);
+    return col;
   }
 
   if (expr && typeof expr === "object" && !Array.isArray(expr)) {
@@ -300,7 +476,7 @@ export function evalExpr(expr, batch, params) {
   }
   if (expr === null || expr === undefined) {
     const col = allocCol("f64", n);
-    ensureValidityMask(col, n).fill(0);
+    /** @type {Float64Array} */ (col.data).fill(Number.NaN);
     return col;
   }
 
@@ -308,7 +484,12 @@ export function evalExpr(expr, batch, params) {
     throw new TypeError(`da: invalid expression ${JSON.stringify(expr)}`);
   }
 
-  const [fn, ...rawArgs] = expr;
+  const rawOp = String(expr[0]);
+  const fn = OP_ALIASES[rawOp] ?? rawOp;
+  if (!EXPR_ARITY[fn]) {
+    throw new TypeError(`da: unknown expression operator "${rawOp}"`);
+  }
+  const rawArgs = expr.slice(1);
 
   if (fn === "cast") {
     const src = evalExpr(rawArgs[0], batch, params);
@@ -318,7 +499,14 @@ export function evalExpr(expr, batch, params) {
     const { kind, scale } = parseDType(targetSpec);
 
     for (let i = 0; i < n; i += 1) {
-      if (!isValidAt(src, i)) continue;
+      if (!isValidAt(src, i)) {
+        if (kind === "f64" || kind === "f32") {
+          /** @type {Float64Array | Float32Array} */ (out.data)[i] = Number.NaN;
+        } else {
+          ensureValidityMask(out, n)[i] = 0;
+        }
+        continue;
+      }
       const v = src.data[i];
       if (kind === "fixed") {
         if (typeof v === "bigint") {
@@ -354,6 +542,7 @@ export function evalExpr(expr, batch, params) {
     const a = evalExpr(rawArgs[0], batch, params);
     const b = evalExpr(rawArgs[1], batch, params);
     const out = allocCol(a.dtype, n);
+    const isFloat = out.data instanceof Float64Array || out.data instanceof Float32Array;
     for (let i = 0; i < n; i += 1) {
       if (isValidAt(a, i)) {
         out.data[i] = a.data[i];
@@ -362,6 +551,8 @@ export function evalExpr(expr, batch, params) {
           out.dtype.startsWith("fixed:") && typeof b.data[i] !== "bigint"
             ? (toFixedBigInt(b.data[i], out.scale) ?? 0n)
             : b.data[i];
+      } else if (isFloat) {
+        /** @type {Float64Array | Float32Array} */ (out.data)[i] = Number.NaN;
       } else {
         ensureValidityMask(out, n)[i] = 0;
       }
@@ -374,10 +565,15 @@ export function evalExpr(expr, batch, params) {
     const tCol = evalExpr(rawArgs[1], batch, params);
     const fCol = evalExpr(rawArgs[2], batch, params);
     const out = allocCol(tCol.dtype, n);
+    const isFloat = out.data instanceof Float64Array || out.data instanceof Float32Array;
     for (let i = 0; i < n; i += 1) {
       const pick = isValidAt(cond, i) && cond.data[i] ? tCol : fCol;
-      if (!isValidAt(pick, i)) ensureValidityMask(out, n)[i] = 0;
-      else out.data[i] = pick.data[i];
+      if (!isValidAt(pick, i)) {
+        if (isFloat) /** @type {Float64Array | Float32Array} */ (out.data)[i] = Number.NaN;
+        else ensureValidityMask(out, n)[i] = 0;
+      } else {
+        out.data[i] = pick.data[i];
+      }
     }
     return out;
   }
@@ -395,7 +591,7 @@ export function evalExpr(expr, batch, params) {
     const dst = /** @type {Float64Array} */ (out.data);
     for (let i = 0; i < n; i += 1) {
       if (!isValidAt(a, i)) {
-        ensureValidityMask(out, n)[i] = 0;
+        dst[i] = Number.NaN;
         continue;
       }
       const x = readAsNumber(a, i);
@@ -411,14 +607,36 @@ export function evalExpr(expr, batch, params) {
                 : fn === "sqrt"
                   ? Math.sqrt(x)
                   : Math.round(x * factor) / factor;
-      if (!Number.isFinite(v)) ensureValidityMask(out, n)[i] = 0;
-      else dst[i] = v;
+      dst[i] = Number.isFinite(v) ? v : Number.NaN;
     }
     return out;
   }
 
   const left = evalExpr(rawArgs[0], batch, params);
   const right = evalExpr(rawArgs[1], batch, params);
+
+  if (fn === "has" || fn === "prefix" || fn === "suffix") {
+    const out = allocCol("bool", n);
+    const dst = /** @type {Uint8Array} */ (out.data);
+    for (let i = 0; i < n; i += 1) {
+      if (!isValidAt(left, i) || !isValidAt(right, i)) {
+        dst[i] = 0;
+        continue;
+      }
+      const ls = String(left.data[i]);
+      const rs = String(right.data[i]);
+      dst[i] = (
+        fn === "has"
+          ? ls.includes(rs)
+          : fn === "prefix"
+            ? ls.startsWith(rs)
+            : ls.endsWith(rs)
+      )
+        ? 1
+        : 0;
+    }
+    return out;
+  }
 
   if (fn === "and" || fn === "or") {
     const out = allocCol("bool", n);
@@ -508,7 +726,7 @@ export function evalExpr(expr, batch, params) {
   const dst = /** @type {Float64Array} */ (out.data);
   for (let i = 0; i < n; i += 1) {
     if (!isValidAt(left, i) || !isValidAt(right, i)) {
-      ensureValidityMask(out, n)[i] = 0;
+      dst[i] = Number.NaN;
       continue;
     }
     const la = readAsNumber(left, i);
@@ -523,8 +741,7 @@ export function evalExpr(expr, batch, params) {
             : fn === "div"
               ? la / rb
               : la % rb;
-    if (!Number.isFinite(v)) ensureValidityMask(out, n)[i] = 0;
-    else dst[i] = v;
+    dst[i] = Number.isFinite(v) ? v : Number.NaN;
   }
   return out;
 }

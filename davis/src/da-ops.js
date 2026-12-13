@@ -1,12 +1,14 @@
 // @ts-check
 import {
   allocCol,
-  batchToRows,
+  ensureQuotaLedger,
   ensureValidityMask,
   FRAME_TAG,
   gatherRows,
   isDaBatch,
   isValidAt,
+  notifyQuotaWake,
+  parseDType,
   Q_DA_CHUNKS_INFLIGHT,
   Q_DA_POINTS_INFLIGHT,
   Q_GOV_STALLS,
@@ -19,6 +21,95 @@ import {
   UNSAFE_KEYS,
 } from "./da-col.js";
 import { evalExpr } from "./da-expr.js";
+
+const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/**
+ * Slice a columnar `{ col: TypedArray | Array }` object directly into a `DaBatch` with zero row objects.
+ * @param {Record<string, any>} table
+ * @param {string[]} keys
+ * @param {number} start
+ * @param {number} end
+ * @param {Record<string, string> | undefined} schema
+ * @returns {import("./da-col.js").DaBatch}
+ */
+function sliceColumnarBatch(table, keys, start, end, schema) {
+  const n = end - start;
+  /** @type {Record<string, import("./da-col.js").DaCol>} */
+  const cols = Object.create(null);
+
+  for (let kIdx = 0; kIdx < keys.length; kIdx += 1) {
+    const key = keys[kIdx];
+    const src = table[key];
+    let spec = schema?.[key];
+    if (!spec) {
+      if (src instanceof Float32Array) spec = "f32";
+      else if (src instanceof Int32Array) spec = "i32";
+      else if (src instanceof BigInt64Array) spec = "fixed:0";
+      else if (src instanceof Float64Array) spec = "f64";
+      else {
+        let sample = null;
+        for (let i = start; i < end; i += 1) {
+          const v = src[i];
+          if (v !== null && v !== undefined && v !== "") {
+            sample = v;
+            break;
+          }
+        }
+        spec =
+          typeof sample === "boolean"
+            ? "bool"
+            : typeof sample === "number" ||
+                (typeof sample === "string" && /^-?\d+(?:\.\d+)?$/.test(sample.trim()))
+              ? "f64"
+              : "utf8";
+      }
+    }
+
+    const { dtype, kind, scale } = parseDType(spec);
+    if (
+      (kind === "f64" && src instanceof Float64Array) ||
+      (kind === "f32" && src instanceof Float32Array) ||
+      (kind === "i32" && src instanceof Int32Array) ||
+      (kind === "fixed" && src instanceof BigInt64Array)
+    ) {
+      cols[key] = { dtype, scale, data: src.subarray(start, end), valid: null };
+      continue;
+    }
+
+    const col = allocCol(spec, n);
+    for (let i = 0; i < n; i += 1) {
+      const raw = src[start + i];
+      if (raw === null || raw === undefined || raw === "") {
+        if (kind === "f64" || kind === "f32") {
+          /** @type {Float64Array | Float32Array} */ (col.data)[i] = Number.NaN;
+        } else {
+          ensureValidityMask(col, n)[i] = 0;
+        }
+      } else if (kind === "fixed") {
+        const bi = toFixedBigInt(raw, scale);
+        if (bi === null) ensureValidityMask(col, n)[i] = 0;
+        /** @type {BigInt64Array} */ else col.data[i] = bi;
+      } else if (kind === "i32") {
+        const num = Number(raw);
+        if (!Number.isFinite(num)) ensureValidityMask(col, n)[i] = 0;
+        /** @type {Int32Array} */ else col.data[i] = Math.trunc(num);
+      } else if (kind === "bool") {
+        /** @type {Uint8Array} */ (col.data)[i] =
+          raw === true || raw === 1 || raw === "true" || raw === "1" ? 1 : 0;
+      } else if (kind === "utf8" || kind === "dict") {
+        /** @type {Array<any>} */ (col.data)[i] = String(raw);
+      } else {
+        const num = typeof raw === "number" ? raw : Number(raw);
+        /** @type {Float64Array | Float32Array} */ (col.data)[i] = Number.isFinite(num)
+          ? num
+          : Number.NaN;
+      }
+    }
+    cols[key] = col;
+  }
+  return { rows: n, cols };
+}
 
 /**
  * Normalize an in-memory table, row array, ReadableStream, Response, Iterable, AsyncIterable,
@@ -34,8 +125,7 @@ export async function* ingestSource(rawSource, schema, ctx) {
   if (resolved === null || resolved === undefined) return;
 
   if (typeof Response !== "undefined" && resolved instanceof Response) {
-    const target = !resolved.bodyUsed && !resolved.body?.locked ? resolved.clone() : resolved;
-    if (target.body) yield* ingestSource(target.body, schema, ctx);
+    if (resolved.body) yield* ingestSource(resolved.body, schema, ctx);
     return;
   }
 
@@ -49,6 +139,17 @@ export async function* ingestSource(rawSource, schema, ctx) {
       while (!ctx.signal.aborted) {
         const { value, done } = await reader.read();
         if (done) break;
+        const bytes =
+          value instanceof Uint8Array
+            ? value.byteLength
+            : typeof value === "string"
+              ? value.length
+              : 0;
+        if (bytes > ctx.maxRecordBytes) {
+          throw new RangeError(
+            `da: stream chunk (${bytes} B) exceeded maxRecordBytes (${ctx.maxRecordBytes} B)`,
+          );
+        }
         yield value;
       }
     } finally {
@@ -69,29 +170,28 @@ export async function* ingestSource(rawSource, schema, ctx) {
       (k) => !UNSAFE_KEYS.has(k) && (Array.isArray(resolved[k]) || ArrayBuffer.isView(resolved[k])),
     );
     const total = keys.length > 0 ? resolved[keys[0]].length : 0;
+    let sliceT0 = nowMs();
     for (let start = 0; start < total; start += ctx.batchRows) {
       if (ctx.signal.aborted) return;
       const end = Math.min(total, start + ctx.batchRows);
-      const sliceLen = end - start;
-      /** @type {Array<Record<string, unknown>>} */
-      const rows = new Array(sliceLen);
-      for (let i = 0; i < sliceLen; i += 1) {
-        /** @type {Record<string, unknown>} */
-        const r = {};
-        for (const k of keys) r[k] = resolved[k][start + i];
-        rows[i] = r;
+      yield sliceColumnarBatch(resolved, keys, start, end, schema);
+      if (nowMs() - sliceT0 > 4) {
+        await new Promise((r) => setTimeout(r, 0));
+        sliceT0 = nowMs();
       }
-      yield rowsToBatch(rows, schema);
-      if (start > 0) await new Promise((r) => setTimeout(r, 0));
     }
     return;
   }
 
   if (Array.isArray(resolved)) {
+    let sliceT0 = nowMs();
     for (let start = 0; start < resolved.length; start += ctx.batchRows) {
       if (ctx.signal.aborted) return;
       yield rowsToBatch(resolved.slice(start, start + ctx.batchRows), schema);
-      if (start > 0) await new Promise((r) => setTimeout(r, 0));
+      if (nowMs() - sliceT0 > 4) {
+        await new Promise((r) => setTimeout(r, 0));
+        sliceT0 = nowMs();
+      }
     }
     return;
   }
@@ -242,12 +342,14 @@ export function createMulticast(factory, branchCount, highWaterMark = 4) {
 }
 
 /**
- * Acquire atomic quota headroom before allocating/emitting a `VisFrame` slab.
+ * Acquire atomic quota headroom before allocating/emitting a `Frame` slab.
+ * Uses 0ms same-realm wake callbacks with a 4ms fallback for cross-Worker SAB contention.
  * @param {number} pointsNeeded
  * @param {AbortSignal} signal
  * @param {Int32Array} atomics
  */
 async function acquireFrameQuota(pointsNeeded, signal, atomics) {
+  const { wake } = ensureQuotaLedger();
   while (!signal.aborted) {
     const inflight = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
     const retained = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
@@ -264,17 +366,34 @@ async function acquireFrameQuota(pointsNeeded, signal, atomics) {
     }
     Atomics.add(atomics, Q_GOV_STALLS, 1);
     await new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(undefined);
-      }, 4);
-      const onAbort = () => {
+      const done = () => {
         clearTimeout(timer);
+        wake?.delete(done);
+        signal.removeEventListener("abort", done);
         resolve(undefined);
       };
-      signal.addEventListener("abort", onAbort, { once: true });
+      const timer = setTimeout(done, 4);
+      wake?.add(done);
+      signal.addEventListener("abort", done, { once: true });
     });
   }
+}
+
+/**
+ * Encode group-by key tuple with length prefixes to prevent separator collisions.
+ * @param {unknown[]} kv
+ */
+function encodeGroupKey(kv) {
+  let out = "";
+  for (let i = 0; i < kv.length; i += 1) {
+    const v = kv[i];
+    if (v === null || v === undefined) out += "\0|";
+    else {
+      const s = String(v);
+      out += `${s.length}:${s}|`;
+    }
+  }
+  return out;
 }
 
 /**
@@ -453,7 +572,8 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             /** @type {Record<string, import("./da-col.js").DaCol>} */
             const cols = Object.create(null);
             for (const [k, src] of Object.entries(batch.cols)) {
-              if (!src.valid) {
+              const isFloat = src.data instanceof Float64Array || src.data instanceof Float32Array;
+              if (!src.valid && !isFloat) {
                 if (batch.rows > 0) lastSeen[k] = src.data[batch.rows - 1];
                 cols[k] = src;
                 continue;
@@ -571,8 +691,9 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
                 const col = allocCol("f64", emitIndices.length);
                 const arr = computed[outCol];
                 for (let i = 0; i < arr.length; i += 1) {
-                  if (!Number.isFinite(arr[i])) ensureValidityMask(col, arr.length)[i] = 0;
-                  /** @type {Float64Array} */ else col.data[i] = arr[i];
+                  /** @type {Float64Array} */ (col.data)[i] = Number.isFinite(arr[i])
+                    ? arr[i]
+                    : Number.NaN;
                 }
                 sub.cols[outCol] = col;
               }
@@ -654,7 +775,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const flushEntries = (entries) => {
         const rows = entries.map((e) => {
           /** @type {Record<string, unknown>} */
-          const row = {};
+          const row = Object.create(null);
           for (let i = 0; i < keys.length; i += 1) row[keys[i]] = e.keyVals[i];
           for (const [outName] of aggs) {
             const st = e.states[outName];
@@ -707,8 +828,11 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
               upstream
             )) {
               for (let r = 0; r < batch.rows; r += 1) {
-                const kv = keys.map((k) => batch.cols[k]?.data[r] ?? null);
-                const ks = kv.join("\u001f");
+                const kv = keys.map((k) => {
+                  const col = batch.cols[k];
+                  return col && isValidAt(col, r) ? col.data[r] : null;
+                });
+                const ks = encodeGroupKey(kv);
                 if (!active) {
                   curKeyStr = ks;
                   active = makeEntry(kv);
@@ -735,8 +859,11 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             upstream
           )) {
             for (let r = 0; r < batch.rows; r += 1) {
-              const kv = keys.map((k) => batch.cols[k]?.data[r] ?? null);
-              const ks = kv.join("\u001f");
+              const kv = keys.map((k) => {
+                const col = batch.cols[k];
+                return col && isValidAt(col, r) ? col.data[r] : null;
+              });
+              const ks = encodeGroupKey(kv);
               let entry = groups.get(ks);
               if (!entry) {
                 if (groups.size >= maxGroups) {
@@ -762,38 +889,80 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const desc = node.dir === "desc";
       return {
         async *[Symbol.asyncIterator]() {
-          /** @type {Array<Record<string, unknown>>} */
-          const all = [];
-          /** @type {Record<string, string>} */
-          const schema = {};
+          /** @type {import("./da-col.js").DaBatch[]} */
+          const batches = [];
+          let totalRows = 0;
           const maxRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
           for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
             upstream
           )) {
-            for (const [k, c] of Object.entries(batch.cols)) schema[k] = c.dtype;
-            for (const r of batchToRows(batch)) {
-              if (all.length >= maxRows) {
-                throw new RangeError(`da.sortBy: exceeded maxRamBytes row cap (${maxRows})`);
-              }
-              all.push(r);
+            if (totalRows + batch.rows > maxRows) {
+              throw new RangeError(`da.sortBy: exceeded maxRamBytes row cap (${maxRows})`);
+            }
+            if (batch.rows > 0) {
+              batches.push(batch);
+              totalRows += batch.rows;
             }
           }
-          all.sort((a, b) => {
-            const va = a[node.col];
-            const vb = b[node.col];
-            if (va === vb) return 0;
-            if (va === null || va === undefined) return 1;
-            if (vb === null || vb === undefined) return -1;
-            const na = Number(va);
-            const nb = Number(vb);
-            const cmp =
-              Number.isFinite(na) && Number.isFinite(nb)
-                ? na - nb
-                : String(va).localeCompare(String(vb));
-            return desc ? -cmp : cmp;
-          });
-          for (let i = 0; i < all.length; i += ctx.batchRows) {
-            yield rowsToBatch(all.slice(i, i + ctx.batchRows), schema);
+          if (totalRows === 0) return;
+
+          // Merge batches column-wise (zero row objects)
+          /** @type {Record<string, import("./da-col.js").DaCol>} */
+          const mergedCols = Object.create(null);
+          const colNames = Object.keys(batches[0].cols);
+          for (let c = 0; c < colNames.length; c += 1) {
+            const name = colNames[c];
+            const firstCol = batches[0].cols[name];
+            const dst = allocCol(firstCol.dtype, totalRows);
+            const isFloat = dst.data instanceof Float64Array || dst.data instanceof Float32Array;
+            let off = 0;
+            for (let b = 0; b < batches.length; b += 1) {
+              const src = batches[b].cols[name];
+              const len = batches[b].rows;
+              for (let r = 0; r < len; r += 1) {
+                if (!src || !isValidAt(src, r)) {
+                  if (isFloat)
+                    /** @type {Float64Array | Float32Array} */ (dst.data)[off + r] = Number.NaN;
+                  else ensureValidityMask(dst, totalRows)[off + r] = 0;
+                } else {
+                  dst.data[off + r] = src.data[r];
+                }
+              }
+              off += len;
+            }
+            mergedCols[name] = dst;
+          }
+
+          const merged = { rows: totalRows, cols: mergedCols };
+          const perm = new Int32Array(totalRows);
+          for (let i = 0; i < totalRows; i += 1) perm[i] = i;
+
+          const sortCol = mergedCols[node.col];
+          if (sortCol) {
+            const isBig = sortCol.data instanceof BigInt64Array;
+            const isStr = sortCol.dtype === "utf8" || sortCol.dtype === "dict";
+            perm.sort((ia, ib) => {
+              const vaOk = isValidAt(sortCol, ia);
+              const vbOk = isValidAt(sortCol, ib);
+              if (!vaOk && !vbOk) return 0;
+              if (!vaOk) return 1;
+              if (!vbOk) return -1;
+              let cmp = 0;
+              if (isBig) {
+                const ba = /** @type {BigInt64Array} */ (sortCol.data)[ia];
+                const bb = /** @type {BigInt64Array} */ (sortCol.data)[ib];
+                cmp = ba < bb ? -1 : ba > bb ? 1 : 0;
+              } else if (isStr) {
+                cmp = String(sortCol.data[ia]).localeCompare(String(sortCol.data[ib]));
+              } else {
+                cmp = Number(sortCol.data[ia]) - Number(sortCol.data[ib]);
+              }
+              return desc ? -cmp : cmp;
+            });
+          }
+
+          for (let i = 0; i < totalRows; i += ctx.batchRows) {
+            yield gatherRows(merged, perm.subarray(i, Math.min(totalRows, i + ctx.batchRows)));
           }
         },
       };
@@ -926,6 +1095,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
               if (data.buffer.byteLength === bytesNeeded && freeBuffers.length < 8) {
                 freeBuffers.push(data.buffer);
               }
+              notifyQuotaWake();
             };
             inflightReleases.add(release);
 

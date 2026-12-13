@@ -829,18 +829,21 @@ test("davis (unit)", async (t) => {
           unsafeDiag.diagnostics.some((d) => d.stage === "schema" && d.nodeId === "constructor"),
         );
 
-        const badExprPlan = da(
-          {
-            version: 1,
-            nodes: {
-              s: { op: "source", bind: "s", schema: { a: "f64", b: "f64" } },
-              bad: { op: "assign", from: "s", cols: { x: /** @type {any} */ ([]) } },
-            },
-            outputs: { out: "bad" },
-          },
-          { sources: { s: [{ a: 1, b: 2 }] } },
+        assert.throws(
+          () =>
+            da(
+              {
+                version: 1,
+                nodes: {
+                  s: { op: "source", bind: "s", schema: { a: "f64", b: "f64" } },
+                  bad: { op: "assign", from: "s", cols: { x: /** @type {any} */ ([]) } },
+                },
+                outputs: { out: "bad" },
+              },
+              { sources: { s: [{ a: 1, b: 2 }] } },
+            ),
+          TypeError,
         );
-        await assert.rejects(async () => await badExprPlan.peek("out"), TypeError);
 
         const ccRows = [
           { a: "1", b: null, c: null },
@@ -1140,6 +1143,190 @@ test("davis (unit)", async (t) => {
           await packIter.return?.().catch(() => {});
           da.quota({ maxDaInflightPoints: 524_288 });
         }
+      },
+    );
+    await t.test(
+      "positive/negative: da.inspect(), plan.inspect(), da.geo(), AST validation, string ops, NaN & TypedArray fast-path",
+      async () => {
+        // 1. da.inspect() JSON-safe camelCase
+        const snap = da.inspect();
+        JSON.stringify(snap);
+        assert.equal(snap.activePlans, 0);
+        assert.equal(typeof snap.maxTotalPoints, "number");
+
+        // 2. AST depth, unknown op, arity & unsafe key checks in da.validate()
+        /** @type {any} */
+        let deep = "$x";
+        for (let i = 0; i < 70; i += 1) deep = ["neg", deep];
+        const astBad = da.validate({
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "s" },
+            f1: { op: "filter", from: "s", where: deep },
+            f2: { op: "filter", from: "s", where: ["bogusOp", "$x", 1] },
+            f3: { op: "filter", from: "s", where: ["add", "$x"] },
+            f4: { op: "filter", from: "s", where: ["eq", "$__proto__", 1] },
+            a1: { op: "assign", from: "s", cols: { constructor: 1 } },
+            s1: { op: "select", from: "s", cols: ["prototype"] },
+          },
+          outputs: { o1: "f1", o2: "f2", o3: "f3", o4: "f4", o5: "a1", o6: "s1" },
+        });
+        assert.equal(astBad.ok, false);
+        assert.ok(astBad.diagnostics.some((d) => d.message.includes("maximum nesting depth")));
+        assert.ok(
+          astBad.diagnostics.some((d) => d.message.includes("Unknown expression operator")),
+        );
+        assert.ok(astBad.diagnostics.some((d) => d.message.includes("expects 2..2 args")));
+
+        // 3. Symbolic aliases, string ops (has/prefix/suffix), TypedArray columnar fast-path & BigInt sortBy
+        const symPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "tbl", schema: { x: "f64", amt: "fixed:4", msg: "utf8" } },
+              a: {
+                op: "assign",
+                from: "s",
+                cols: {
+                  plus: ["+", "$x", 10],
+                  hit: ["&&", ["has", "$msg", "err"], ["prefix", "$msg", "/api"]],
+                  endOk: ["suffix", "$msg", "500"],
+                },
+              },
+              srt: { op: "sortBy", from: "a", col: "amt", dir: "asc" },
+            },
+            outputs: { out: "srt" },
+          },
+          {
+            sources: {
+              tbl: {
+                x: new Float64Array([1, Number.NaN, 3]),
+                amt: new BigInt64Array([30000n, 10000n, 20000n]),
+                msg: ["/api/err/500", "/health/200", "/api/err/500"],
+              },
+            },
+          },
+        );
+        const symRows = await symPlan.collect("out");
+        assert.ok(symRows && symRows.length === 3);
+        assert.equal(symRows[0].amt, "1.0000");
+        assert.equal(symRows[0].plus, null);
+        assert.equal(symRows[1].hit, true);
+        assert.equal(symRows[1].endOk, true);
+        assert.equal(symPlan.inspect().emittedRows, 3);
+
+        // 4. maxRecordBytes enforcement on ReadableStream
+        const bigRs = new ReadableStream({
+          start(c) {
+            c.enqueue(new Uint8Array(64));
+            c.close();
+          },
+        });
+        await assert.rejects(
+          async () =>
+            await da(
+              { version: 1, nodes: { s: { op: "source", bind: "r" } }, outputs: { o: "s" } },
+              { sources: { r: bigRs } },
+              { maxRecordBytes: 16 },
+            ).collect("o"),
+          RangeError,
+        );
+
+        // 5. da.geo() across all GeoJSON geometry types
+        assert.throws(() => da.geo(null), TypeError);
+        const fc = da.geo(
+          {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: { density: 42, name: "pt" },
+                geometry: { type: "Point", coordinates: [106.8, -6.2] },
+              },
+              {
+                type: "Feature",
+                properties: { density: 10, name: "mp" },
+                geometry: {
+                  type: "MultiPoint",
+                  coordinates: [
+                    [106.81, -6.21],
+                    [106.82, -6.22],
+                  ],
+                },
+              },
+              {
+                type: "Feature",
+                properties: { density: 20, name: "ls" },
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [106.8, -6.2],
+                    [106.9, -6.3],
+                  ],
+                },
+              },
+              {
+                type: "Feature",
+                properties: { density: 30, name: "mls" },
+                geometry: {
+                  type: "MultiLineString",
+                  coordinates: [
+                    [
+                      [106.8, -6.2],
+                      [106.85, -6.25],
+                    ],
+                  ],
+                },
+              },
+              {
+                type: "Feature",
+                properties: { density: 99, name: "poly" },
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    [
+                      [106.8, -6.2],
+                      [106.9, -6.2],
+                      [106.9, -6.3],
+                      [106.8, -6.2],
+                    ],
+                  ],
+                },
+              },
+              {
+                type: "Feature",
+                properties: { density: 50, name: "mpoly" },
+                geometry: {
+                  type: "MultiPolygon",
+                  coordinates: [
+                    [
+                      [
+                        [106.7, -6.1],
+                        [106.75, -6.1],
+                        [106.75, -6.15],
+                        [106.7, -6.1],
+                      ],
+                    ],
+                  ],
+                },
+              },
+              {
+                type: "Feature",
+                properties: { density: 5, name: "gc" },
+                geometry: {
+                  type: "GeometryCollection",
+                  geometries: [{ type: "Point", coordinates: [106.83, -6.23] }],
+                },
+              },
+            ],
+          },
+          { prop: "density", labelProp: "name", precision: "f32" },
+        );
+        assert.equal(fc.kind, "geo");
+        assert.equal(fc.shape[0], 5);
+        assert.ok(fc.shape[1] >= 15);
+        assert.equal(fc.labels?.[4], "poly");
+        fc.release();
       },
     );
   });

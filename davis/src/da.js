@@ -2,9 +2,13 @@
 import { op } from "../../src/op.js";
 import {
   batchToRows,
+  clampI32,
+  ensureQuotaLedger,
   FRAME_TAG,
   frameFromArrays,
+  frameFromGeoJson,
   isDaBatch,
+  notifyQuotaWake,
   OPEN_TAG,
   Q_DA_CHUNKS_INFLIGHT,
   Q_DA_PLANS_ACTIVE,
@@ -12,8 +16,6 @@ import {
   Q_GOV_COMPACTIONS,
   Q_GOV_STALLS,
   Q_MAX_DA_INFLIGHT,
-  Q_MAX_INTERACTIVE_CHARTS,
-  Q_MAX_INTERACTIVE_POINTS,
   Q_MAX_TOTAL_POINTS,
   Q_VIS_CHARTS_INTERACTIVE,
   Q_VIS_CHARTS_MOUNTED,
@@ -25,27 +27,6 @@ import { buildExecutionGraph } from "./da-ops.js";
 
 export { FRAME_TAG, OPEN_TAG, QUOTA_TAG, validate };
 
-/** @returns {{ atomics: Int32Array, sharedMemory: boolean }} */
-function ensureQuotaLedger() {
-  const host = /** @type {Record<symbol, { atomics: Int32Array, sharedMemory: boolean }>} */ (
-    /** @type {unknown} */ (globalThis)
-  );
-  if (host[QUOTA_TAG]?.atomics instanceof Int32Array) {
-    return host[QUOTA_TAG];
-  }
-  const canShare =
-    globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
-  const buf = canShare ? new SharedArrayBuffer(64) : new ArrayBuffer(64);
-  const atomics = new Int32Array(buf);
-  Atomics.store(atomics, Q_MAX_TOTAL_POINTS, 10_000_000);
-  Atomics.store(atomics, Q_MAX_INTERACTIVE_CHARTS, 12);
-  Atomics.store(atomics, Q_MAX_INTERACTIVE_POINTS, 1_000_000);
-  Atomics.store(atomics, Q_MAX_DA_INFLIGHT, 524_288);
-  const entry = { atomics, sharedMemory: canShare };
-  host[QUOTA_TAG] = entry;
-  return entry;
-}
-
 /**
  * Read or update the shared `da` + `vis` atomic resource governor.
  * @param {{ maxTotalPoints?: number, maxDaInflightPoints?: number }} [limits]
@@ -54,11 +35,12 @@ function quota(limits) {
   const { atomics, sharedMemory } = ensureQuotaLedger();
   if (limits) {
     if (typeof limits.maxTotalPoints === "number" && limits.maxTotalPoints > 0) {
-      Atomics.store(atomics, Q_MAX_TOTAL_POINTS, Math.trunc(limits.maxTotalPoints));
+      Atomics.store(atomics, Q_MAX_TOTAL_POINTS, clampI32(limits.maxTotalPoints));
     }
     if (typeof limits.maxDaInflightPoints === "number" && limits.maxDaInflightPoints > 0) {
-      Atomics.store(atomics, Q_MAX_DA_INFLIGHT, Math.trunc(limits.maxDaInflightPoints));
+      Atomics.store(atomics, Q_MAX_DA_INFLIGHT, clampI32(limits.maxDaInflightPoints));
     }
+    notifyQuotaWake();
   }
   const daInflight = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
   const visRetained = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
@@ -74,6 +56,28 @@ function quota(limits) {
     gov_backpressure_stalls_total: Atomics.load(atomics, Q_GOV_STALLS),
     max_total_points: Atomics.load(atomics, Q_MAX_TOTAL_POINTS),
     max_da_inflight_points: Atomics.load(atomics, Q_MAX_DA_INFLIGHT),
+    sharedMemory,
+  });
+}
+
+/**
+ * Return a JSON-safe camelCase snapshot of global `da` + `vis` quota telemetry.
+ * @returns {import("./davis.d.ts").DaSnapshot}
+ */
+function inspect() {
+  const { atomics, sharedMemory } = ensureQuotaLedger();
+  const inflightPoints = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
+  const retainedPoints = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
+  return Object.freeze({
+    activePlans: Atomics.load(atomics, Q_DA_PLANS_ACTIVE),
+    inflightChunks: Atomics.load(atomics, Q_DA_CHUNKS_INFLIGHT),
+    inflightPoints,
+    retainedPoints,
+    livePoints: inflightPoints + retainedPoints,
+    compactions: Atomics.load(atomics, Q_GOV_COMPACTIONS),
+    stalls: Atomics.load(atomics, Q_GOV_STALLS),
+    maxTotalPoints: Atomics.load(atomics, Q_MAX_TOTAL_POINTS),
+    maxInflightPoints: Atomics.load(atomics, Q_MAX_DA_INFLIGHT),
     sharedMemory,
   });
 }
@@ -103,7 +107,7 @@ function makeDeferredQuery(execFn, baseOpts) {
 }
 
 /**
- * Compile and bind a declarative `plan.json` DAG (`DaPlanSpec`) without starting I/O until pulled or `await`ed.
+ * Compile and bind a declarative `plan.json` DAG (`PlanSpec`) without starting I/O until pulled or `await`ed.
  * @param {string | Record<string, any>} planInput
  * @param {{ sources: Record<string, any>, params?: Record<string, any>, exts?: Record<string, Function> }} bindings
  * @param {{ key?: string, abort?: boolean, signal?: AbortSignal, timeout?: number, batchRows?: number, maxRamBytes?: number, maxRecordBytes?: number }} [options]
@@ -120,6 +124,10 @@ function createPlanHandle(planInput, bindings, options = {}) {
 
   const spec = report.spec;
   const { atomics } = ensureQuotaLedger();
+  let activeRuns = 0;
+  let emittedBatches = 0;
+  let emittedRows = 0;
+  let emittedFrames = 0;
 
   /** @param {string} outputName */
   const resolveTargetId = (outputName) => {
@@ -154,6 +162,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
             timeout: runOpts.timeout,
           },
           async ({ signal, abort }) => {
+            activeRuns += 1;
             Atomics.add(atomics, Q_DA_PLANS_ACTIVE, 1);
             /** @type {Array<Record<string, unknown>>} */
             const rows = [];
@@ -166,14 +175,17 @@ function createPlanHandle(planInput, bindings, options = {}) {
               );
               for await (const chunk of graph.resolveStream(targetId)) {
                 if (isDaBatch(chunk)) {
+                  emittedBatches += 1;
                   if (!shortCircuit && rows.length + chunk.rows > limit) {
                     throw new RangeError(
                       `da.collect("${outputName}"): exceeded maxRows safeguard (${limit})`,
                     );
                   }
                   const take = shortCircuit ? limit - rows.length : chunk.rows;
+                  emittedRows += take;
                   rows.push(...batchToRows(chunk, take));
                 } else if (chunk?.[FRAME_TAG]) {
+                  emittedFrames += 1;
                   chunk.release?.();
                 }
                 if (shortCircuit && rows.length >= limit) {
@@ -183,6 +195,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
               }
               return Object.freeze(rows);
             } finally {
+              activeRuns -= 1;
               Atomics.sub(atomics, Q_DA_PLANS_ACTIVE, 1);
             }
           },
@@ -195,8 +208,13 @@ function createPlanHandle(planInput, bindings, options = {}) {
     spec,
     report,
 
+    /** @returns {import("./davis.d.ts").PlanSnapshot} */
+    inspect() {
+      return Object.freeze({ activeRuns, emittedBatches, emittedRows, emittedFrames });
+    },
+
     /**
-     * Cold `AsyncIterable` stream for a named output (yields `VisFrame` slabs from `pack` nodes, or `DaBatch` slabs).
+     * Cold `AsyncIterable` stream for a named output (yields `Frame` slabs from `pack` nodes, or `DaBatch` slabs).
      * @param {string} outputName
      * @param {{ signal?: AbortSignal, batchRows?: number }} [streamOpts]
      */
@@ -209,6 +227,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
           /** @returns {s is AbortSignal} */ (s) => Boolean(s),
         );
         const sig = signals.length > 1 ? AbortSignal.any(signals) : ctrl.signal;
+        activeRuns += 1;
         Atomics.add(atomics, Q_DA_PLANS_ACTIVE, 1);
         try {
           const graph = buildExecutionGraph(
@@ -219,10 +238,17 @@ function createPlanHandle(planInput, bindings, options = {}) {
           );
           for await (const chunk of graph.resolveStream(targetId)) {
             if (sig.aborted) break;
+            if (isDaBatch(chunk)) {
+              emittedBatches += 1;
+              emittedRows += chunk.rows;
+            } else if (chunk?.[FRAME_TAG]) {
+              emittedFrames += 1;
+            }
             yield chunk;
           }
         } finally {
           ctrl.abort();
+          activeRuns -= 1;
           Atomics.sub(atomics, Q_DA_PLANS_ACTIVE, 1);
         }
       };
@@ -265,6 +291,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
               timeout: runOpts.timeout,
             },
             async ({ signal }) => {
+              activeRuns += 1;
               Atomics.add(atomics, Q_DA_PLANS_ACTIVE, 1);
               try {
                 const graph = buildExecutionGraph(
@@ -279,13 +306,16 @@ function createPlanHandle(planInput, bindings, options = {}) {
                     const rows = [];
                     for await (const chunk of graph.resolveStream(targets[i])) {
                       if (isDaBatch(chunk)) {
+                        emittedBatches += 1;
                         if (rows.length + chunk.rows > maxRows) {
                           throw new RangeError(
                             `da.all("${name}"): exceeded maxRows safeguard (${maxRows})`,
                           );
                         }
+                        emittedRows += chunk.rows;
                         rows.push(...batchToRows(chunk));
                       } else if (chunk?.[FRAME_TAG]) {
+                        emittedFrames += 1;
                         chunk.release?.();
                       }
                     }
@@ -294,6 +324,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
                 );
                 return Object.freeze(Object.fromEntries(entries));
               } finally {
+                activeRuns -= 1;
                 Atomics.sub(atomics, Q_DA_PLANS_ACTIVE, 1);
               }
             },
@@ -307,7 +338,9 @@ function createPlanHandle(planInput, bindings, options = {}) {
 export const da = Object.assign(createPlanHandle, {
   validate,
   quota,
+  inspect,
   frame: frameFromArrays,
+  geo: frameFromGeoJson,
   FRAME_TAG,
   QUOTA_TAG,
   OPEN_TAG,

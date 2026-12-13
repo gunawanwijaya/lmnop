@@ -1,48 +1,41 @@
 /** Supported columnar data types for `da` schemas and casts. */
-export type DaDTypeSpec =
-  | "f64"
-  | "f32"
-  | "df64"
-  | `fixed:${number}`
-  | "i32"
-  | "bool"
-  | "utf8"
-  | "dict";
+export type ColType = "f64" | "f32" | "df64" | `fixed:${number}` | "i32" | "bool" | "utf8" | "dict";
 
-interface DaExprCall extends ReadonlyArray<string | DaExprSpec> {
+/** Prefix operator call tuple inside an `Expr` AST. */
+export interface ExprCall extends ReadonlyArray<string | Expr> {
   readonly 0: string;
 }
 
 /** Declarative expression AST for `filter` predicates and `assign` column formulas. */
-export type DaExprSpec =
+export type Expr =
   | `$${string}`
   | { readonly $param: string }
-  | { readonly $lit: string | number | boolean | null; readonly dtype?: DaDTypeSpec }
+  | { readonly $lit: string | number | boolean | null; readonly dtype?: ColType }
   | number
   | boolean
   | null
-  | DaExprCall;
+  | ExprCall;
 
-/** Union of all supported streaming DAG node definitions inside a `DaPlanSpec`. */
-export type DaNodeSpec =
+/** Union of all supported streaming DAG node definitions inside a `PlanSpec`. */
+export type PlanNode =
   | {
       readonly op: "source";
       readonly bind: string;
-      readonly schema?: Readonly<Record<string, DaDTypeSpec>>;
+      readonly schema?: Readonly<Record<string, ColType>>;
     }
   | {
       readonly op: "via";
       readonly from: string;
       readonly ext: string;
       readonly params?: Readonly<Record<string, unknown>>;
-      readonly schema?: Readonly<Record<string, DaDTypeSpec>>;
+      readonly schema?: Readonly<Record<string, ColType>>;
     }
-  | { readonly op: "filter"; readonly from: string; readonly where: DaExprSpec }
+  | { readonly op: "filter"; readonly from: string; readonly where: Expr }
   | { readonly op: "select"; readonly from: string; readonly cols: ReadonlyArray<string> }
   | {
       readonly op: "assign";
       readonly from: string;
-      readonly cols: Readonly<Record<string, DaExprSpec>>;
+      readonly cols: Readonly<Record<string, Expr>>;
     }
   | { readonly op: "dropNulls"; readonly from: string; readonly cols?: ReadonlyArray<string> }
   | {
@@ -96,23 +89,23 @@ export type DaNodeSpec =
     };
 
 /** Declarative JSON-serializable `da` streaming pipeline manifest. */
-export interface DaPlanSpec {
+export interface PlanSpec {
   readonly $schema?: string;
   readonly version: 1;
   readonly params?: Readonly<Record<string, number | string | boolean | null>>;
-  readonly nodes: Readonly<Record<string, DaNodeSpec>>;
+  readonly nodes: Readonly<Record<string, PlanNode>>;
   readonly outputs: Readonly<Record<string, string>>;
 }
 
 /** Runtime source streams, parameter overrides, and custom `via` adapters for `da()`. */
-export interface DaBindings {
+export interface PlanBindings {
   readonly sources: Readonly<Record<string, unknown>>;
   readonly params?: Readonly<Record<string, number | string | boolean | null>>;
   readonly exts?: Readonly<Record<string, (...args: never[]) => unknown>>;
 }
 
 /** Single structured validation diagnostic emitted by `da.validate()`. */
-export interface DaDiagnostic {
+export interface Diagnostic {
   readonly severity: "error" | "warning" | "hint";
   readonly stage: "syntax" | "schema" | "dag" | "typecheck" | "binding";
   readonly pointer: string;
@@ -127,52 +120,82 @@ export interface DaDiagnostic {
 }
 
 /** Result of `da.validate()` containing topological execution order, fan-out counts, and diagnostics. */
-export interface DaValidationReport {
+export interface PlanReport {
   readonly ok: boolean;
   readonly order: ReadonlyArray<string>;
   readonly fanOut: Readonly<Record<string, number>>;
-  readonly spec: DaPlanSpec | null;
-  readonly diagnostics: ReadonlyArray<DaDiagnostic>;
+  readonly spec: PlanSpec | null;
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
 }
 
 /** Chainable awaitable query returned by `peek()`, `collect()`, and `all()`. */
-export interface DaQuery<R> extends PromiseLike<R> {
-  with(options: Record<string, unknown>): DaQuery<R>;
+export interface PlanQuery<R> extends PromiseLike<R> {
+  with(options: Record<string, unknown>): PlanQuery<R>;
+}
+
+/** JSON-safe telemetry snapshot returned by `da.inspect()`. */
+export interface DaSnapshot {
+  readonly activePlans: number;
+  readonly inflightChunks: number;
+  readonly inflightPoints: number;
+  readonly retainedPoints: number;
+  readonly livePoints: number;
+  readonly compactions: number;
+  readonly stalls: number;
+  readonly maxTotalPoints: number;
+  readonly maxInflightPoints: number;
+  readonly sharedMemory: boolean;
+}
+
+/** Per-plan execution counters returned by `plan.inspect()`. */
+export interface PlanSnapshot {
+  readonly activeRuns: number;
+  readonly emittedBatches: number;
+  readonly emittedRows: number;
+  readonly emittedFrames: number;
+}
+
+/** Options for unpacking GeoJSON into a planar `Frame` via `da.geo()`. */
+export interface GeoOptions {
+  readonly prop?: string;
+  readonly labelProp?: string;
+  readonly precision?: "f32" | "f64";
 }
 
 /** Compiled streaming plan handle returned by `da()` for consuming outputs. */
-export interface DaPlanHandle {
-  readonly spec: DaPlanSpec;
-  readonly report: DaValidationReport;
+export interface Plan {
+  readonly spec: PlanSpec;
+  readonly report: PlanReport;
   stream(
     outputName: string,
     streamOpts?: { signal?: AbortSignal; batchRows?: number },
-  ): AsyncIterable<VisFrame> & {
-    [OPEN_TAG](signal: AbortSignal): AsyncIterable<VisFrame>;
+  ): AsyncIterable<Frame> & {
+    [OPEN_TAG](signal: AbortSignal): AsyncIterable<Frame>;
   };
-  peek(outputName: string, rows?: number): DaQuery<ReadonlyArray<Record<string, unknown>>>;
+  peek(outputName: string, rows?: number): PlanQuery<ReadonlyArray<Record<string, unknown>>>;
   collect(
     outputName: string,
     collectOpts?: { maxRows?: number },
-  ): DaQuery<ReadonlyArray<Record<string, unknown>>>;
+  ): PlanQuery<ReadonlyArray<Record<string, unknown>>>;
   all(
     outputNames?: ReadonlyArray<string>,
     allOpts?: { maxRows?: number },
-  ): DaQuery<Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>>;
+  ): PlanQuery<Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>>;
+  inspect(): PlanSnapshot;
 }
 
-/** Brand symbol tagging typed columnar/grid `VisFrame` slabs shared between `da` and `vis`. */
+/** Brand symbol tagging typed columnar/grid/geo `Frame` slabs shared between `da` and `vis`. */
 export declare const FRAME_TAG: unique symbol;
 /** Global symbol storing shared `da` / `vis` point-quota telemetry state. */
 export declare const QUOTA_TAG: unique symbol;
-/** Protocol symbol for opening an abort-scoped `AsyncIterable<VisFrame>` stream. */
+/** Protocol symbol for opening an abort-scoped `AsyncIterable<Frame>` stream. */
 export declare const OPEN_TAG: unique symbol;
 
 /** Streaming columnar DAG engine namespace (`lmnop/da`). */
 export interface DaNamespace {
   (
-    planInput: string | DaPlanSpec,
-    bindings: DaBindings,
+    planInput: string | PlanSpec,
+    bindings: PlanBindings,
     options?: {
       key?: string;
       abort?: boolean;
@@ -182,25 +205,29 @@ export interface DaNamespace {
       maxRamBytes?: number;
       maxRecordBytes?: number;
     },
-  ): DaPlanHandle;
-  /** Parse and validate a `DaPlanSpec` JSON string or object without executing it. */
-  validate(planTextOrObj: unknown): DaValidationReport;
+  ): Plan;
+  /** Parse and validate a `PlanSpec` JSON string or object without executing it. */
+  validate(planTextOrObj: unknown): PlanReport;
   /** Read or update global in-flight and total point quota limits. */
   quota(limits?: {
     maxTotalPoints?: number;
     maxDaInflightPoints?: number;
   }): Readonly<Record<string, number | boolean>>;
-  /** Construct a standalone typed `VisFrame` slab from column or grid arrays. */
+  /** Return a JSON-safe camelCase snapshot of global `da` + `vis` quota telemetry. */
+  inspect(): DaSnapshot;
+  /** Construct a standalone typed `Frame` slab from column or grid arrays. */
   frame(
     colsOrRows: ReadonlyArray<ArrayLike<number>>,
     opts?: { kind?: "cols" | "grid"; cols?: readonly string[]; precision?: "f32" | "f64" },
-  ): VisFrame;
+  ): Frame;
+  /** Unpack GeoJSON geometries or FeatureCollections into a planar origin-anchored `Frame`. */
+  geo(geojson: unknown, opts?: GeoOptions): Frame;
   readonly FRAME_TAG: typeof FRAME_TAG;
   readonly QUOTA_TAG: typeof QUOTA_TAG;
   readonly OPEN_TAG: typeof OPEN_TAG;
 }
 
-/** Supported `<da-vis>` chart rendering modes (`"auto"` infers from frame shape). */
+/** Supported `<da-vis>` visual rendering modes (`"auto"` infers from frame shape). */
 export type VisMode =
   | "auto"
   | "bins"
@@ -210,12 +237,16 @@ export type VisMode =
   | "area"
   | "spans"
   | "candle"
-  | "grid";
+  | "grid"
+  | "geo";
+
+/** Supported map coordinate projections for `vis.geo()`. */
+export type GeoProjection = "mercator" | "equirect" | "planar";
 
 /** Zero-copy typed-array data slab consumed by `<da-vis>` renderers. */
-export interface VisFrame {
+export interface Frame {
   readonly [FRAME_TAG]: true;
-  readonly kind: "cols" | "grid";
+  readonly kind: "cols" | "grid" | "geo";
   readonly shape: readonly [number, number];
   readonly data: Float32Array | Float64Array;
   readonly origins?: Float64Array;
@@ -235,30 +266,37 @@ export interface VisBudget {
   svgCeiling: number;
 }
 
-/** Per-chart configuration options for `vis()` and its mode helpers. */
+/** Per-visual configuration options for `vis()` and its mode helpers. */
 export interface VisOptions {
   sync?: EventTarget & { x: number | null };
   label?: string;
   labels?: readonly string[];
   windowX?: number;
+  domainX?: readonly [number, number];
+  domainY?: readonly [number, number];
+  projection?: GeoProjection;
+  chrome?: boolean;
+  interactive?: boolean;
+  stream?: "append" | "replace";
+  host?: HTMLElement;
 }
 
-/** Custom `<da-vis>` chart element with streaming `push()`, tier `activate()`, and `destroy()`. */
-export interface VisElement extends HTMLElement {
+/** Custom `<da-vis>` visual element with streaming `push()`, tier `activate()`, and `destroy()`. */
+export interface Visual extends HTMLElement {
   readonly mode: Promise<Exclude<VisMode, "auto">>;
   readonly tier: "interactive" | "passive";
   readonly done: Promise<void>;
-  push(frame: VisFrame): void;
+  push(frame: Frame): void;
   activate(): void;
   destroy(): void;
 }
 
 /** Multi-tier SVG/Canvas visual governor namespace (`lmnop/vis`). */
 export interface VisNamespace {
-  (input: unknown, opts?: VisOptions): VisElement;
-  /** Infer the best concrete `VisMode` from a `VisFrame`'s kind, shape, and labels. */
-  infer(frame: VisFrame, optLabels?: readonly string[]): Exclude<VisMode, "auto">;
-  /** Read or patch global `VisBudget` caps for all mounted `<da-vis>` charts. */
+  (input: unknown, opts?: VisOptions): Visual;
+  /** Infer the best concrete `VisMode` from a `Frame`'s kind, shape, and labels. */
+  infer(frame: Frame, optLabels?: readonly string[]): Exclude<VisMode, "auto">;
+  /** Read or patch global `VisBudget` caps for all mounted `<da-vis>` visuals. */
   budget(patch?: Partial<VisBudget>): Readonly<VisBudget>;
   telemetry: EventTarget & {
     snapshot(): Readonly<Record<string, unknown>>;
@@ -267,30 +305,30 @@ export interface VisNamespace {
       sampleMs?: number;
       heartbeatMs?: number;
       signal?: AbortSignal;
-    }): AsyncGenerator<VisFrame, void, undefined>;
+    }): AsyncGenerator<Frame, void, undefined>;
     badge(text?: string): HTMLElement;
   };
-  /** Create a shared cursor bus for synchronized cross-chart hover and scrub. */
+  /** Create a shared cursor bus for synchronized cross-visual hover and scrub. */
   syncCursor(): EventTarget & { x: number | null };
   readonly FRAME_TAG: typeof FRAME_TAG;
   readonly QUOTA_TAG: typeof QUOTA_TAG;
   readonly OPEN_TAG: typeof OPEN_TAG;
-  /** Create a `<da-vis>` histogram / binned bar chart. */
-  bins(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` proportional pie / donut chart. */
-  pie(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` XY line chart. */
-  line(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` XY scatter plot. */
-  scatter(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` shaded area / band chart. */
-  area(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` span / timeline waterfall chart. */
-  spans(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` OHLC candlestick chart. */
-  candle(source: unknown, opts?: VisOptions): VisElement;
-  /** Create a `<da-vis>` 2D heatmap / matrix grid chart. */
-  grid(source: unknown, opts?: VisOptions): VisElement;
+  /** Create a `<da-vis>` histogram / binned bar visual. */
+  bins(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` proportional pie / donut visual. */
+  pie(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` XY line visual. */
+  line(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` XY scatter visual. */
+  scatter(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` shaded area / band visual. */
+  area(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` span / timeline waterfall visual. */
+  spans(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` OHLC candlestick visual. */
+  candle(source: unknown, opts?: VisOptions): Visual;
+  /** Create a `<da-vis>` 2D heatmap / matrix grid visual. */
+  grid(source: unknown, opts?: VisOptions): Visual;
 }
 
 /** Streaming columnar DAG data engine (`lmnop/da`). */
