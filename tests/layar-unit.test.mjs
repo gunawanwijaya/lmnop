@@ -245,8 +245,24 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(ghostRefreshes - beforeGhost >= 2, true, "refresh triggered ghost");
 
       // One-shot inspect() checks stage + ar engine telemetry + SVG SMIL animation count
+      const symInspect = Symbol.for("lmnop.inspect");
+      const paneTarget = app.querySelector("[data-lay-pane]") ?? app.firstElementChild ?? app;
+      const v1 = document.createElement("da-vis");
+      Object.defineProperty(v1, symInspect, { value: () => ({ mode: "geo" }) });
+      const v2 = document.createElement("da-vis");
+      Object.defineProperty(v2, symInspect, { value: () => ({ mode: "line" }) });
+      const customEl = document.createElement("x-hud");
+      Object.defineProperty(customEl, symInspect, { value: () => ({ fps: 60 }) });
+      paneTarget.append(v1, v2, customEl);
       const snap1 = app.inspect();
+      const multiVisInspect = snap1.panes.some(
+        (row) => Boolean(row.engines.vis) && Boolean(row.engines["vis#1"]),
+      );
+      v1.remove();
+      v2.remove();
+      customEl.remove();
       assertEq(snap1.view, "viewOps");
+      assertEq(multiVisInspect, true, "multi da-vis & custom host inspectors collected");
       assertEq(snap1.counts.mounted, 4);
       assertEq(snap1.observers.resize, true);
       const ghostRow = snap1.panes.find((p) => p.id === "ghost");
@@ -430,6 +446,21 @@ function layBrowserUnit({ ar, lay }) {
       stage.kill("off", new Error("hibernated-kill"));
       assertEq(stage.inspect().counts.killed, 1);
 
+      // Destroy while hibernated (not killed) to cover hibernatedCount decrement
+      const hibernatedTeardownStage = lay(
+        {
+          views: { main: { h: { index: 0 } } },
+          panes: { h: { mount: ({ lmn }) => lmn("div", null, "hib") } },
+        },
+        {},
+      );
+      const hSpacer = document.createElement("div");
+      hSpacer.style.height = "3000px";
+      box.append(hSpacer, hibernatedTeardownStage);
+      await wait(70);
+      assertEq(hibernatedTeardownStage.inspect().counts.hibernated, 1);
+      hibernatedTeardownStage.destroy();
+      hSpacer.remove();
       stage.destroy();
       box.remove();
     },
@@ -685,6 +716,45 @@ test("layar (unit)", async (t) => {
           assert.equal(peakQueued >= 1, true);
           assert.equal(abortedQueuedRan, false);
           assert.deepEqual(ar.inspect(), { limit: 2, active: 0, queued: 0 });
+          // Verify AsyncIterable abort exit path and queued beat replacement
+          const iterAc = new AbortController();
+          let queuedReplaced = false;
+          const hIter = arHarness(iterAc.signal);
+          ar(
+            async function* ({ signal }) {
+              yield { step: 1 };
+              await sleep(25);
+              if (signal.aborted) return;
+              yield { step: 2 };
+            },
+            { immediate: false },
+          )(hIter.ctx);
+          const pIter = hIter.ctx.refresh();
+          await sleep(8);
+          iterAc.abort();
+          await pIter;
+          const hRepl1 = arHarness(poolAc.signal);
+          const hRepl2 = arHarness(poolAc.signal);
+          ar(
+            async () => {
+              await sleep(15);
+              return { a: 1 };
+            },
+            { immediate: false },
+          )(hRepl1.ctx);
+          ar(
+            async () => {
+              queuedReplaced = true;
+              return { a: 2 };
+            },
+            { immediate: false },
+          )(hRepl2.ctx);
+          const p1 = hRepl1.ctx.refresh();
+          const p2 = hRepl2.ctx.refresh();
+          await sleep(5);
+          const p1b = hRepl1.ctx.refresh();
+          await Promise.all([p1, p2, p1b]);
+          assert.equal(queuedReplaced, true);
           poolAc.abort();
         } finally {
           ar.limit(prevLim);

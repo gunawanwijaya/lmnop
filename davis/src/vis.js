@@ -92,12 +92,12 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   /** @type {Exclude<import("./vis-gov.js").VisMode, "auto">} */
   let mode = requestedMode === "auto" ? "line" : requestedMode;
   const modeLocked = requestedMode !== "auto";
-  /** @type {(m: Exclude<import("./vis-gov.js").VisMode, "auto">) => void} */
-  let resolveMode = () => {};
+  /** @type {((m: Exclude<import("./vis-gov.js").VisMode, "auto">) => void) | undefined} */
+  let resolveMode;
   const modePromise = new Promise((r) => {
     resolveMode = r;
   });
-  if (modeLocked) resolveMode(mode);
+  if (modeLocked) resolveMode?.(mode);
 
   const hostEl =
     options.host && options.host.nodeType === 1 ? /** @type {HTMLElement} */ (options.host) : null;
@@ -108,6 +108,12 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   );
   if (requestedMode === "geo") assertGeoProjection(geoProjection);
 
+  /** @param {import("./vis-gov.js").VisFrame} f */
+  const cloneGeoFrame = (f) => ({
+    ...f,
+    data: f.data.slice(),
+    origins: f.origins ? f.origins.slice() : new Float64Array(f.shape[0]),
+  });
   /** @type {import("./vis-gov.js").VisFrame | null} */
   let lastGeoFrame = null;
   /** @type {import("./vis-geo.js").GeoHitTarget[]} */
@@ -193,7 +199,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       if (modeLocked) return;
       mode = next;
       lmn(root, { "data-vis-mode": mode });
-      resolveMode(mode);
+      resolveMode?.(mode);
     },
     getLabels: () => sliceLabels,
     setLabels: (next) => {
@@ -704,7 +710,10 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
       const pw = Math.max(1, plotBox.x1 - plotBox.x0);
       const ratio = Math.max(0, Math.min(1, (mx - plotBox.x0) / pw));
-      const dataX = plotBox.loX + ratio * (plotBox.hiX - plotBox.loX);
+      const dataX =
+        Number.isFinite(plotBox.loX) && Number.isFinite(plotBox.hiX)
+          ? plotBox.loX + ratio * (plotBox.hiX - plotBox.loX)
+          : ratio;
       updateScrubByDataX(dataX, true, mx, my);
     },
     { signal: ctrl.signal },
@@ -884,6 +893,13 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       return;
     }
     if (isVisFrame(inputOrCtx)) {
+      if (mode === "geo") {
+        lastGeoFrame = cloneGeoFrame(inputOrCtx);
+        inputOrCtx.release?.();
+        streaming = false;
+        if (!destroyed && !ctrl.signal.aborted) schedulePaint(managed);
+        return;
+      }
       store.ingest(inputOrCtx);
       if (!destroyed && !ctrl.signal.aborted) {
         store.flushStage();
@@ -977,12 +993,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           return;
         }
         if (mode === "geo" && isVisFrame(frame)) {
-          lastGeoFrame = {
-            ...frame,
-            data: frame.data.slice(),
-            origins: frame.origins ? frame.origins.slice() : new Float64Array(frame.shape[0]),
-            release() {},
-          };
+          lastGeoFrame = cloneGeoFrame(frame);
           frame.release?.();
           schedulePaint(managed);
           return;
@@ -998,12 +1009,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           return;
         }
         if (mode === "geo" && isVisFrame(frame)) {
-          lastGeoFrame = {
-            ...frame,
-            data: frame.data.slice(),
-            origins: frame.origins ? frame.origins.slice() : new Float64Array(frame.shape[0]),
-            release() {},
-          };
+          lastGeoFrame = cloneGeoFrame(frame);
           frame.release?.();
           schedulePaint(managed);
           return;

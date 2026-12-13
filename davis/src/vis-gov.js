@@ -62,6 +62,7 @@ const FRAME_RING = 64;
  *   tier: VisTier,
  *   lastTouch: number,
  *   hovered: boolean,
+ *   visible?: boolean,
  *   points: () => number,
  *   bytes: () => number,
  *   setTier: (next: VisTier) => void,
@@ -495,10 +496,10 @@ export function inspect() {
     memoryBytes: Number(raw.vis_memory_bytes ?? 0),
     compactions: Number(raw.gov_compactions_total ?? 0),
     stalls: Number(raw.gov_backpressure_stalls_total ?? 0),
-    promotions: Number(raw.gov_promotions_total ?? 0),
-    demotions: Number(raw.gov_demotions_total ?? 0),
-    frameLastMs: a.frameLastMs || Number(raw.frame_last_ms ?? 0),
-    frameP95Ms: a.frameP95Ms || Number(raw.frame_p95_ms ?? 0),
+    promotions: Number(raw.vis_governor_promotions_total ?? 0),
+    demotions: Number(raw.vis_governor_demotions_total ?? 0),
+    frameLastMs: a.frameLastMs || Number(raw.vis_frame_last_ms ?? 0),
+    frameP95Ms: a.frameP95Ms || Number(raw.vis_frame_p95_ms ?? 0),
     frameDeferred: a.frameDeferred,
     pressure: a11yPressure(),
     sharedMemory: Boolean(raw.sharedMemory),
@@ -506,7 +507,10 @@ export function inspect() {
   });
 }
 
-/** Stream live governor telemetry frames for self-hosted HUD visualization. */
+/**
+ * Stream live governor telemetry frames for self-hosted HUD visualization.
+ * @param {Parameters<typeof telemetry.stream>[0]} [opts]
+ */
 export function stream(opts) {
   return telemetry.stream(opts);
 }

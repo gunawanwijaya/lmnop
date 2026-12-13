@@ -98,6 +98,7 @@ function readCanonicalBudgets() {
   return {
     dom: pick("dom"),
     op: pick("op"),
+    a11y: pick("a11y"),
     lmnop: pick("lmnop"),
     lay: pick("lay"),
     ar: pick("ar"),
@@ -123,7 +124,7 @@ function readActualSizes() {
   /** @type {Record<string, SizeEntry>} */
   const out = {};
   const rowRe =
-    /\|\s*`lmnop(?:\/([a-z]+))?`\s*\([^)]+\)\s*\|\s*`([\d,]+)\s*B`\s*\|\s*`([\d,]+)\s*B`\s*\|\s*\*\*`([\d,]+)\s*B`\*\*\s*\|\s*`([\d,]+)\s*B`\s*\|\s*`<=\s*([\d,]+)\s*B`\s*\|/g;
+    /\|\s*`lmnop(?:\/([a-z0-9]+))?`\s*\([^)]+\)\s*\|\s*`([\d,]+)\s*B`\s*\|\s*`([\d,]+)\s*B`\s*\|\s*\*\*`([\d,]+)\s*B`\*\*\s*\|\s*`([\d,]+)\s*B`\s*\|\s*`<=\s*([\d,]+)\s*B`\s*\|/g;
   for (const m of text.matchAll(rowRe)) {
     const key = m[1] ?? "lmnop";
     const num = (/** @type {string} */ s) => Number(s.replace(/,/g, ""));
@@ -296,6 +297,7 @@ function generateUnitAuditFragments() {
     "unit-lmnop-op.md": [],
     "unit-lmnop-ssr.md": [],
     "unit-lmnop-lmn.md": [],
+    "unit-lmnop-a11y.md": [],
     "unit-layar-ar.md": [],
     "unit-layar-lay.md": [],
     "unit-davis-da.md": [],
@@ -332,6 +334,18 @@ function generateUnitAuditFragments() {
     }
   }
 
+  const a11yFull = resolve(testDir, "a11y-unit.test.mjs");
+  if (existsSync(a11yFull)) {
+    for (const m of readFileSync(a11yFull, "utf8").matchAll(cdpUnitRe)) {
+      const name = m[1].trim();
+      buckets["unit-lmnop-a11y.md"].push({
+        Runtime: "CDP",
+        Category: categorize(name),
+        "Verified Case": name,
+      });
+    }
+  }
+
   for (const [frag, rows] of Object.entries(buckets)) {
     writeFragment(frag, renderMarkdownTable(["Runtime", "Category", "Verified Case"], rows));
   }
@@ -347,7 +361,7 @@ function syncExertBudgets(budgets, write) {
   const lines = raw.trim().split("\n");
   const expectedRule =
     `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.dom} B (dom), ` +
-    `<= ${budgets.op} B (op), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), ` +
+    `<= ${budgets.op} B (op), <= ${budgets.a11y} B (a11y), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), ` +
     `<= ${budgets.ar} B (ar), <= ${budgets.davis} B (davis), <= ${budgets.da} B (da), ` +
     `and <= ${budgets.vis} B (vis) with external source maps under node_modules/.cache/lmnop/bundle/.`;
 
@@ -439,7 +453,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
     const expectedX03 =
       `- **\`X03\` Brotli Budgets & External Maps:** ` +
       `\`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`dom <= ${budgets.dom.toLocaleString()} B\`, ` +
-      `\`op <= ${budgets.op.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, ` +
+      `\`op <= ${budgets.op.toLocaleString()} B\`, \`a11y <= ${budgets.a11y.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, ` +
       `\`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\`, ` +
       `\`davis <= ${budgets.davis.toLocaleString()} B\`, \`da <= ${budgets.da.toLocaleString()} B\`, ` +
       `\`vis <= ${budgets.vis.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
@@ -486,18 +500,21 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
 
     // 3. Root Suite At-a-Glance Brotli + Coverage cells
     if (sizes) {
-      const domCov = cov.cdp?.["src/dom.js"]?.line;
-      const kernelNodeRange = formatCovRange(cov.node, (k) => k.startsWith("src/"), 1);
+      const kernelNodeRange = formatCovRange(
+        cov.node,
+        (k) => /^(?:src\/)?(?:lmn|op|ssr)\.js$/.test(k),
+        1,
+      );
+      const kernelCdpRange = formatCovRange(cov.cdp, (k) => /^src\/(?:dom|a11y)\.js$/.test(k), 1);
       const kernelCovCell =
-        kernelNodeRange && domCov !== undefined
-          ? `\`>= 95%\` (**\`${kernelNodeRange}\`** Node · **\`${domCov.toFixed(1)}%\`** CDP)`
-          : domCov !== undefined
-            ? `\`>= 95%\` (**\`${domCov.toFixed(1)}%\`** \`dom\` CDP · \`>= 95%\` Node)`
-            : `\`>= 95%\` lines Node + CDP`;
+        kernelNodeRange && kernelCdpRange
+          ? `\`>= 95%\` (**\`${kernelNodeRange}\`** Node · **\`${kernelCdpRange}\`** CDP)`
+          : `\`>= 95%\` lines Node + CDP`;
 
+      const a11yNote = sizes.a11y ? `, \`a11y ${formatFixedKB(sizes.a11y.brotli)}\`` : "";
       const expectedKernelRow =
-        `| **Kernel (\`src/\`)** _(this doc)_ | \`lmnop\`, \`dom\`, \`op\`, \`ssr\` | \`0\` external (\`dom\`/\`ssr\` -> \`./lmn.js\`) | ` +
-        `**\`${formatFixedKB(sizes.lmnop.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.lmnop)} KB\` (\`dom ${formatFixedKB(sizes.dom.brotli)}\`, \`op ${formatFixedKB(sizes.op.brotli)}\`) | ` +
+        `| **Kernel (\`src/\`)** _(this doc)_ | \`lmnop\`, \`dom\`, \`op\`, \`ssr\`, \`a11y\` | \`0\` external (\`dom\`/\`ssr\` -> \`./lmn.js\`) | ` +
+        `**\`${formatFixedKB(sizes.lmnop.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.lmnop)} KB\` (\`dom ${formatFixedKB(sizes.dom.brotli)}\`, \`op ${formatFixedKB(sizes.op.brotli)}\`${a11yNote}) | ` +
         `${kernelCovCell} |`;
       anyMutated =
         applyRule(
@@ -510,7 +527,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
         ) || anyMutated;
 
       const layCov = cov.cdp?.["layar/src/lay.js"]?.line;
-      const arCov = cov.node?.["layar/src/ar.js"]?.line;
+      const arCov = (cov.node?.["ar.js"] ?? cov.node?.["layar/src/ar.js"])?.line;
       const layarCovCell =
         layCov !== undefined && arCov !== undefined
           ? `\`>= 95%\` (**\`${layCov.toFixed(1)}%\`** \`lay\` CDP · **\`${arCov.toFixed(1)}%\`** \`ar\` Node)`
@@ -519,7 +536,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
             : `\`>= 95%\` lines Node + CDP`;
 
       const expectedLayarRow =
-        `| **Spatial Stage ([\`layar/\`](./layar/README.md))** | \`layar\`, \`lay\`, \`ar\` | \`lay\` -> \`dom\` + \`op\` · \`ar\` -> \`op\` only | ` +
+        `| **Spatial Stage ([\`layar/\`](./layar/README.md))** | \`layar\`, \`lay\`, \`ar\` | \`lay\` -> \`dom\` + \`op\` + \`a11y\` · \`ar\` -> \`op\` only | ` +
         `**\`${formatFixedKB(sizes.layar.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.layar)} KB\` (\`lay ${formatFixedKB(sizes.lay.brotli)}\`, \`ar ${formatFixedKB(sizes.ar.brotli)}\`) | ` +
         `${layarCovCell} |`;
       anyMutated =
@@ -532,7 +549,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
           true,
         ) || anyMutated;
 
-      const daRange = formatCovRange(cov.node, (k) => k.startsWith("davis/src/da"), 1);
+      const daRange = formatCovRange(cov.node, (k) => /^(?:davis\/src\/)?da(?:-|\.js$)/.test(k), 1);
       const visRange = formatCovRange(cov.cdp, (k) => k.startsWith("davis/src/vis"), 1);
       const davisCovCell =
         daRange && visRange
@@ -542,7 +559,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
             : `\`>= 95%\` lines Node + CDP`;
 
       const expectedDavisRow =
-        `| **Data & Vis ([\`davis/\`](./davis/README.md))** | \`davis\`, \`da\`, \`vis\` | \`da\` -> \`op\` only · \`vis\` -> \`dom\` + \`op\` | ` +
+        `| **Data & Vis ([\`davis/\`](./davis/README.md))** | \`davis\`, \`da\`, \`vis\` | \`da\` -> \`op\` only · \`vis\` -> \`dom\` + \`a11y\` | ` +
         `**\`${formatFixedKB(sizes.davis.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.davis)} KB\` (\`da ${formatFixedKB(sizes.da.brotli)}\`, \`vis ${formatFixedKB(sizes.vis.brotli)}\`) | ` +
         `${davisCovCell} |`;
       anyMutated =
@@ -578,7 +595,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
     }
 
     const layC = cov.cdp?.["layar/src/lay.js"];
-    const arC = cov.node?.["layar/src/ar.js"];
+    const arC = cov.node?.["ar.js"] ?? cov.node?.["layar/src/ar.js"];
     if (layC && arC) {
       const expectedLayarCovBadge =
         `[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-` +
@@ -619,7 +636,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
         applyRule(
           layarDoc,
           /^\| \*\*`lmnop\/lay`\*\* .*$/m,
-          `| **\`lmnop/lay\`** | Browser / DOM (\`<lay-ar>\`) | \`src/dom.js\`, \`src/op.js\` | **\`0\`** | **\`${sizes.lay.brotli.toLocaleString()} B\`** (\`<= ${budgets.lay.toLocaleString()} B\`) | ${layCovStr} |`,
+          `| **\`lmnop/lay\`** | Browser / DOM (\`<lay-ar>\`) | \`src/dom.js\`, \`src/op.js\`, \`src/a11y.js\` | **\`0\`** | **\`${sizes.lay.brotli.toLocaleString()} B\`** (\`<= ${budgets.lay.toLocaleString()} B\`) | ${layCovStr} |`,
           "lmnop/lay summary row",
           write,
           false,
@@ -704,7 +721,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
         ) || anyMutated;
     }
 
-    const daMean = formatCovMean(cov.node, (k) => k.startsWith("davis/src/da"));
+    const daMean = formatCovMean(cov.node, (k) => /^(?:davis\/src\/)?da(?:-|\.js$)/.test(k));
     const visMean = formatCovMean(cov.cdp, (k) => k.startsWith("davis/src/vis"));
     if (daMean && visMean) {
       const expectedDavisCovBadge =
@@ -735,7 +752,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
     }
 
     if (sizes) {
-      const daRange = formatCovRange(cov.node, (k) => k.startsWith("davis/src/da"), 2);
+      const daRange = formatCovRange(cov.node, (k) => /^(?:davis\/src\/)?da(?:-|\.js$)/.test(k), 2);
       const visRange = formatCovRange(cov.cdp, (k) => k.startsWith("davis/src/vis"), 2);
 
       anyMutated =
@@ -752,7 +769,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
         applyRule(
           davisDoc,
           /^\| \*\*`lmnop\/vis`\*\* .*$/m,
-          `| **\`lmnop/vis\`** | Browser / DOM (\`<da-vis>\`) | \`src/dom.js\`, \`src/op.js\` | **\`0\`** | **\`${sizes.vis.brotli.toLocaleString()} B\`** (\`<= ${budgets.vis.toLocaleString()} B\`) | **\`${visRange ?? ">= 95.00%"}\`** (CDP V8) |`,
+          `| **\`lmnop/vis\`** | Browser / DOM (\`<da-vis>\`) | \`src/dom.js\`, \`src/a11y.js\` | **\`0\`** | **\`${sizes.vis.brotli.toLocaleString()} B\`** (\`<= ${budgets.vis.toLocaleString()} B\`) | **\`${visRange ?? ">= 95.00%"}\`** (CDP V8) |`,
           "lmnop/vis summary row",
           write,
           false,
@@ -794,6 +811,16 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
           /^\| `lmnop\/davis` \(`davis\/src\/davis\.js`\) \| .+$/m,
           `| \`lmnop/davis\` (\`davis/src/davis.js\`) | \`${sizes.davis.minified.toLocaleString()} B\` | \`${sizes.davis.gzip.toLocaleString()} B\` | **\`${sizes.davis.brotli.toLocaleString()} B\`** | \`<= ${budgets.davis.toLocaleString()} B\` | Combined barrel (\`da\` + \`vis\`) |`,
           "davis budget table row",
+          write,
+          true,
+        ) || anyMutated;
+
+      anyMutated =
+        applyRule(
+          davisDoc,
+          /`[\d.]+ KB` standalone `da` in Workers\/Node; `[\d.]+ KB` standalone `vis`/,
+          `\`${formatFixedKB(sizes.da.brotli)} KB\` standalone \`da\` in Workers/Node; \`${formatFixedKB(sizes.vis.brotli)} KB\` standalone \`vis\``,
+          "Rationale standalone KB",
           write,
           true,
         ) || anyMutated;

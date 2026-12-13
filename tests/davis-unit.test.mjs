@@ -518,11 +518,15 @@ function visBrowserUnit({ da, vis, lmn }) {
         { prop: "v", labelProp: "name" },
       );
       const ptVis = vis.geo(hitFrame, { projection: "planar" });
-      root.append(ptVis);
+      ptVis.style.cssText = "position:fixed;top:0;left:0;width:320px;height:200px;z-index:9999;";
+      root.prepend(ptVis);
+      await ptVis.mode;
       await raf();
-      const stage = ptVis.querySelector(".davis-vis-stage");
-      const cvs = ptVis.querySelector("canvas");
-      if (stage && cvs) {
+      await raf();
+      const stage = (ptVis.shadowRoot ?? ptVis).querySelector(".davis-vis-stage");
+      const cvs = (ptVis.shadowRoot ?? ptVis).querySelector("canvas");
+      if (!stage || !cvs) throw new Error("Expected stage and canvas on vis.geo()");
+      {
         const r = cvs.getBoundingClientRect();
         // Hit center Point
         stage.dispatchEvent(
@@ -540,11 +544,14 @@ function visBrowserUnit({ da, vis, lmn }) {
           }),
         );
         await raf();
-        // Miss both, then pointerleave
+        stage.dispatchEvent(new PointerEvent("pointerleave"));
+        await raf();
         stage.dispatchEvent(
           new PointerEvent("pointermove", { clientX: r.left + 1, clientY: r.top + 1 }),
         );
-        stage.dispatchEvent(new PointerEvent("pointerleave"));
+        ptVis.push(hitFrame);
+        ptVis.reset();
+        ptVis.reset(hitFrame);
         await raf();
       }
 
@@ -559,15 +566,537 @@ function visBrowserUnit({ da, vis, lmn }) {
       emptyVis.destroy();
       emptyVis.remove();
 
+      // 5b. vis.geo() all-NaN coordinates & values on mounted visual (vis-geo.js 76-79, 93-94, 182-183)
+      const nanGeoVis = vis.geo(
+        da.frame([
+          [Number.NaN, Number.NaN],
+          [Number.NaN, Number.NaN],
+          [Number.NaN, Number.NaN],
+        ]),
+        { projection: "planar", interactive: true },
+      );
+      nanGeoVis.style.cssText = "position:fixed;top:0;left:0;width:320px;height:200px;";
+      root.prepend(nanGeoVis);
+      await nanGeoVis.mode;
+      await raf();
+      await raf();
+      nanGeoVis.set(
+        da.frame([
+          [Number.NaN, 1],
+          [Number.NaN, 2],
+          [Number.NaN, Number.NaN],
+        ]),
+      );
+      await raf();
+      nanGeoVis.destroy();
+      nanGeoVis.remove();
+
+      // 5c. vis.grid() pointer scrub inside & outside plot box (vis-part.js 327-345)
+      const gridScrubVis = vis.grid(
+        da.frame(
+          [
+            [1, 2, 3],
+            [4, 5, 6],
+          ],
+          { kind: "grid" },
+        ),
+        { interactive: true },
+      );
+      gridScrubVis.style.cssText =
+        "position:fixed;top:0;left:0;width:320px;height:200px;z-index:9999;";
+      root.prepend(gridScrubVis);
+      await gridScrubVis.mode;
+      await raf();
+      await raf();
+      const gStage = (gridScrubVis.shadowRoot ?? gridScrubVis).querySelector(".davis-vis-stage");
+      if (!gStage) throw new Error("Expected .davis-vis-stage on vis.grid()");
+      const gr = gStage.getBoundingClientRect();
+      gStage.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 1,
+          clientX: gr.left + gr.width * 0.5,
+          clientY: gr.top + gr.height * 0.5,
+          bubbles: true,
+        }),
+      );
+      gStage.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, bubbles: true }));
+      gStage.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await raf();
+      gStage.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          clientX: gr.left + gr.width * 0.5,
+          clientY: gr.top + gr.height * 0.5,
+          bubbles: true,
+        }),
+      );
+      await raf();
+      gStage.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          clientX: gr.left - 40,
+          clientY: gr.top - 40,
+          bubbles: true,
+        }),
+      );
+      await raf();
+      gridScrubVis.destroy();
+      gridScrubVis.remove();
+
+      // 5d. vis-store.js: >=1e4 ticks, inverted domain & post-compaction flushStage() branches (299, 301-302, 304-305)
+      const bigTickVis = vis.line(
+        da.frame([
+          [0, 10000, 20000],
+          [0, 50000, 100000],
+        ]),
+      );
+      bigTickVis.style.cssText = "position:fixed;top:0;left:0;width:320px;height:200px;";
+      root.prepend(bigTickVis);
+      await bigTickVis.mode;
+      await raf();
+      bigTickVis.viewport({ domainX: [20000, 0] });
+      await raf();
+      await raf();
+      bigTickVis.destroy();
+      bigTickVis.remove();
+
+      // Direct vis-store, vis-part pie miss, vis-gov badge/LRU/deferral/metrics & ON_INSPECT coverage
+      const { niceAxis, createChartStore } = await import("../davis/src/vis-store.js");
+      const invAxis = niceAxis(20, 0);
+      if (invAxis.lo > 0 || invAxis.hi < 20) throw new Error("niceAxis inverted swap failed");
+      const miniStore = createChartStore({
+        id: 99999,
+        getTier: () => "passive",
+        getMode: () => "line",
+        setMode: () => {},
+        getLabels: () => [],
+        setLabels: () => {},
+        isDead: () => false,
+        onScrubClamp: () => {},
+      });
+      miniStore.ingest(
+        /** @type {any} */ (
+          da.frame([
+            [0, 1, 2, 3, 4, 5, 6, 7, 8],
+            [1, 2, 3, 4, 5, 4, 3, 2, 1],
+          ])
+        ),
+      );
+      miniStore.compact(4); // 9 % 4 === 1 hits end === i (vis-store.js 232-234)
+      miniStore.releaseQuota();
+
+      // Constant-Y stream of 2051 pts in passive tier: compacts at 2048 -> bucketSpan=2, leaves 2 equal pts in stage (301-302)
+      const constXs = Array.from({ length: 2051 }, (_, i) => i);
+      const constYs = Array.from({ length: 2051 }, () => 5);
+      const constStreamVis = vis.line(
+        {
+          async *[Symbol.asyncIterator]() {
+            yield da.frame([constXs, constYs]);
+          },
+        },
+        { interactive: false },
+      );
+      root.prepend(constStreamVis);
+      await constStreamVis.done;
+      await raf();
+      constStreamVis.destroy();
+      constStreamVis.remove();
+
+      // Pie center-hole scrub miss (vis-part.js 368) + [Symbol.for("lmnop.inspect")] (vis.js 1060)
+      const pieScrub = vis.pie(da.frame([[10, 20, 30]]), { labels: ["a", "b", "c"] });
+      pieScrub.style.cssText = "position:fixed;top:0;left:0;width:240px;height:200px;";
+      root.prepend(pieScrub);
+      await pieScrub.done;
+      await raf();
+      const pieInspect = /** @type {any} */ (pieScrub)[Symbol.for("lmnop.inspect")]();
+      if (pieInspect.mode !== "pie") throw new Error("Expected ON_INSPECT mode=pie");
+      const pStage = pieScrub.querySelector(".davis-vis-stage");
+      if (pStage) {
+        const pr = pStage.getBoundingClientRect();
+        pStage.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, bubbles: true }));
+        pStage.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, bubbles: true }));
+        // Outer hit then dead-center hole miss
+        pStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 1,
+            clientX: pr.left + pr.width * 0.5,
+            clientY: pr.top + pr.height * 0.5 - 60,
+            bubbles: true,
+          }),
+        );
+        pStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 1,
+            clientX: pr.left + pr.width * 0.5,
+            clientY: pr.top + pr.height * 0.5,
+            bubbles: true,
+          }),
+        );
+      }
+      await raf();
+      pieScrub.destroy();
+      pieScrub.remove();
+
+      // vis-gov.js: telemetry.badge(), LRU victim tie-break (318), frameBudgetMs deferral (207-208), stream metrics
+      const badgeEl = vis.telemetry.badge("hud");
+      if (badgeEl?.textContent !== "hud") throw new Error("Expected telemetry badge");
+      const prevBudget = vis.budget();
+      vis.budget({ maxInteractiveCharts: 2, frameBudgetMs: 0.0001 });
+      const lruA = vis.line(
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ]),
+      );
+      const lruB = vis.line(
+        da.frame([
+          [0, 1],
+          [2, 3],
+        ]),
+      );
+      const lruC = vis.line(
+        da.frame([
+          [0, 1],
+          [3, 4],
+        ]),
+      );
+      root.prepend(lruA, lruB, lruC);
+      await Promise.all([lruA.done, lruB.done, lruC.done]);
+      // Promote lruC when A & B are interactive -> victim scan compares B.lastTouch vs A.lastTouch (318)
+      lruB.activate();
+      lruA.activate();
+      lruC.activate();
+      lruA.set(
+        da.frame([
+          [0, 1],
+          [4, 5],
+        ]),
+      );
+      lruB.set(
+        da.frame([
+          [0, 1],
+          [5, 6],
+        ]),
+      );
+      lruC.set(
+        da.frame([
+          [0, 1],
+          [6, 7],
+        ]),
+      );
+      await raf();
+      await raf();
+      vis.budget({
+        maxInteractiveCharts: prevBudget.maxInteractiveCharts,
+        frameBudgetMs: prevBudget.frameBudgetMs,
+      });
+      lruA.destroy();
+      lruB.destroy();
+      lruC.destroy();
+      lruA.remove();
+      lruB.remove();
+      lruC.remove();
+
+      const { arcPath } = await import("../davis/src/vis-part.js");
+      const { fmtNum, fmtTick } = await import("../davis/src/vis-store.js");
+      const { SELF_TAG } = await import("../davis/src/vis-gov.js");
+      arcPath(0, 0, 0, 1);
+      arcPath(0, 20, 0, Math.PI * 2);
+      arcPath(10, 20, 0, Math.PI * 2);
+      arcPath(0, 20, 0, Math.PI * 1.5);
+      for (const n of [Number.NaN, 2e9, 3e6, 4e4, 42, 3.14]) fmtNum(n);
+      for (const [v, st] of [
+        [Number.NaN, 1],
+        [2e9, 1e8],
+        [3e6, 1e5],
+        [2e4, 5],
+        [2e4, 500],
+        [12, 2],
+        [1.25, 0.05],
+      ])
+        fmtTick(v, st);
+
+      const divGrid = vis.grid(
+        da.frame(
+          [
+            [-10, 0, 15],
+            [-5, 5, 20],
+          ],
+          { kind: "grid" },
+        ),
+      );
+      divGrid.style.cssText = "position:fixed;top:0;left:0;width:200px;height:140px;";
+      root.prepend(divGrid);
+      await divGrid.done;
+      await raf();
+      divGrid.destroy();
+      divGrid.remove();
+
+      const selfF = /** @type {any} */ (
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ])
+      );
+      selfF[SELF_TAG] = true;
+      miniStore.ingest(
+        /** @type {any} */ (
+          da.frame([
+            [0, 1],
+            [1, 2],
+          ])
+        ),
+      );
+      miniStore.ingest(selfF);
+      miniStore.releaseQuota();
+
+      const b0 = vis.budget();
+      vis.budget({
+        maxTotalPoints: 180,
+        maxInteractivePoints: 500,
+        maxDaInflightPoints: 4096,
+        passivePoints: 128,
+        svgCeiling: 64,
+      });
+      const q1 = vis.line(
+        da.frame([
+          Array.from({ length: 150 }, (_, i) => i),
+          Array.from({ length: 150 }, (_, i) => i),
+        ]),
+        { interactive: false },
+      );
+      const q2 = vis.line(
+        da.frame([
+          Array.from({ length: 150 }, (_, i) => i),
+          Array.from({ length: 150 }, (_, i) => i),
+        ]),
+        { interactive: false },
+      );
+      await Promise.all([q1.done, q2.done]);
+      q1.set(
+        da.frame(
+          [
+            [1, 2],
+            [3, 4],
+          ],
+          { kind: "grid" },
+        ),
+      );
+      q1.destroy();
+      q2.destroy();
+
+      vis.budget({ frameBudgetMs: 0.05, maxInteractiveCharts: 0 });
+      const d1 = vis.line(
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ]),
+      );
+      const d2 = vis.line(
+        da.frame([
+          [0, 1],
+          [2, 3],
+        ]),
+      );
+      d1.activate();
+      root.prepend(d1, d2);
+      await Promise.all([d1.done, d2.done]);
+      await raf();
+      await raf();
+      const sRaf = globalThis.requestAnimationFrame;
+      try {
+        // @ts-expect-error non-rAF schedulePaint
+        globalThis.requestAnimationFrame = undefined;
+        d1.set(
+          da.frame([
+            [0, 1],
+            [9, 10],
+          ]),
+        );
+      } finally {
+        globalThis.requestAnimationFrame = sRaf;
+      }
+      d1.destroy();
+      d2.destroy();
+      d1.remove();
+      d2.remove();
+      vis.budget(b0);
+
+      const wac = new AbortController();
+      const wst = vis.stream({ sampleMs: 16, heartbeatMs: 5000, signal: wac.signal });
+      await wst.next();
+      await new Promise((r) => setTimeout(r, 28));
+      const pNext = wst.next();
+      await Promise.resolve();
+      vis.budget({ svgCeiling: b0.svgCeiling });
+      await pNext;
+      wac.abort();
+      await wst.next();
+
+      const zv = vis.line(
+        da.frame([
+          Array.from({ length: 40 }, (_, i) => i),
+          Array.from({ length: 40 }, (_, i) => i),
+        ]),
+      );
+      zv.style.cssText = "position:fixed;top:0;left:0;width:320px;height:200px;";
+      root.prepend(zv);
+      await zv.done;
+      await raf();
+      if (zv.tier !== "interactive") zv.activate();
+      for (let k = 0; k < 20; k += 1)
+        zv.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+      const zs = zv.querySelector(".davis-vis-stage");
+      if (zs) {
+        const zr = zs.getBoundingClientRect();
+        zs.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -120,
+            ctrlKey: true,
+            clientX: zr.left + 50,
+            clientY: zr.top + 50,
+            cancelable: true,
+          }),
+        );
+        await raf();
+        zs.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: 120,
+            ctrlKey: true,
+            clientX: zr.left + 50,
+            clientY: zr.top + 50,
+            cancelable: true,
+          }),
+        );
+        await raf();
+      }
+      zv.push(
+        da.frame([
+          [41, 42],
+          [1, 2],
+        ]),
+      );
+      zv.destroy();
+      zv.push(da.frame([[43], [0]]));
+      zv.set(da.frame([[43], [0]]));
+      zv.reset();
+      zv.remove();
+
+      /** @type {any} */
+      let ak = null;
+      ak = vis.line({
+        async *[Symbol.asyncIterator]() {
+          yield da.frame([
+            [0, 1],
+            [1, 2],
+          ]);
+          ak.destroy();
+          yield da.frame([
+            [2, 3],
+            [3, 4],
+          ]);
+        },
+      });
+      await ak.done;
+
+      const itVis = vis.line([
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ]),
+        da.frame([
+          [2, 3],
+          [3, 4],
+        ]),
+      ]);
+      await itVis.done;
+      itVis.destroy();
+
+      const layAc = new AbortController();
+      /** @type {(() => void) | null} */
+      let layFn = null;
+      const layCtx = {
+        id: "p1",
+        host: document.createElement("div"),
+        state: /** @type {any} */ ({
+          matrix: da.frame([
+            [0, 1],
+            [1, 2],
+          ]),
+          title: "T",
+        }),
+        view: {},
+        scope: {},
+        signal: layAc.signal,
+        lmn: (/** @type {string} */ t, /** @type {any} */ a) =>
+          Object.assign(document.createElement(t), { className: a?.class ?? "" }),
+        bind: (/** @type {() => void} */ fn) => {
+          layFn = fn;
+          fn();
+        },
+      };
+      vis.line(/** @type {any} */ (layCtx));
+      layCtx.state.matrix = null;
+      /** @type {(() => void) | null} */ (layFn)?.();
+      layCtx.state.matrix = da.frame([
+        [0, 1],
+        [3, 4],
+      ]);
+      /** @type {(() => void) | null} */ (layFn)?.();
+      layAc.abort();
+
+      for (const metric of /** @type {const} */ (["frameMs", "inflight"])) {
+        const mac = new AbortController();
+        const mst = vis.stream({ metric, sampleMs: 16, signal: mac.signal });
+        const m1 = await mst.next();
+        mac.abort();
+        await mst.next();
+        if (!m1.value) throw new Error("Expected metric frame");
+      }
+
+      /** @param {number[]} tailX @param {number[]} tailY */
+      const makeStream = (tailX, tailY) => ({
+        async *[Symbol.asyncIterator]() {
+          const xs = Array.from({ length: 16384 }, (_, i) => i);
+          const ys = xs.map((i) => (i % 2 === 0 ? i : -i));
+          yield da.frame([xs, ys]);
+          yield da.frame([tailX, tailY]);
+        },
+      });
+      for (const [tx, ty] of [
+        [[100], [5]],
+        [
+          [100, 101],
+          [5, 5],
+        ],
+        [
+          [100, 101],
+          [1, 9],
+        ],
+      ]) {
+        const stVis = vis.line(makeStream(tx, ty), { interactive: false });
+        stVis.style.cssText = "position:fixed;top:0;left:0;width:320px;height:200px;";
+        root.prepend(stVis);
+        await stVis.mode;
+        await raf();
+        await raf();
+        stVis.destroy();
+        stVis.remove();
+      }
+
       // 6. vis.inspect() & vis.stream()
       const gSnap = vis.inspect();
       JSON.stringify(gSnap);
       if (gSnap.mounted < 2) throw new Error("Expected >= 2 mounted visuals");
 
       const ac = new AbortController();
-      const st = vis.stream({ sampleMs: 10, signal: ac.signal });
+      const st = vis.stream(
+        /** @type {any} */ ({ sampleMs: 10, heartbeatMs: 15, signal: ac.signal }),
+      );
       const first = await st.next();
+      const second = await st.next();
       ac.abort();
+      if (!second.value) throw new Error("vis.stream() heartbeat did not emit second frame");
       if (!first.value) throw new Error("vis.stream() did not emit frame");
 
       // 6b. visual.set() replace semantics + NaN-gap line break
@@ -591,6 +1120,10 @@ function visBrowserUnit({ da, vis, lmn }) {
           `Expected set() to replace buffer to 2 pts, got ${lineVis.inspect().points}`,
         );
       }
+      lineVis.viewport({ domainX: [10, 20] });
+      await raf();
+      lineVis.viewport({ domainX: null });
+      await raf();
       lineVis.destroy();
       lineVis.remove();
 
@@ -1364,6 +1897,51 @@ test("davis (unit)", async (t) => {
         const snap = da.inspect();
         JSON.stringify(snap);
         assert.equal(snap.activePlans, 0);
+        const colInferPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "cols" },
+              srt: { op: "sortBy", from: "s", col: "f64", dir: "desc" },
+            },
+            outputs: { out: "srt" },
+          },
+          {
+            sources: {
+              cols: {
+                f32: new Float32Array([1.5, 2.5]),
+                i32: new Int32Array([10, 20]),
+                bi: new BigInt64Array([1n, 2n]),
+                f64: new Float64Array([3.0, 1.0]),
+                flag: [null, true],
+                numStr: [null, "42.5"],
+                txt: ["", "ok"],
+              },
+            },
+          },
+        );
+        const colRows = await colInferPlan.collect("out");
+        assert.equal(colRows?.length, 2);
+
+        const rowTypesPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "rows", schema: { n: "i32", b: "bool" } },
+            },
+            outputs: { out: "s" },
+          },
+          {
+            sources: {
+              rows: [
+                { n: 7, b: "true" },
+                { n: Number.NaN, b: false },
+              ],
+            },
+          },
+        );
+        const typedRows = await rowTypesPlan.collect("out");
+        assert.equal(typedRows?.length, 2);
         assert.equal(typeof snap.maxTotalPoints, "number");
 
         // 2. AST depth, unknown op, arity & unsafe key checks in da.validate()

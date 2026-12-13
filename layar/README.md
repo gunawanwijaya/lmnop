@@ -2,8 +2,8 @@
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Spatial%20Stage-3178C6)](../README.md)
 [![Brotli](https://img.shields.io/badge/brotli-4.14KB%20lay%20%7C%201.97KB%20ar%20%7C%205.76KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)
-[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-99.0%25%20lay%20%7C%20%3E%3D95%25%20ar-brightgreen)](../QUALITY.md)
-[![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20(0%20external)-blue)](#why-layar-philosophy--kernel-dependencies)
+[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20lay%20%7C%2097.7%25%20ar-brightgreen)](../QUALITY.md)
+[![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20%2B%20a11y%20(0%20external)-blue)](#why-layar-philosophy--kernel-dependencies)
 
 Synchronous multi-view spatial screen stage (`lmnop/lay`) and zero-DOM attention-aware job scheduler (`lmnop/ar`), exported together from `lmnop/layar`.
 
@@ -31,18 +31,18 @@ Synchronous multi-view spatial screen stage (`lmnop/lay`) and zero-DOM attention
 [`lmnop`](../README.md) manages **elements and signals**; `layar` manages **screen real estate and CPU/GPU attention**. Multi-pane operational screens (dashboards, POS terminals, telemetry walls) typically tangle spatial layout, async polling/streaming, and DOM rendering together. `layar` splits them into two decoupled Layer-2 modules with **zero cross-imports** (`X01`):
 
 ```text
-  layar/src/lay.js (<lay-ar> stage)          layar/src/ar.js (0-DOM scheduler)
-        │              │                                   │
-        ▼              ▼                                   ▼
-   src/dom.js      src/op.js ◄──────────────────────── src/op.js
+  layar/src/lay.js (<lay-ar> stage)               layar/src/ar.js (0-DOM scheduler)
+     │            │            │                                │
+     ▼            ▼            ▼                                ▼
+src/dom.js   src/a11y.js   src/op.js ◄───────────────────── src/op.js
 ```
 
-| Module                   | Runtime Realm                           | Kernel Imports (`src/`)   | Peer Imports (`lay` <-> `ar`) | Brotli Q11 (Budget)           | V8 Coverage (Lines / Branches / Funcs) |
-| :----------------------- | :-------------------------------------- | :------------------------ | :---------------------------- | :---------------------------- | :------------------------------------- |
-| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js` | **`0`**                       | **`4,138 B`** (`<= 7,800 B`)  | **`99.01%`** / `91.88%` / `100.00%`    |
-| **`lmnop/ar`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM) | **`0`**                       | **`1,971 B`** (`<= 6,900 B`)  | `>= 95%`                               |
-| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`        | Barrel only                   | **`5,761 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
-| **`extensions/layar/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `ctx`)  | **`0`**                       | ~`0.6–1.2 KB` each            | Verified in `layar-unit.test.mjs`      |
+| Module                   | Runtime Realm                           | Kernel Imports (`src/`)                  | Peer Imports (`lay` <-> `ar`) | Brotli Q11 (Budget)           | V8 Coverage (Lines / Branches / Funcs) |
+| :----------------------- | :-------------------------------------- | :--------------------------------------- | :---------------------------- | :---------------------------- | :------------------------------------- |
+| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js`, `src/a11y.js` | **`0`**                       | **`4,138 B`** (`<= 7,800 B`)  | **`100.00%`** / `93.60%` / `100.00%`   |
+| **`lmnop/ar`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM)                | **`0`**                       | **`1,971 B`** (`<= 6,900 B`)  | **`97.69%`** / `91.30%` / `100.00%`    |
+| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`                       | Barrel only                   | **`5,761 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
+| **`extensions/layar/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `ctx`)                 | **`0`**                       | ~`0.6–1.2 KB` each            | Verified in `layar-unit.test.mjs`      |
 
 Cross-module handshakes (`lay` <-> `ar` refresh, viewport wake, and `inspect()` telemetry) use global symbols (`Symbol.for("layar.onRefresh")`, `Symbol.for("layar.wake")`, `Symbol.for("lmnop.inspect")`) so either module can be consumed independently.
 

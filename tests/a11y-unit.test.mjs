@@ -17,6 +17,7 @@ function a11yBrowserUnit({ a11y }) {
   return {
     async frameAndPressure() {
       if (a11y.pressure(/** @type {any} */ (-5)) !== 0) throw new Error("clamp <0 failed");
+      if (a11y.pressure(/** @type {any} */ (1.7)) !== 1) throw new Error("clamp 1.7 failed");
       if (a11y.pressure(/** @type {any} */ (99)) !== 3) throw new Error("clamp >3 failed");
       if (a11y.pressure(/** @type {any} */ ("bad")) !== 0) throw new Error("clamp NaN failed");
 
@@ -28,7 +29,33 @@ function a11yBrowserUnit({ a11y }) {
           ranCancelled += 1;
         },
         { signal: preAc.signal },
+      )();
+      const liveAc = new AbortController();
+      a11y.frame(
+        () => {
+          ranCancelled += 1;
+        },
+        { signal: liveAc.signal },
       );
+      liveAc.abort();
+      const origRaf = globalThis.requestAnimationFrame;
+      try {
+        // @ts-expect-error non-rAF fallback
+        globalThis.requestAnimationFrame = undefined;
+        a11y.frame(() => {})();
+      } finally {
+        globalThis.requestAnimationFrame = origRaf;
+      }
+      a11y.frame(
+        () => {
+          const end = performance.now() + 7.65;
+          while (performance.now() < end) {}
+        },
+        { priority: "high" },
+      );
+      a11y.frame(() => {}, { priority: "normal" });
+      await raf();
+      await raf();
       const cancel = a11y.frame(() => {
         ranCancelled += 1;
       });
@@ -108,7 +135,27 @@ function a11yBrowserUnit({ a11y }) {
 
       const preAc = new AbortController();
       preAc.abort();
-      a11y.watch(box, () => {}, { signal: preAc.signal });
+      a11y.watch(box, () => {}, { signal: preAc.signal })();
+      const wAc = new AbortController();
+      const origMM = window.matchMedia;
+      /** @type {Array<() => void>} */
+      const cbs = [];
+      window.matchMedia = /** @type {any} */ (
+        (/** @type {string} */ q) => ({
+          media: q,
+          matches: true,
+          addEventListener: (/** @type {string} */ _e, /** @type {() => void} */ cb) =>
+            cbs.push(cb),
+          removeEventListener: () => {},
+        })
+      );
+      try {
+        a11y.watch(box, () => {}, { signal: wAc.signal });
+        for (const cb of cbs) cb();
+        wAc.abort();
+      } finally {
+        window.matchMedia = origMM;
+      }
 
       /** @type {Array<{ visible: boolean, active: boolean }>} */
       const states = [];
@@ -152,7 +199,7 @@ function a11yBrowserUnit({ a11y }) {
 
       const preAc = new AbortController();
       preAc.abort();
-      a11y.gesture(target, {}, { signal: preAc.signal });
+      a11y.gesture(target, {}, { signal: preAc.signal })();
 
       let activates = 0,
         moves = 0,
@@ -222,6 +269,32 @@ function a11yBrowserUnit({ a11y }) {
       );
       await raf();
       target.dispatchEvent(new WheelEvent("wheel", { deltaX: 40, cancelable: true }));
+      await raf();
+      target.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 9, clientX: 10, clientY: 10 }),
+      );
+      target.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 9, clientX: 10, clientY: 10 }),
+      );
+      target.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 9, clientX: 10, clientY: 10 }),
+      );
+      target.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 9,
+          pointerType: "mouse",
+          buttons: 0,
+          clientX: 25,
+          clientY: 15,
+        }),
+      );
+      await raf();
+      target.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 9, clientX: 25, clientY: 15 }),
+      );
+      target.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 30, shiftKey: true, cancelable: true }),
+      );
       await raf();
       target.dispatchEvent(new MouseEvent("dblclick"));
       target.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));

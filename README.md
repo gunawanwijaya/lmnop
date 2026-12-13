@@ -4,7 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop/releases)](https://github.com/gunawanwijaya/lmnop/releases)
 [![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D16.35KB%20lmnop%20%7C%20%3C%3D13.2KB%20layar%20%7C%20%3C%3D114KB%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
-[![Coverage](https://img.shields.io/badge/V8%20coverage-97.7%25%20Node%20%7C%2097.6%25%20CDP-brightgreen)](./QUALITY.md)
+[![Coverage](https://img.shields.io/badge/V8%20coverage-98.3%25%20Node%20%7C%2099.4%25%20CDP-brightgreen)](./QUALITY.md)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#why-lmnop-philosophy)
@@ -14,11 +14,11 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 
 ### Suite At-a-Glance (Brotli, Coverage & Kernel Dependencies)
 
-| Suite & Manual                                    | Subpaths                    | Kernel Imports (`X01`)                    | Brotli Q11 (Actual / Budget)                            | V8 Coverage Gate (Actual)                               |
-| :------------------------------------------------ | :-------------------------- | :---------------------------------------- | :------------------------------------------------------ | :------------------------------------------------------ |
-| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr` | `0` external (`dom`/`ssr` -> `./lmn.js`)  | **`8.28 KB`** / `<= 16.35 KB` (`dom 4.10`, `op 2.26`)   | `>= 95%` (**`98.7–100%`** lines Node + CDP)             |
-| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`        | `lay` -> `dom` + `op` · `ar` -> `op` only | **`5.76 KB`** / `<= 13.20 KB` (`lay 4.14`, `ar 1.97`)   | `>= 95%` (**`99.0%`** `lay` CDP · `>= 95%` `ar` Node)   |
-| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`        | `da` -> `op` only · `vis` -> `dom` + `op` | **`20.58 KB`** / `<= 114.0 KB` (`da 8.61`, `vis 12.80`) | `>= 95%` (**`98.8–100%`** `da` · **`95.0–100%`** `vis`) |
+| Suite & Manual                                    | Subpaths                    | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                            | V8 Coverage Gate (Actual)                                 |
+| :------------------------------------------------ | :-------------------------- | :------------------------------------------------- | :------------------------------------------------------ | :-------------------------------------------------------- |
+| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`8.28 KB`** / `<= 16.35 KB` (`dom 4.10`, `op 2.26`)   | `>= 95%` (**`98.7–100%`** lines Node + CDP)               |
+| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`        | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`5.76 KB`** / `<= 13.20 KB` (`lay 4.14`, `ar 1.97`)   | `>= 95%` (**`100.0%`** `lay` CDP · **`97.7%`** `ar` Node) |
+| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`        | `da` -> `op` only · `vis` -> `dom` + `op`          | **`20.58 KB`** / `<= 114.0 KB` (`da 8.61`, `vis 12.80`) | `>= 95%` (**`98.8–100%`** `da` · **`95.0–100%`** `vis`)   |
 
 - **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
 - **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`).
@@ -67,28 +67,29 @@ DOM construction, reactive concurrency, server HTML serialization, spatial multi
   │    Layer 2: Spatial Stage    │    │   Layer 2: Data Visualizer   │
   │           (layar/)           │    │           (davis/)           │
   │                              │    │                              │
-  │  lmnop/lay        lmnop/ar   │    │  lmnop/vis        lmnop/da   │
-  │ (dom + op)       (op, 0 DOM) │    │ (dom + op)       (op, 0 DOM) │
+  │  lmnop/lay         lmnop/ar  │    │  lmnop/vis        lmnop/da   │
+  │ (dom+op+a11y)    (op, 0 DOM) │    │ (dom+a11y)       (op, 0 DOM) │
   └──────┬────────────────┬──────┘    └──────┬────────────────┬──────┘
          │                │                  │                │
          ▼                ▼                  ▼                ▼
   ┌──────────────────────────────────────────────────────────────────┐
   │                     Layer 1: Kernel (src/)                       │
   │                                                                  │
-  │   lmnop/dom (DOM/SVG)      lmnop/ssr (HTML/SVG)     lmnop/op     │
-  │    imports: ./lmn.js        imports: ./lmn.js      0 imports     │
+  │  lmnop/dom     lmnop/ssr      lmnop/op       lmnop/a11y          │
+  │ (./lmn.js)    (./lmn.js)    (0 imports)     (0 imports)          │
   └──────────────────────────────────────────────────────────────────┘
 ```
 
 | Module                    | Runtime Realm                                       | Kernel Imports (`src/`) | Peer / Cross-Layer Imports | Zero-DOM Safe? |
 | :------------------------ | :-------------------------------------------------- | :---------------------- | :------------------------- | :------------- |
 | **`lmnop/op`**            | Any JS runtime (Browser, Workers, Node)             | **`0`**                 | **`0`**                    | Yes            |
+| **`lmnop/a11y`**          | Browser / DOM & headless realms                     | **`0`**                 | **`0`**                    | Yes (degrades) |
 | **`lmnop/dom`**           | Browser / DOM realms (incl. cross-realm `<iframe>`) | `./lmn.js`              | **`0`**                    | Browser DOM    |
 | **`lmnop/ssr`**           | Node.js, Cloudflare Workers, Deno, Bun              | `./lmn.js`              | **`0`**                    | Yes            |
 | **`lmnop/ar`** (`layar`)  | Any JS runtime (Browser, Workers, Node)             | `src/op.js`             | **`0`** (`0` to `lay`)     | Yes            |
-| **`lmnop/lay`** (`layar`) | Browser / DOM (`<lay-ar>` custom element)           | `src/dom.js`, `op.js`   | **`0`** (`0` to `ar`)      | Browser DOM    |
+| **`lmnop/lay`** (`layar`) | Browser / DOM (`<lay-ar>` custom element)           | `dom`, `op`, `a11y`     | **`0`** (`0` to `ar`)      | Browser DOM    |
 | **`lmnop/da`** (`davis`)  | Any JS runtime (Browser, Workers, Node)             | `src/op.js`             | **`0`** (`0` to `vis`)     | Yes            |
-| **`lmnop/vis`** (`davis`) | Browser / DOM (`<da-vis>` custom element)           | `src/dom.js`, `op.js`   | **`0`** (`0` to `da`)      | Browser DOM    |
+| **`lmnop/vis`** (`davis`) | Browser / DOM (`<da-vis>` custom element)           | `src/dom.js`, `a11y.js` | **`0`** (`0` to `da`)      | Browser DOM    |
 | **`extensions/*/*.js`**   | App / Static ESM (excluded from npm tarball)        | **`0`** (injected)      | **`0`**                    | Per extension  |
 
 Because `package.json` declares `"sideEffects": false` and isolated subpath exports, importing `lmnop/op`, `lmnop/ar`, or `lmnop/da` in a Worker or Node service pulls **0 bytes** of `dom`, `ssr`, `lay`, or `vis`.
@@ -386,7 +387,7 @@ ssr.stream(input) => AsyncGenerator<string>
 ## Layer-2 Suites: `layar` & `davis`
 
 - **[`layar/README.md`](./layar/README.md)** — Synchronous spatial screen stage (`lmnop/lay`: `<lay-ar>`, `morph()`, `refresh()`, `kill()`, `inspect()`, off-screen animation pause), zero-DOM attention-aware scheduler (`lmnop/ar`: `ar.limit()`, `ar.inspect()`, `AsyncIterable` streaming, dual hibernation), and zero-import extensions (`extensions/layar/url.js`, `heartbeat-pill.js`, `chart-line.js`).
-- **[`davis/README.md`](./davis/README.md)** — Streaming columnar DAG data engine (`lmnop/da`: `fixed:0..18` decimal math, window/groupBy/mux, point-quota backpressure) and multi-tier SVG/Canvas visual governor (`lmnop/vis`: `<da-vis>` 8-mode renderer, LRU interactive tiering, `8 ms` frame budget).
+- **[`davis/README.md`](./davis/README.md)** — Streaming columnar DAG data engine (`lmnop/da`: `fixed:0..18` decimal math, window/groupBy/mux, point-quota backpressure) and multi-tier SVG/Canvas visual governor (`lmnop/vis`: `<da-vis>` 9-mode renderer, LRU interactive tiering, `8 ms` frame budget).
 
 ---
 
@@ -440,14 +441,14 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | :----------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
 | `lmnop/dom` (`src/dom.js`)           | `11,634 B` |  `4,565 B` |  **`4,101 B`** |  `53,025 B` |   `<= 6,600 B` |
 | `lmnop/op` (`src/op.js`)             |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
-| a11y (src/a11y.js)                   |  `7,814 B` |  `3,108 B` |  **`2,826 B`** |  `31,677 B` |   `<= 4,500 B` |
+| `lmnop/a11y` (`src/a11y.js`)         |  `7,814 B` |  `3,108 B` |  **`2,826 B`** |  `31,677 B` |   `<= 4,500 B` |
 | `lmnop` (`src/lmnop.js`)             | `25,221 B` |  `9,186 B` |  **`8,283 B`** | `117,085 B` |  `<= 16,350 B` |
 | `lmnop/lay` (`layar/src/lay.js`)     | `11,372 B` |  `4,525 B` |  **`4,138 B`** |  `60,630 B` |   `<= 7,800 B` |
 | `lmnop/ar` (`layar/src/ar.js`)       |  `4,711 B` |  `2,163 B` |  **`1,971 B`** |  `23,895 B` |   `<= 6,900 B` |
 | `lmnop/layar` (`layar/src/layar.js`) | `16,160 B` |  `6,302 B` |  **`5,761 B`** |  `84,431 B` |  `<= 13,200 B` |
 | `lmnop/da` (`davis/src/da.js`)       | `34,515 B` | `12,146 B` | **`10,913 B`** | `154,228 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)     | `49,013 B` | `17,638 B` | **`15,858 B`** | `213,732 B` |  `<= 66,000 B` |
-| `lmnop/davis` (`davis/src/davis.js`) | `83,605 B` | `29,085 B` | **`25,832 B`** | `367,826 B` | `<= 114,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)     | `49,081 B` | `17,678 B` | **`15,908 B`** | `214,168 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`) | `83,674 B` | `29,105 B` | **`25,876 B`** | `368,253 B` | `<= 114,000 B` |
 <!-- /bench-size.md -->
 
 ### 2. Standalone `op` Reactivity & Concurrency (`bench-lmnop-op.md`)
@@ -537,9 +538,9 @@ npm run ci         # actions:check + check + bench
 
 Repository invariants enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI via `.exert.jsonl` + `scripts/hooks.mjs`:
 
-- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `src/{lmn,op}.js` zero-import; `src/{dom,ssr}.js` import `./lmn.js` only; decoupled `layar/src/{lay,ar}.js` and `davis/src/{da,vis}*.js`; zero-DOM `ar.js` and `da*.js`; dangling zero-import `extensions/*/*.js`.
+- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `src/{lmn,op,a11y}.js` zero-import; `src/{dom,ssr}.js` import `./lmn.js` only; decoupled `layar/src/{lay,ar}.js` and `davis/src/{da,vis}*.js`; zero-DOM `ar.js` and `da*.js`; dangling zero-import `extensions/*/*.js`.
 - **`X02` Browser-Safe Sources:** `src/*.js`, `layar/src/*.js`, and `davis/src/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
-- **`X03` Brotli Budgets & External Maps:** `lmnop <= 16,350 B`, `dom <= 6,600 B`, `op <= 5,700 B`, `layar <= 13,200 B`, `lay <= 7,800 B`, `ar <= 6,900 B`, `davis <= 114,000 B`, `da <= 54,000 B`, `vis <= 66,000 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
+- **`X03` Brotli Budgets & External Maps:** `lmnop <= 16,350 B`, `dom <= 6,600 B`, `op <= 5,700 B`, `a11y <= 4,500 B`, `layar <= 13,200 B`, `lay <= 7,800 B`, `ar <= 6,900 B`, `davis <= 114,000 B`, `da <= 54,000 B`, `vis <= 66,000 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
 - **`X04` Dual-Runtime V8 Coverage:** `>= 95%` lines, `>= 95%` functions, and `>= 90%` branches across Node V8 and headless Chromium CDP V8.
 - **`X05` Formatting, LF & Single-Config TS 7:** LF-only line endings, Biome clean, and strict `tsc -p tsconfig.json`.
 - **`X06` SHA-Pinned Workflows:** External GitHub Actions pinned to 40-char commit SHAs (`npm run actions:check`).
