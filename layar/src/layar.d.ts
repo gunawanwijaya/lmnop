@@ -10,6 +10,24 @@ import type {
 /** Lifecycle phase for a pane and its scheduled jobs. */
 export type ArPhase = "idle" | "loading" | "ready" | "error" | "killed";
 
+/** Cardinal split direction relative to an anchor pane inside a tiled view. */
+export type SplitDir = "left" | "right" | "up" | "down";
+
+/** Live viewport offset of `<lay-ar>` passed to custom `fit` modifier callbacks. */
+export interface FitOrigin {
+  readonly top: number;
+  readonly left: number;
+}
+
+/** Pixel width/height delta returned by a custom `fit` modifier callback (e.g. `{ h: -24 }`). */
+export interface FitDelta {
+  readonly w?: number;
+  readonly h?: number;
+}
+
+/** Container sizing strategy: parent-bounded `"contain"` (default) or dynamic `100dvh` `"viewport"` / modifier fn. */
+export type FitMode = "contain" | "viewport" | ((origin: FitOrigin) => FitDelta | undefined);
+
 /** Lean reactive job telemetry attached to a pane (`ctx.status`). */
 export interface JobStatus {
   phase: ArPhase;
@@ -19,9 +37,17 @@ export interface JobStatus {
   error: unknown;
 }
 
-/** View-relative placement and per-view flags for a single pane. */
+/** View-relative placement, optional split docking, and per-view flags for a single pane. */
 export interface PanePlacement {
   index?: number;
+  /** Dock this pane by splitting an existing pane (`of`, or the previous tiled pane) in `SplitDir`. */
+  split?: SplitDir;
+  /** Target anchor pane ID to split when `split` is set (defaults to the root/previous tiled branch). */
+  of?: string;
+  /** Share `[0.1..0.9]` allocated to the **first** (`left`/`up`) branch of this split (defaults to `0.5`). */
+  ratio?: number;
+  /** Minimum pixel size along the split axis before sash clamping stops (defaults to `120`). */
+  min?: number;
   [key: string]: unknown;
 }
 
@@ -73,6 +99,12 @@ export interface PaneContext<
   readonly bind: BindFn;
   computed<TVal>(getter: () => TVal, options?: OpSignalOptions): ComputedSignal<TVal>;
   gesture(handlers: GestureHandlers, options?: GestureOptions): () => void;
+  /** Dock `paneId` beside this pane (`left` | `right` | `up` | `down`) without remounting survivors. */
+  split(dir: SplitDir, paneId: string, ratio?: number): void;
+  /** Promote this pane into adjacent space in `dir` by rotating the nearest perpendicular split. */
+  expand(dir: SplitDir): boolean;
+  /** Swap this pane's position in the split tree with `otherId` without remounting. */
+  swap(otherId: string): boolean;
   readonly signal: AbortSignal;
   refresh(): Promise<void>;
 }
@@ -199,6 +231,16 @@ export interface Stage<TScope extends Record<string, any> = Record<string, any>>
   readonly scope: Stateful<TScope>;
   view: string;
   morph(nextSources: StageSpec | ReadonlyArray<StageSpec>): void;
+  /** Split `targetId` in `dir` (`left` | `right` | `up` | `down`) to dock `paneId` with draggable sash. */
+  split(targetId: string, paneId: string, dir: SplitDir, ratio?: number): void;
+  /** Promote `paneId` into adjacent space in `dir` by rotating the nearest perpendicular split. */
+  expand(paneId: string, dir: SplitDir): boolean;
+  /** Swap two panes' positions in the active split tree without remounting. */
+  swap(a: string, b: string): boolean;
+  /** Reset custom sash ratios, expansions, and swaps for the active view back to its declarative spec. */
+  reset(): void;
+  /** Re-solve flat-DOM tiled pane percentages & sash geometry (e.g. after minimize/free/tab toggle). */
+  layout(): void;
   refresh(paneId: string, ...morePaneIds: string[]): Promise<void>;
   kill(paneId: string, reason: string | Error): void;
   inspect(): StageSnapshot;
@@ -223,6 +265,8 @@ export interface StageOptions<TScope extends Record<string, any> = Record<string
   scope?: TScope;
   signal?: AbortSignal;
   lanes?: boolean;
+  /** Sizing mode: `"contain"` (default 100% of parent) or `"viewport"` / `({ top, left }) => ({ w, h })` calc modifier. */
+  fit?: FitMode;
   /** Wrap post-boot view switches in `document.startViewTransition()` when supported and motion is not reduced. */
   transitions?: boolean;
   /** Announce post-boot view switches and `stage.kill()` events via `a11y.announce()`. */

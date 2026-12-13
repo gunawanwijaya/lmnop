@@ -3,21 +3,27 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>layar/ar — Polling, Streaming, ar.limit() &amp; ar.url()</title>
+    <title>layar/ar — Lifecycler, Pool Governor, Preemption &amp; URL Sync</title>
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
   <body>
     <main>
+      <div id="hud" class="hud"></div>
       <div class="bar">
-        <input
-          id="svc"
-          class="svc-input"
-          value="01-sla"
-          placeholder="Service (synced to ?service=...)"
-        >
-        <button id="refresh" type="button">Refresh All</button>
-        <button id="kiosk" type="button">Toggle Kiosk</button>
+        <input id="svc" class="svc-input" placeholder="Cluster (?cluster=...)">
+        <label class="inline-ctrl">
+          ar.limit:
+          <input id="rng-limit" class="limit-range" type="range" min="1" max="16" value="3">
+          <strong id="lbl-limit">3</strong>
+        </label>
+        <label class="inline-ctrl">
+          <input id="chk-chaos" type="checkbox">
+          Chaos (503 / Timeout)
+        </label>
+        <button id="btn-storm" type="button">⚡ Preempt Storm</button>
+        <button id="btn-refresh" type="button">↻ Reload All</button>
+        <button id="btn-view" type="button">View: Fleet / Triage</button>
       </div>
       <div id="app"></div>
     </main>
@@ -27,120 +33,280 @@
     import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
     import urlSync from "../extensions/layar/url.js";
     import { ar, lay } from "../layar/src/layar.js";
+    import { lmn } from "../src/dom.js";
+    import { op } from "../src/op.js";
+    import { compose, on } from "./index.js";
 
-    ar.limit(2); // Cap global concurrent in-flight beats at 2
+    const TILE_IDS = Array.from({ length: 16 }, (_, i) => `node-${String(i + 1).padStart(2, "0")}`);
 
-    const now = Date.now();
-    const seedPoints = Array.from({ length: 20 }, (_, i) => ({
-      x: now - (20 - i) * 2500,
-      y: Number((0.06 + Math.random() * 0.09).toFixed(3)),
+    // Progressive CPU scanline tile rendered via pure 2D Canvas + AsyncIterable chunks
+    const computeTile = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        id,
+        lmn: h,
+        state,
+        status,
+        bind,
+        refresh,
+        signal,
+      },
+    ) => {
+      const cvs = h("canvas", { class: "tile-canvas", width: 160, height: 64 });
+      const g = cvs.getContext("2d");
+
+      bind(() => {
+        if (!g || !state.band) return;
+        const { row, rows, hue, seed } = state.band;
+        if (row === 0) g.clearRect(0, 0, 160, 64);
+        const bandH = Math.ceil(64 / rows);
+        for (let x = 0; x < 160; x += 4) {
+          let acc = 0;
+          for (let k = 0; k < 120; k += 1) {
+            acc = (acc + Math.sin((x + k) * 0.07 + seed + row * 0.3)) * 0.5;
+          }
+          const light = 28 + Math.abs(Math.floor(acc * 55));
+          g.fillStyle = `hsl(${(hue + x * 0.4) % 360} 78% ${light}%)`;
+          g.fillRect(x, row * bandH, 4, bandH);
+        }
+      });
+
+      return h(
+        "div",
+        {
+          class: "tile-card",
+          do: (el) =>
+            bind(() => {
+              el.dataset.phase = status.phase;
+              el.dataset.busy = String(status.busy);
+            }),
+        },
+        [
+          h("div", { class: "tile-head" }, [
+            h("strong", null, id),
+            h("span", {
+              class: "meta",
+              do: (el) =>
+                bind(() => {
+                  lmn(
+                    el,
+                    null,
+                    status.busy
+                      ? `scan ${state.progress}%`
+                      : status.phase === "error"
+                        ? `ERR (retry #${status.retries})`
+                        : `${status.phase} · #${status.tick}`,
+                  );
+                }),
+            }),
+          ]),
+          cvs,
+          h("div", { class: "tile-foot" }, [
+            h("span", {
+              class: "meta",
+              do: (el) =>
+                bind(() => {
+                  lmn(el, null, `seed=${state.seedLabel || "—"}`);
+                }),
+            }),
+            h(
+              "button",
+              {
+                type: "button",
+                do: on("click", () => void refresh(), { signal }),
+              },
+              "Reload",
+            ),
+          ]),
+        ],
+      );
+    };
+
+    const seedPoints = Array.from({ length: 18 }, (_, i) => ({
+      x: Date.now() - (18 - i) * 2000,
+      y: Number((0.04 + Math.random() * 0.08).toFixed(3)),
     }));
 
-    const stage = lay(
-      {
-        views: {
-          ops: {
-            pill: { index: 0, showTick: true },
-            chart: { index: 1, compact: false, showThreshold: true },
-            stream: { index: 2 },
-          },
-          kiosk: {
-            chart: { index: 0, compact: true, showThreshold: false },
+    /** @type {Record<string, any>} */
+    const panes = {
+      pill: { mount: heartbeatPill, state: { service: "jkt-edge", up: true, rps: 128.4 } },
+      chart: {
+        mount: chartLine,
+        state: { title: "jkt-edge p95", unit: "s", threshold: 0.11, points: seedPoints },
+      },
+    };
+    /** @type {Record<string, any>} */
+    const fleetView = {
+      pill: { index: 0, showTick: true },
+      chart: { index: 1, compact: false, showThreshold: true },
+    };
+    /** @type {Record<string, any>} */
+    const triageView = {
+      pill: { index: 0, showTick: true },
+      chart: { index: 1, compact: true, showThreshold: true },
+    };
+    /** @type {Record<string, any>} */
+    const wiring = {
+      $scope: urlSync(undefined, { cluster: "jkt-edge", limit: 3, chaos: false, epoch: 1 }),
+      pill: ar(
+        async ({ scope }) => {
+          await new Promise((r) => setTimeout(r, 70));
+          return {
+            service: `${scope.cluster} (lim=${scope.limit})`,
+            up: !scope.chaos,
+            rps: 110 + Math.random() * 45,
+          };
+        },
+        { every: 2200, debounce: 120, jitter: 0.1 },
+      ),
+      chart: ar(
+        async ({ scope }) => {
+          await new Promise((r) => setTimeout(r, 90));
+          return {
+            title: `${scope.cluster} frame p95`,
+            y: Number((0.04 + (scope.chaos ? 0.09 : 0.04) * Math.random()).toFixed(3)),
+          };
+        },
+        {
+          every: 2200,
+          debounce: 120,
+          reduce(state, raw) {
+            state.title = raw.title;
+            state.points = [...state.points.slice(-17), { x: Date.now(), y: raw.y }];
           },
         },
-        panes: {
-          pill: {
-            mount: heartbeatPill,
-            state: { service: "01-sla", up: true, rps: 42.0 },
-          },
-          chart: {
-            mount: chartLine,
-            state: { title: "01-sla p90", unit: "s", threshold: 0.12, points: seedPoints },
-          },
-          stream: {
-            state: { log: "" },
-            mount: ({ lmn, state, status, scope, bind }) =>
-              lmn("div", null, [
-                lmn("div", {
-                  class: "meta",
-                  do: (el) =>
-                    bind(() => {
-                      el.textContent = `AsyncIterable stream (${scope.service}) · ${status.busy ? "streaming..." : status.phase}`;
-                    }),
-                }),
-                lmn("div", {
-                  class: "stream-box",
-                  do: (el) =>
-                    bind(() => {
-                      el.textContent = state.log || "Waiting...";
-                    }),
-                }),
-              ]),
-          },
-        },
-      },
-      {
-        $scope: urlSync(undefined, { service: "01-sla" }),
-        pill: ar(
-          async ({ scope }) => {
-            await new Promise((r) => setTimeout(r, 80));
-            return { service: scope.service, up: true, rps: 35 + Math.random() * 25 };
-          },
-          { every: 2500, debounce: 250, jitter: 0.1 },
-        ),
-        chart: ar(
-          async ({ scope }) => {
-            await new Promise((r) => setTimeout(r, 120));
-            return {
-              y: Number((0.05 + Math.random() * 0.11).toFixed(3)),
-              title: `${scope.service} p90`,
-            };
-          },
-          {
-            every: 2500,
-            debounce: 250,
-            reduce(state, raw) {
-              state.title = raw.title;
-              state.points = [...state.points.slice(-19), { x: Date.now(), y: raw.y }];
-            },
-          },
-        ),
-        stream: ar(
-          async function* ({ scope, signal }) {
-            const tokens =
-              `[${scope.service}] Streaming tokens via ar() AsyncIterable — edit the service input to preempt in-flight beats cleanly.`.split(
-                " ",
-              );
-            let acc = "";
-            for (const tok of tokens) {
-              if (signal.aborted) return;
-              await new Promise((r) => setTimeout(r, 55));
-              acc = acc ? `${acc} ${tok}` : tok;
-              yield acc;
-            }
-          },
-          {
-            debounce: 250,
-            reduce(state, chunk) {
-              state.log = chunk;
-            },
-          },
-        ),
-      },
-      { view: "ops", scope: { service: "01-sla" }, lanes: true, transitions: true, announce: true },
-    );
+      ),
+    };
 
-    document.getElementById("app").replaceChildren(stage);
-    const svcInput = /** @type {HTMLInputElement} */ (document.getElementById("svc"));
-    svcInput.value = stage.scope.service || "01-sla";
-    svcInput.addEventListener("input", (e) => {
-      stage.scope.service = e.target.value || "01-sla";
+    TILE_IDS.forEach((id, idx) => {
+      panes[id] = { mount: computeTile, state: { progress: 0, band: null, seedLabel: "" } };
+      fleetView[id] = { index: idx + 2 };
+      if (idx < 4) triageView[id] = { index: idx + 2 };
+
+      wiring[id] = ar(
+        async function* ({ scope, signal }) {
+          const label = `${scope.cluster}@${scope.epoch}`;
+          const chaosHit = scope.chaos && (idx + Number(scope.epoch)) % 4 === 0;
+          const rows = 8;
+          let hash = idx * 17 + Number(scope.epoch) * 31;
+          for (let c = 0; c < label.length; c += 1) hash += label.charCodeAt(c);
+
+          for (let row = 0; row < rows; row += 1) {
+            if (signal.aborted) return;
+            await new Promise((r) => setTimeout(r, chaosHit && row === 3 ? 650 : 38));
+            if (chaosHit && row === 2) throw new Error("503 upstream overloaded");
+            yield {
+              row,
+              rows,
+              hue: (idx * 22 + hash) % 360,
+              seed: hash * 0.13,
+              progress: Math.round(((row + 1) / rows) * 100),
+              label,
+            };
+          }
+        },
+        {
+          every: 6000,
+          timeout: 450,
+          backoff: 4,
+          debounce: 90,
+          onError: (_err, { attempt }) => (attempt >= 4 ? false : 900 * attempt),
+          reduce(state, chunk) {
+            state.progress = chunk.progress;
+            state.seedLabel = chunk.label;
+            state.band = chunk;
+          },
+        },
+      );
     });
-    document
-      .getElementById("refresh")
-      .addEventListener("click", () => void stage.refresh("pill", "chart", "stream"));
-    document.getElementById("kiosk").addEventListener("click", () => {
-      stage.view = stage.view === "ops" ? "kiosk" : "ops";
+
+    const stage = lay({ views: { fleet: fleetView, triage: triageView }, panes }, wiring, {
+      view: "fleet",
+      scope: { cluster: "jkt-edge", limit: 3, chaos: false, epoch: 1 },
+      lanes: true,
+      transitions: true,
+      announce: true,
+    });
+
+    ar.limit(Number(stage.scope.limit) || 3);
+    lmn("#app", null, [stage]);
+
+    lmn(/** @type {HTMLInputElement} */ (lmn("#svc")), {
+      do: compose(
+        on("input", (e) => {
+          stage.scope.cluster = /** @type {HTMLInputElement} */ (e.target).value || "jkt-edge";
+        }),
+        (inp) =>
+          op.bind(() => {
+            if (document.activeElement !== inp) {
+              inp.value = String(stage.scope.cluster ?? "jkt-edge");
+            }
+          }),
+      ),
+    });
+
+    lmn(/** @type {HTMLInputElement} */ (lmn("#rng-limit")), {
+      do: compose(
+        on("input", (e) => {
+          stage.scope.limit = Number(/** @type {HTMLInputElement} */ (e.target).value);
+        }),
+        (rng) =>
+          op.bind(() => {
+            const lim = Math.max(1, Math.min(16, Number(stage.scope.limit) || 3));
+            rng.value = String(lim);
+            lmn("#lbl-limit", null, String(lim));
+            ar.limit(lim);
+          }),
+      ),
+    });
+
+    lmn(/** @type {HTMLInputElement} */ (lmn("#chk-chaos")), {
+      do: compose(
+        on("change", (e) => {
+          stage.scope.chaos = /** @type {HTMLInputElement} */ (e.target).checked;
+        }),
+        (chk) =>
+          op.bind(() => {
+            chk.checked = Boolean(stage.scope.chaos);
+          }),
+      ),
+    });
+
+    lmn("#btn-storm", {
+      do: on("click", () => {
+        let n = 0;
+        const iv = setInterval(() => {
+          stage.scope.epoch = Number(stage.scope.epoch || 1) + 1;
+          n += 1;
+          if (n >= 5) clearInterval(iv);
+        }, 45);
+      }),
+    });
+
+    lmn("#btn-refresh", {
+      do: on("click", () => {
+        const liveTiles = TILE_IDS.filter((id) => stage.querySelector(`[data-pane="${id}"]`));
+        void stage.refresh("pill", "chart", ...liveTiles);
+      }),
+    });
+
+    lmn("#btn-view", {
+      do: on("click", () => {
+        stage.view = stage.view === "fleet" ? "triage" : "fleet";
+      }),
+    });
+
+    const snap = stage.inspect({ every: 100 });
+    op.bind(() => {
+      const c = snap.counts;
+      const pool = ar.inspect();
+      const errs = snap.panes.filter((p) => p.phase === "error").length;
+      lmn(
+        "#hud",
+        null,
+        `[ar.inspect] pool=${pool.active}/${pool.limit} active · queued=${pool.queued} | ` +
+          `[stage.inspect] view=${snap.view} · mounted=${c.mounted} (visible=${c.visible}, hibernated=${c.hibernated}, errors=${errs}) · ` +
+          `scroll down to watch off-screen tiles auto-hibernate`,
+      );
     });
     </script>
   </body>

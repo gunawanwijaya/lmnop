@@ -582,6 +582,281 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(box.querySelectorAll("[data-pane]").length, 0);
       box.remove();
     },
+
+    async tilingSplitSashDragKeyboardAndReset() {
+      const box = makeMount();
+      box.style.width = "800px";
+      box.style.height = "600px";
+
+      /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */
+      let capturedCtx = null;
+
+      const stage = lay({
+        views: {
+          tiled: {
+            left: { index: 0 },
+            right: { index: 1, split: "right", of: "left", ratio: 0.25, min: 100 },
+            bottom: { index: 2, split: "down", of: "right", ratio: 0.6, min: 80 },
+            implicit: {},
+            topCap: { index: 4, split: "up", of: "missingAnchor", ratio: 0.3 },
+            rightCap: { index: 5, split: "right", of: "missingAnchor" },
+          },
+          cards: {
+            left: { index: 0 },
+            right: { index: 1 },
+            bottom: { index: 2, min: 90 },
+          },
+        },
+        panes: {
+          left: {
+            mount: (ctx) => {
+              capturedCtx = ctx;
+              return ctx.lmn("div", null, "L");
+            },
+          },
+          right: { mount: ({ lmn }) => lmn("div", null, "R") },
+          bottom: { mount: ({ lmn }) => lmn("div", null, "B") },
+          implicit: { mount: ({ lmn }) => lmn("div", null, "I") },
+          topCap: { mount: ({ lmn }) => lmn("div", null, "T") },
+          rightCap: { mount: ({ lmn }) => lmn("div", null, "RC") },
+          extra: { mount: ({ lmn }) => lmn("div", null, "E") },
+        },
+      });
+      stage.style.display = "block";
+      stage.style.width = "800px";
+      stage.style.height = "600px";
+      box.append(stage);
+
+      assertEq(stage.dataset.tiled, "true", "declarative split activates data-tiled");
+      assertEq(
+        stage.querySelectorAll(":scope > [data-lay-sash]").length,
+        5,
+        "5 flat sashes mounted",
+      );
+
+      // Validation guards on stage.split()
+      let badDir = false;
+      try {
+        stage.split("left", "extra", /** @type {any} */ ("diagonal"));
+      } catch (e) {
+        badDir = e instanceof TypeError;
+      }
+      assertEq(badDir, true, "invalid split dir throws TypeError");
+
+      let samePane = false;
+      try {
+        stage.split("left", "left", "right");
+      } catch (e) {
+        samePane = e instanceof TypeError;
+      }
+      assertEq(samePane, true, "splitting pane with itself throws TypeError");
+
+      // Runtime ctx.split("left", ...) dynamically mounts & splits + re-docks existing leaf
+      /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.split(
+        "left",
+        "extra",
+        0.4,
+      );
+      stage.split("bottom", "extra", "down");
+      stage.split("unknownTarget", "extra", "right");
+
+      // Pointer drag & dblclick reset on both vertical (x) and horizontal (y) sashes
+      const xSash = /** @type {HTMLElement} */ (
+        stage.querySelector(':scope > [data-lay-sash="x"]')
+      );
+      const beforeNow = xSash.getAttribute("aria-valuenow");
+      xSash.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 1,
+          clientX: 200,
+          clientY: 100,
+          bubbles: true,
+        }),
+      );
+      xSash.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          clientX: 320,
+          clientY: 100,
+          bubbles: true,
+        }),
+      );
+      xSash.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 1, clientX: 320, clientY: 100, bubbles: true }),
+      );
+      await wait(25);
+      assertEq(xSash.getAttribute("aria-valuenow") !== beforeNow, true, "xSash drag updated ratio");
+      xSash.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await wait(20);
+
+      const ySash = /** @type {HTMLElement} */ (
+        stage.querySelector(':scope > [data-lay-sash="y"]')
+      );
+      ySash.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 2,
+          clientX: 100,
+          clientY: 200,
+          bubbles: true,
+        }),
+      );
+      ySash.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 2,
+          clientX: 100,
+          clientY: 280,
+          bubbles: true,
+        }),
+      );
+      ySash.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 2, clientX: 100, clientY: 280, bubbles: true }),
+      );
+      await wait(25);
+
+      // Keyboard ArrowLeft / Shift+ArrowRight / Home / End / Enter / non-handled key on x & y sashes
+      xSash.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      xSash.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }),
+      );
+      xSash.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      xSash.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      xSash.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      xSash.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      ySash.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      ySash.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+
+      // Collapsing both a left/first child and a right/second child via minimized/free flags
+      const leftHost = /** @type {HTMLElement} */ (stage.querySelector('[data-pane="left"]'));
+      const extraHost = /** @type {HTMLElement} */ (stage.querySelector('[data-pane="extra"]'));
+      leftHost.dataset.minimized = "true";
+      extraHost.dataset.free = "true";
+      stage.layout();
+      delete leftHost.dataset.minimized;
+      delete extraHost.dataset.free;
+      stage.layout();
+
+      // stage.expand() & ctx.expand(): invalid dir, left/right/up/down rotations & boundary no-ops
+      let badExpDir = false;
+      try {
+        stage.expand("bottom", /** @type {any} */ ("diag"));
+      } catch (e) {
+        badExpDir = e instanceof TypeError;
+      }
+      assertEq(badExpDir, true, "invalid expand dir throws TypeError");
+      assertEq(stage.expand("bottom", "left"), true, "bottom expands left across sibling column");
+      assertEq(
+        stage.expand("rightCap", "right"),
+        false,
+        "boundary pane cannot expand further right",
+      );
+      assertEq(
+        /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.expand(
+          "left",
+        ),
+        false,
+        "ctx.expand returns false at left boundary",
+      );
+      assertEq(stage.expand("left", "up"), false, "no-op up when no perpendicular split");
+      assertEq(stage.expand("extra", "down"), false, "no-op down at bottom boundary");
+
+      const rotStage = lay({
+        views: {
+          v: {
+            a: { index: 0 },
+            b: { index: 1, split: "right", of: "a", ratio: 0.5 },
+            c: { index: 2, split: "down", of: "a", ratio: 0.5 },
+          },
+        },
+        panes: {
+          a: { mount: ({ lmn }) => lmn("div", null, "A") },
+          b: { mount: ({ lmn }) => lmn("div", null, "B") },
+          c: { mount: ({ lmn }) => lmn("div", null, "C") },
+        },
+      });
+      assertEq(
+        rotStage.expand("a", "right"),
+        true,
+        "top-left leaf expands right (fromB=false, inSubA=true)",
+      );
+      rotStage.destroy();
+      assertEq(rotStage.expand("a", "right"), false, "expand after destroy returns false");
+
+      // stage.swap(), ctx.swap(), stage.reset() & free-float coordinate preservation
+      assertEq(stage.swap("left", "left"), false, "swap with self returns false");
+      assertEq(stage.swap("left", "missing"), false, "swap with missing pane returns false");
+      assertEq(stage.swap("left", "right"), true, "stage.swap exchanges two tiled leaves");
+      assertEq(
+        /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.swap(
+          "right",
+        ),
+        true,
+        "ctx.swap exchanges back without remounting",
+      );
+
+      const rightHost = /** @type {HTMLElement} */ (stage.querySelector('[data-pane="right"]'));
+      rightHost.dataset.free = "true";
+      rightHost.style.setProperty("--lay-x", "120px");
+      rightHost.style.setProperty("--lay-y", "80px");
+      stage.reset();
+      assertEq(
+        rightHost.style.getPropertyValue("--lay-x"),
+        "120px",
+        "free-float --lay-x preserved",
+      );
+      assertEq(rightHost.style.getPropertyValue("--lay-y"), "80px", "free-float --lay-y preserved");
+      delete rightHost.dataset.free;
+      stage.reset();
+
+      rotStage.reset();
+      assertEq(rotStage.swap("a", "b"), false, "swap after destroy returns false");
+
+      // Switching to 3-pane non-tiled view clears sashes, then stage.split auto-seeds all 3 panes
+      stage.view = "cards";
+      assertEq(stage.dataset.tiled, undefined, "non-tiled view clears data-tiled");
+      assertEq(stage.querySelectorAll(":scope > [data-lay-sash]").length, 0, "sashes removed");
+      assertEq(stage.expand("left", "right"), false, "expand on non-tiled view returns false");
+      assertEq(stage.swap("left", "right"), false, "swap on non-tiled view returns false");
+      stage.split("left", "bottom", "down");
+      assertEq(stage.dataset.tiled, "true", "imperative split upgrades 3-pane card view to tiled");
+
+      // Test fit: "contain" (default), fit: "viewport", and custom fit modifier fn ({ w, h })
+      const containStage = lay(
+        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("div", null, "c") } } },
+        {},
+        { fit: "contain" },
+      );
+      assertEq(containStage.dataset.fit, undefined, "contain leaves data-fit unset");
+      containStage.destroy();
+
+      const vpStage = lay(
+        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("div", null, "v") } } },
+        {},
+        { fit: "viewport" },
+      );
+      box.append(vpStage);
+      assertEq(vpStage.dataset.fit, "viewport", "viewport sets data-fit=viewport");
+      assertEq(vpStage.style.getPropertyValue("--lay-fit-h"), "0px", "default modifier is 0px");
+      vpStage.destroy();
+      vpStage.remove();
+
+      const modStage = lay(
+        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("div", null, "m") } } },
+        {},
+        { fit: ({ top }) => ({ w: -16, h: -(24 + (top >= 0 ? 0 : 0)) }) },
+      );
+      box.append(modStage);
+      window.dispatchEvent(new Event("resize"));
+      await wait(20);
+      assertEq(modStage.style.getPropertyValue("--lay-fit-w"), "-16px", "custom width modifier");
+      assertEq(modStage.style.getPropertyValue("--lay-fit-h"), "-24px", "custom height modifier");
+      modStage.destroy();
+      modStage.remove();
+
+      stage.destroy();
+      // split after destroy is a safe no-op
+      stage.split("left", "right", "right");
+      box.remove();
+    },
   };
 }
 
@@ -1192,6 +1467,10 @@ test("layar (unit)", async (t) => {
         [
           "positive: sync lifecycle, morph, kill, inspect, computed & CSS --lay-view",
           "lifecycleMorphKillInspectAndCssView",
+        ],
+        [
+          "positive/edge: flat-DOM split tiling, sash pointer/keyboard resize & collapse",
+          "tilingSplitSashDragKeyboardAndReset",
         ],
         [
           "edge: IntersectionObserver off-screen hibernation & animation pause",

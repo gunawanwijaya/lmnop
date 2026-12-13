@@ -3,181 +3,906 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>layar — Responsive Mobile-First, Morph, Kill &amp; Inspect</title>
+    <title>layar/lay — Core Split Sashes, Tabs, Free Windows, Signage TV &amp; Sync Diff</title>
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
   <body>
     <main>
       <div id="hud" class="hud"></div>
-      <div class="bar">
-        <button id="btn-view" type="button">Toggle View (compact / wide)</button>
-        <button id="btn-swap" type="button">Morph Main Pane</button>
-        <button id="btn-kill" class="danger" type="button">Kill Main Pane</button>
-        <span class="tag push-end" id="status-tag">resize window or click buttons</span>
+      <div class="bar wm-toolbar">
+        <select id="sel-view" aria-label="Active View">
+          <option value="workbench">View: workbench (/shape/ tiled splits)</option>
+          <option value="signage">View: signage (Queue TV + Weather + RSS)</option>
+          <option value="kiosk">View: kiosk (padded card grid)</option>
+        </select>
+        <select id="sel-role" aria-label="Role Uplift">
+          <option value="operator" selected>Role: Operator</option>
+          <option value="viewer">Role: Viewer (read-only)</option>
+          <option value="supervisor">Role: Supervisor (+Audit Split)</option>
+        </select>
+        <button id="btn-fork" type="button">⫯ Fork Form (Alice / Bob)</button>
+        <button id="btn-absorb" type="button">⇤ Absorb into Tabs</button>
+        <button id="btn-free" type="button">⧉ Free-Float Form B</button>
+        <span class="tag push-end" id="bus-tag">drag 1px sashes or double-click sash to reset</span>
       </div>
-      <div id="app"></div>
+
+      <div class="wm-stage-wrap">
+        <div id="app" class="wm-mount"></div>
+        <div id="tray" class="wm-tray"></div>
+      </div>
     </main>
 
     <script type="module">
-    import { lay } from "../layar/src/layar.js";
+    import { ar, lay } from "../layar/src/layar.js";
+    import { gesture as a11yGesture } from "../src/a11y.js";
+    import { lmn } from "../src/dom.js";
     import { op } from "../src/op.js";
+    import { compose, on } from "./index.js";
 
-    const kpiCard =
-      (label, value) =>
-      ({ lmn, bind, scope }) =>
-        lmn("div", null, [
-          lmn("small", { class: "meta" }, label),
-          lmn("div", {
-            class: "kpi-val",
+    const wm = op.state({
+      role: "operator",
+      forked: true,
+      absorbed: false,
+      activeFormTab: "formA",
+      freeFormB: false,
+      freeRect: { x: 240, y: 34, z: 26 },
+      zoomedId: "",
+      minimized: /** @type {Record<string, boolean>} */ ({}),
+      diffLine: 1,
+      lastBus: "drag any 1px sash (or focus + Arrow keys)",
+    });
+
+    const busTarget = new EventTarget();
+    const bus = {
+      /** @param {string} topic @param {unknown} detail */
+      emit(topic, detail) {
+        wm.lastBus = `${topic}(${JSON.stringify(detail)})`;
+        busTarget.dispatchEvent(new CustomEvent(topic, { detail }));
+      },
+      /** @param {string} topic @param {(detail: any) => void} fn @param {AbortSignal} signal */
+      on(topic, fn, signal) {
+        busTarget.addEventListener(topic, (e) => fn(/** @type {CustomEvent} */ (e).detail), {
+          signal,
+        });
+      },
+    };
+
+    /** @type {import("../layar/src/layar.d.ts").Stage<any> | null} */
+    let stageRef = null;
+    const syncLayout = () => stageRef?.layout();
+
+    /**
+     * Bind flat-DOM flags (`minimized`, `tabHidden`, `free`, `zoomed`) and notify `stage.layout()`
+     * so `lay.js` automatically collapses/restores split sashes around hidden/floating siblings.
+     * @param {HTMLElement} host
+     * @param {string} id
+     * @param {import("../src/lmnop.d.ts").BindFn} bind
+     */
+    const bindSpatialHost = (host, id, bind) => {
+      bind(() => {
+        host.dataset.minimized = String(Boolean(wm.minimized[id]));
+        const tabHidden =
+          wm.absorbed && (id === "formA" || id === "formB") && wm.activeFormTab !== id;
+        host.dataset.tabHidden = String(tabHidden);
+        host.dataset.zoomed = String(wm.zoomedId === id);
+        const isFree = id === "formB" && wm.freeFormB && !wm.absorbed && wm.zoomedId !== id;
+        host.dataset.free = String(isFree);
+        if (isFree) {
+          host.style.setProperty("--lay-x", `${wm.freeRect.x}px`);
+          host.style.setProperty("--lay-y", `${wm.freeRect.y}px`);
+          host.style.setProperty("--lay-w", "360px");
+          host.style.setProperty("--lay-h", "275px");
+          host.style.setProperty("--lay-z", String(wm.freeRect.z));
+        }
+        queueMicrotask(syncLayout);
+      });
+    };
+
+    /** @param {string} id @param {AbortSignal} signal @param {import("../src/lmnop.d.ts").BindFn} bind */
+    const makeWindowActions = (id, signal, bind) => [
+      lmn(
+        "button",
+        {
+          type: "button",
+          title: "Toggle maximize (tmux zoom)",
+          do: compose(
+            on(
+              "click",
+              () => {
+                wm.zoomedId = wm.zoomedId === id ? "" : id;
+              },
+              { signal },
+            ),
+            (b) =>
+              bind(() => {
+                b.textContent = wm.zoomedId === id ? "⊡" : "□";
+              }),
+          ),
+        },
+        "□",
+      ),
+      lmn(
+        "button",
+        {
+          type: "button",
+          title: "Minimize to tray (sibling reclaims 100% split space)",
+          do: on(
+            "click",
+            () => {
+              if (wm.zoomedId === id) wm.zoomedId = "";
+              wm.minimized = { ...wm.minimized, [id]: true };
+            },
+            { signal },
+          ),
+        },
+        "—",
+      ),
+    ];
+
+    // 1. Left Explorer Rail (20% initial width, resizable via vertical sash)
+    const railPane = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        host,
+        lmn: h,
+        bind,
+        scope,
+        signal,
+      },
+    ) => {
+      bindSpatialHost(host, "rail", bind);
+      const orders = [
+        { id: "ORD-8841", customer: "Alice Santoso", total: "Rp 1.250.000" },
+        { id: "ORD-8842", customer: "Bob Wijaya", total: "Rp 3.480.000" },
+        { id: "ORD-8843", customer: "Citra Kusuma", total: "Rp 890.000" },
+        { id: "ORD-8844", customer: "Darmawan Putra", total: "Rp 5.120.000" },
+      ];
+      return h("div", { class: "pane-shell" }, [
+        h("div", { class: "pane-chrome" }, [
+          h("strong", null, "☰ Orders Rail"),
+          h("div", { class: "pane-actions" }, makeWindowActions("rail", signal, bind)),
+        ]),
+        h("div", { class: "pane-body" }, [
+          h("span", { class: "meta" }, "Click order to broadcast on bus:"),
+          ...orders.map((ord) =>
+            h(
+              "button",
+              {
+                type: "button",
+                class: "nav-item",
+                do: on(
+                  "click",
+                  () => {
+                    scope.orderId = ord.id;
+                    bus.emit("order:select", ord);
+                  },
+                  { signal },
+                ),
+              },
+              [h("span", null, ord.id), h("small", { class: "meta" }, ord.customer)],
+            ),
+          ),
+        ]),
+      ]);
+    };
+
+    // 2. Forkable / Absorbable / Free-Floating Form Factory
+    const makeFormPane =
+      (/** @type {"formA" | "formB"} */ paneId, /** @type {string} */ badge) =>
+      (
+        /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+          host,
+          lmn: h,
+          state,
+          scope,
+          bind,
+          signal,
+        },
+      ) => {
+        bindSpatialHost(host, paneId, bind);
+
+        if (paneId === "formA") {
+          bus.on(
+            "order:select",
+            (ord) => {
+              state.customer = ord.customer;
+              state.amount = ord.total;
+              state.dirty = true;
+            },
+            signal,
+          );
+        }
+
+        /** @param {HTMLElement} chromeEl */
+        const attachTitlebarDrag = (chromeEl) => {
+          if (paneId !== "formB") return;
+          a11yGesture(
+            chromeEl,
+            {
+              onPan({ dx, dy }) {
+                if (!wm.freeFormB || wm.absorbed || wm.zoomedId === "formB") return;
+                const stageEl = host.parentElement;
+                const maxX = Math.max(8, (stageEl?.clientWidth ?? 800) - host.offsetWidth - 8);
+                const maxY = Math.max(8, (stageEl?.clientHeight ?? 520) - host.offsetHeight - 40);
+                wm.freeRect = {
+                  x: Math.round(Math.min(maxX, Math.max(8, wm.freeRect.x + dx))),
+                  y: Math.round(Math.min(maxY, Math.max(8, wm.freeRect.y + dy))),
+                  z: wm.freeRect.z + 1,
+                };
+              },
+            },
+            { deadzone: 2, signal },
+          );
+        };
+
+        const makeTabBtn = (/** @type {"formA" | "formB"} */ tabId, /** @type {string} */ title) =>
+          h("button", {
+            type: "button",
+            class: "pane-tab",
+            do: compose(
+              on(
+                "click",
+                () => {
+                  wm.activeFormTab = tabId;
+                },
+                { signal },
+              ),
+              (b) =>
+                bind(() => {
+                  b.hidden = !wm.absorbed && paneId !== tabId;
+                  b.dataset.active = String(!wm.absorbed || wm.activeFormTab === tabId);
+                  b.textContent =
+                    paneId === tabId
+                      ? `${tabId === "formB" && wm.freeFormB ? "⧉ " : ""}${title} (${state.customer})${state.dirty ? " ●" : ""}`
+                      : title;
+                }),
+            ),
+          });
+
+        return h("div", { class: "pane-shell" }, [
+          h(
+            "div",
+            {
+              class: "pane-chrome",
+              do: compose(attachTitlebarDrag, (el) =>
+                bind(() => {
+                  el.dataset.drag = String(paneId === "formB" && wm.freeFormB && !wm.absorbed);
+                }),
+              ),
+            },
+            [
+              h("div", { class: "pane-tabs" }, [
+                makeTabBtn("formA", "Form A"),
+                makeTabBtn("formB", "Form B"),
+              ]),
+              h("div", { class: "pane-actions" }, [
+                ...(paneId === "formB"
+                  ? [
+                      h("button", {
+                        type: "button",
+                        do: compose(
+                          on(
+                            "click",
+                            () => {
+                              wm.absorbed = false;
+                              wm.zoomedId = "";
+                              wm.freeFormB = !wm.freeFormB;
+                              wm.freeRect = { ...wm.freeRect, z: wm.freeRect.z + 1 };
+                            },
+                            { signal },
+                          ),
+                          (b) =>
+                            bind(() => {
+                              b.textContent = wm.freeFormB ? "Dock" : "Free";
+                            }),
+                        ),
+                      }),
+                    ]
+                  : []),
+                ...makeWindowActions(paneId, signal, bind),
+              ]),
+            ],
+          ),
+          h("div", { class: "pane-body" }, [
+            h("span", {
+              class: "meta",
+              do: (el) =>
+                bind(() => {
+                  lmn(el, null, `${badge} · ${scope.orderId} · role=${wm.role}`);
+                }),
+            }),
+            h("div", { class: "field-row" }, [
+              h("label", null, "Customer Name (isolated instance state)"),
+              h("input", {
+                do: compose(
+                  on(
+                    "input",
+                    (e) => {
+                      state.customer = /** @type {HTMLInputElement} */ (e.target).value;
+                      state.dirty = true;
+                    },
+                    { signal },
+                  ),
+                  (inp) =>
+                    bind(() => {
+                      if (document.activeElement !== inp) inp.value = state.customer;
+                      inp.disabled = wm.role === "viewer";
+                    }),
+                ),
+              }),
+            ]),
+            h("div", { class: "field-row" }, [
+              h("label", null, "Settlement Amount"),
+              h("input", {
+                do: compose(
+                  on(
+                    "input",
+                    (e) => {
+                      state.amount = /** @type {HTMLInputElement} */ (e.target).value;
+                      state.dirty = true;
+                    },
+                    { signal },
+                  ),
+                  (inp) =>
+                    bind(() => {
+                      if (document.activeElement !== inp) inp.value = state.amount;
+                      inp.disabled = wm.role === "viewer";
+                    }),
+                ),
+              }),
+            ]),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                do: compose(
+                  on(
+                    "click",
+                    () => {
+                      state.dirty = false;
+                      bus.emit("form:saved", { paneId, customer: state.customer });
+                    },
+                    { signal },
+                  ),
+                  (b) =>
+                    bind(() => {
+                      b.disabled = !state.dirty || wm.role === "viewer";
+                    }),
+                ),
+              },
+              "Commit Draft",
+            ),
+          ]),
+        ]);
+      };
+
+    // 3. Scroll- & Cursor-Locked Diff Sync Container
+    const syncDiffPane = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        host,
+        lmn: h,
+        bind,
+        scope,
+        expand,
+        signal,
+      },
+    ) => {
+      bindSpatialHost(host, "diff", bind);
+      const leftLines = [
+        '  "order_id": "ORD-8841",',
+        '- "customer": "Alice Santoso",',
+        '- "status": "pending",',
+        '  "currency": "IDR",',
+        '- "amount_minor": 1250000,',
+        '  "channel": "qris",',
+        '  "verify": "ed25519",',
+        '  "retries": 0,',
+        '  "region": "id-jkt"',
+      ];
+      const rightLines = [
+        '  "order_id": "ORD-8841",',
+        '+ "customer": "Bob Wijaya",',
+        '+ "status": "settled",',
+        '  "currency": "IDR",',
+        '+ "amount_minor": 3480000,',
+        '  "channel": "qris",',
+        '  "verify": "ed25519",',
+        '  "retries": 0,',
+        '  "region": "id-jkt"',
+      ];
+
+      let locking = false;
+      /** @param {HTMLElement} a @param {HTMLElement} b */
+      const lockScroll = (a, b) =>
+        on(
+          "scroll",
+          () => {
+            if (locking) return;
+            locking = true;
+            b.scrollTop = a.scrollTop;
+            b.scrollLeft = a.scrollLeft;
+            requestAnimationFrame(() => {
+              locking = false;
+            });
+          },
+          { signal },
+        )(a);
+
+      /** @param {string[]} lines */
+      const renderCol = (lines) =>
+        h(
+          "div",
+          { class: "diff-col" },
+          lines.map((txt, idx) =>
+            h(
+              "div",
+              {
+                class: "diff-line",
+                "data-mod": txt.startsWith("+") ? "add" : txt.startsWith("-") ? "del" : "",
+                do: compose(
+                  on(
+                    "click",
+                    () => {
+                      wm.diffLine = idx;
+                    },
+                    { signal },
+                  ),
+                  (row) =>
+                    bind(() => {
+                      row.dataset.active = String(wm.diffLine === idx);
+                    }),
+                ),
+              },
+              `${String(idx + 1).padStart(2, "0")} │ ${txt}`,
+            ),
+          ),
+        );
+
+      const colL = renderCol(leftLines);
+      const colR = renderCol(rightLines);
+      lockScroll(colL, colR);
+      lockScroll(colR, colL);
+
+      return h("div", { class: "pane-shell" }, [
+        h("div", { class: "pane-chrome" }, [
+          h("strong", {
             do: (el) =>
               bind(() => {
-                el.textContent = `${value} (${scope.region})`;
+                lmn(el, null, `⇄ Sync Diff (${scope.orderId} · L${wm.diffLine + 1})`);
               }),
           }),
-        ]);
-
-    const mainSummary = ({ lmn, bind, view, scope, state, gesture }) => {
-      gesture(
-        {
-          onPan({ dx, dy }) {
-            state.x = Math.round(state.x + dx);
-            state.y = Math.round(state.y + dy);
-          },
-          onZoom({ factor, angle }) {
-            state.zoom = Math.max(0.5, Math.min(3, state.zoom / factor));
-            if (angle) state.rot = (state.rot + angle + 360) % 360;
-          },
-          onReset() {
-            state.x = 0;
-            state.y = 0;
-            state.zoom = 1;
-            state.rot = 0;
-          },
-        },
-        { stopPropagation: true, wheelPan: true, pinchMode: "all", deadzone: 2 },
-      );
-      return lmn("div", { style: "touch-action:none;user-select:none;cursor:grab" }, [
-        lmn("h3", null, "Summary Pane (Survives View Morph)"),
-        lmn("p", {
-          class: "meta",
-          do: (el) =>
-            bind(() => {
-              el.textContent = `Region: ${scope.region} · Density: ${view.dense ? "compact" : "comfortable"}`;
-            }),
-        }),
-        lmn("p", {
-          class: "meta",
-          do: (el) =>
-            bind(() => {
-              el.textContent = `ctx.gesture: pan(${state.x}, ${state.y}) · zoom=${state.zoom.toFixed(2)}x · rot=${state.rot.toFixed(0)}° (drag / pinch / Ctrl+Scroll / dbl-tap reset)`;
-            }),
-        }),
+          h("div", { class: "pane-actions" }, [
+            h(
+              "button",
+              {
+                type: "button",
+                title: "Expand left across Orders Rail (ctx.expand)",
+                do: on("click", () => expand("left"), { signal }),
+              },
+              "⤢",
+            ),
+            ...makeWindowActions("diff", signal, bind),
+          ]),
+        ]),
+        h("div", { class: "diff-grid" }, [colL, colR]),
       ]);
     };
 
-    const mainTable = ({ lmn, scope, bind }) =>
-      lmn("div", null, [
-        lmn("h3", null, "Morphed Table Widget"),
-        lmn("pre", {
-          class: "table-pre",
-          do: (el) =>
-            bind(() => {
-              el.textContent = JSON.stringify({ region: scope.region, mode: "table" }, null, 2);
-            }),
-        }),
+    // 4. Supervisor Audit Pane (injected as right-hand split via stage.morph role uplift)
+    const auditPane = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, lmn: h, bind, signal },
+    ) => {
+      bindSpatialHost(host, "audit", bind);
+      return h("div", { class: "pane-shell" }, [
+        h("div", { class: "pane-chrome" }, [
+          h("strong", null, "🛡 Supervisor Audit Split"),
+          h("div", { class: "pane-actions" }, makeWindowActions("audit", signal, bind)),
+        ]),
+        h("div", { class: "pane-body" }, [
+          h(
+            "span",
+            { class: "meta" },
+            "Docked dynamically on Role Uplift without remounting surviving panes.",
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "danger",
+              do: on("click", () => stageRef?.kill("diff", "supervisor-halt"), { signal }),
+            },
+            "Kill Sync-Diff Pane",
+          ),
+        ]),
       ]);
+    };
 
-    const sidebarPane = ({ lmn, scope }) =>
-      lmn("div", null, [
-        lmn("h4", null, "Desktop-Only Sidebar"),
-        lmn(
-          "button",
-          {
-            type: "button",
-            do: (btn) =>
-              btn.addEventListener("click", () => {
-                scope.region = scope.region === "id-jkt" ? "sg-sin" : "id-jkt";
+    // 5. Signage View Panes (Branch Queue TV + Regional Weather + Live RSS/Promo Ticker)
+    const queueBoardPane = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        host,
+        lmn: h,
+        state,
+        bind,
+        signal,
+      },
+    ) => {
+      bindSpatialHost(host, "queue", bind);
+      return h("div", { class: "pane-shell" }, [
+        h("div", { class: "pane-chrome" }, [
+          h("strong", null, "📺 Queue & Counter Signage"),
+          h("div", { class: "pane-actions" }, [
+            h(
+              "button",
+              {
+                type: "button",
+                do: on(
+                  "click",
+                  () => {
+                    const nextNum = state.seq + 1;
+                    state.seq = nextNum;
+                    state.current = `A-${String(nextNum).padStart(3, "0")}`;
+                    state.counter = `Counter 0${(nextNum % 4) + 1}`;
+                    state.waiting = [
+                      `A-${String(nextNum + 1).padStart(3, "0")} · Counter 02`,
+                      `B-${String(104 + (nextNum % 9)).padStart(3, "0")} · Priority`,
+                      `A-${String(nextNum + 2).padStart(3, "0")} · Counter 04`,
+                      `C-${String(41 + (nextNum % 7)).padStart(3, "0")} · Pickup`,
+                    ];
+                  },
+                  { signal },
+                ),
+              },
+              "Call Next",
+            ),
+            ...makeWindowActions("queue", signal, bind),
+          ]),
+        ]),
+        h("div", { class: "pane-body" }, [
+          h("div", { class: "q-hero" }, [
+            h("span", { class: "meta" }, "NOW SERVING · TANAH ABANG HUB"),
+            h("div", {
+              class: "q-ticket",
+              do: (el) => bind(() => lmn(el, null, state.current)),
+            }),
+            h("strong", {
+              do: (el) => bind(() => lmn(el, null, `Proceed to ${state.counter}`)),
+            }),
+          ]),
+          h("span", { class: "meta" }, "UPCOMING TICKETS"),
+          h("div", {
+            class: "q-list",
+            do: (box) =>
+              bind(() => {
+                lmn.list(
+                  box,
+                  state.waiting,
+                  (item) => item,
+                  (item) => {
+                    const [code, desk] = String(item).split(" · ");
+                    return h("div", { class: "q-card" }, [
+                      h("strong", null, code),
+                      h("span", { class: "meta" }, desk),
+                    ]);
+                  },
+                );
               }),
-          },
-          "Switch Region Scope",
-        ),
+          }),
+        ]),
       ]);
-
-    // Nested StageSpec inherits `scope` reactively from the parent stage
-    const nestedMetrics = {
-      views: { strip: { a: { index: 0 }, b: { index: 1 } } },
-      panes: {
-        a: { mount: kpiCard("Orders/min", "142") },
-        b: { mount: kpiCard("P95 Latency", "38ms") },
-      },
     };
 
-    const makeSpec = (useTable) => ({
+    const weatherPane = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        host,
+        lmn: h,
+        state,
+        bind,
+        signal,
+      },
+    ) => {
+      bindSpatialHost(host, "weather", bind);
+      return h("div", { class: "pane-shell" }, [
+        h("div", { class: "pane-chrome" }, [
+          h("strong", null, "🌦 Regional Weather & Air Quality"),
+          h("div", { class: "pane-actions" }, makeWindowActions("weather", signal, bind)),
+        ]),
+        h("div", { class: "pane-body" }, [
+          h("div", {
+            class: "wx-grid",
+            do: (box) =>
+              bind(() => {
+                lmn.list(
+                  box,
+                  state.cities,
+                  (c) => c.city,
+                  (c) =>
+                    h("div", { class: "wx-city" }, [
+                      h("small", { class: "meta" }, c.city),
+                      h("div", { class: "wx-temp" }, `${c.temp}°C`),
+                      h("small", { class: "meta" }, c.cond),
+                    ]),
+                  (el, c) => {
+                    const kids = el.children;
+                    if (kids[1]) kids[1].textContent = `${c.temp}°C`;
+                    if (kids[2]) kids[2].textContent = c.cond;
+                  },
+                );
+              }),
+          }),
+        ]),
+      ]);
+    };
+
+    const rssPromoPane = (
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        host,
+        lmn: h,
+        state,
+        bind,
+        signal,
+      },
+    ) => {
+      bindSpatialHost(host, "rss", bind);
+      return h("div", { class: "pane-shell" }, [
+        h("div", { class: "pane-chrome" }, [
+          h("strong", null, "📰 Live RSS & Promotional Bulletin"),
+          h("div", { class: "pane-actions" }, makeWindowActions("rss", signal, bind)),
+        ]),
+        h("div", { class: "pane-body" }, [
+          h("div", {
+            class: "rss-feed",
+            do: (box) =>
+              bind(() => {
+                lmn.list(
+                  box,
+                  state.items,
+                  (it) => it.tag + it.headline,
+                  (it) =>
+                    h("div", { class: "rss-item" }, [
+                      h("small", { class: "meta" }, `${it.tag} · ${it.time}`),
+                      h("strong", null, it.headline),
+                    ]),
+                );
+              }),
+          }),
+        ]),
+      ]);
+    };
+
+    const MOUNTS = {
+      rail: railPane,
+      formA: makeFormPane("formA", "Primary"),
+      formB: makeFormPane("formB", "Forked"),
+      diff: syncDiffPane,
+      audit: auditPane,
+      queue: queueBoardPane,
+      weather: weatherPane,
+      rss: rssPromoPane,
+    };
+
+    const RSS_POOL = [
+      {
+        tag: "PROMO",
+        headline: "QRIS 0% MDR Settlement for Micro-Merchants Extended",
+        time: "just now",
+      },
+      {
+        tag: "RSS/OPS",
+        headline: "Jakarta Edge Gateway p95 Latency Holding at 14ms",
+        time: "1m ago",
+      },
+      {
+        tag: "FINANCE",
+        headline: "Instant IDR Payout Window Open 24/7 Across BI-FAST",
+        time: "3m ago",
+      },
+      {
+        tag: "PROMO",
+        headline: "Bundle Loyalty Points 2x Multiplier Every Weekday Morning",
+        time: "6m ago",
+      },
+      {
+        tag: "RSS/NEWS",
+        headline: "Local-First POS Sync Verified Offline for 72 Hours",
+        time: "9m ago",
+      },
+    ];
+
+    const buildSpec = () => ({
       views: {
-        compact: { main: { index: 0, dense: true }, metrics: { index: 1 } },
-        wide: {
-          main: { index: 0, dense: false },
-          sidebar: { index: 1 },
-          metrics: { index: 2 },
+        // 1. /shape/-style flush tiled splits with draggable 1px sashes
+        workbench: {
+          rail: { index: 0 },
+          formA: { index: 1, split: "right", of: "rail", ratio: 0.2, min: 170 },
+          diff: { index: 2, split: "down", of: "formA", ratio: 0.54, min: 150 },
+          ...(wm.forked
+            ? { formB: { index: 3, split: "right", of: "formA", ratio: 0.5, min: 220 } }
+            : {}),
+          ...(wm.role === "supervisor"
+            ? { audit: { index: 4, split: "down", of: "rail", ratio: 0.65, min: 140 } }
+            : {}),
+        },
+        // 2. Signage / Queue TV + Weather + RSS Feed (tiled 3-zone display inheriting theme)
+        signage: {
+          queue: { index: 0 },
+          weather: { index: 1, split: "right", of: "queue", ratio: 0.56, min: 240 },
+          rss: { index: 2, split: "down", of: "weather", ratio: 0.44, min: 160 },
+        },
+        // 3. Classic padded card grid (no `split` -> auto-fit grid!)
+        kiosk: {
+          queue: { index: 0 },
+          weather: { index: 1 },
+          rss: { index: 2 },
         },
       },
       panes: {
-        main: {
-          mount: useTable ? mainTable : mainSummary,
-          state: { x: 0, y: 0, zoom: 1, rot: 0 },
+        rail: { mount: MOUNTS.rail },
+        formA: {
+          mount: MOUNTS.formA,
+          state: { customer: "Alice Santoso", amount: "Rp 1.250.000", dirty: false },
         },
-        sidebar: { mount: sidebarPane },
-        metrics: { mount: nestedMetrics },
+        formB: {
+          mount: MOUNTS.formB,
+          state: { customer: "Bob Wijaya", amount: "Rp 3.480.000", dirty: true },
+        },
+        diff: { mount: MOUNTS.diff },
+        audit: { mount: MOUNTS.audit },
+        queue: {
+          mount: MOUNTS.queue,
+          state: {
+            seq: 42,
+            current: "A-042",
+            counter: "Counter 03",
+            waiting: [
+              "A-043 · Counter 02",
+              "B-107 · Priority",
+              "A-044 · Counter 04",
+              "C-046 · Pickup",
+            ],
+          },
+        },
+        weather: {
+          mount: MOUNTS.weather,
+          state: {
+            cities: [
+              { city: "Central Jakarta", temp: 31, cond: "Scattered Clouds · AQI 68" },
+              { city: "Bandung", temp: 24, cond: "Light Rain · AQI 42" },
+              { city: "Surabaya", temp: 33, cond: "Sunny · AQI 58" },
+            ],
+          },
+        },
+        rss: {
+          mount: MOUNTS.rss,
+          state: { items: RSS_POOL.slice(0, 4) },
+        },
       },
     });
 
     const stage = lay(
-      makeSpec(false),
-      {},
+      buildSpec(),
       {
-        view: window.innerWidth >= 760 ? "wide" : "compact",
-        scope: { region: "id-jkt" },
-        lanes: true,
+        // Auto-hibernate signage tickers automatically when viewing `workbench`!
+        queue: ar(
+          ({ state }) => {
+            const nextNum = state.seq + 1;
+            return {
+              seq: nextNum,
+              current: `A-${String(nextNum).padStart(3, "0")}`,
+              counter: `Counter 0${(nextNum % 4) + 1}`,
+              waiting: [
+                `A-${String(nextNum + 1).padStart(3, "0")} · Counter 02`,
+                `B-${String(104 + (nextNum % 9)).padStart(3, "0")} · Priority`,
+                `A-${String(nextNum + 2).padStart(3, "0")} · Counter 04`,
+                `C-${String(41 + (nextNum % 7)).padStart(3, "0")} · Pickup`,
+              ],
+            };
+          },
+          { every: 4500, immediate: false },
+        ),
+        rss: ar(
+          ({ status }) => {
+            const shift = status.tick % RSS_POOL.length;
+            const rotated = [...RSS_POOL.slice(shift), ...RSS_POOL.slice(0, shift)].slice(0, 4);
+            return { items: rotated };
+          },
+          { every: 3500, immediate: false },
+        ),
+      },
+      {
+        view: "workbench",
+        scope: { orderId: "ORD-8841" },
+        fit: "viewport",
         transitions: true,
         announce: true,
       },
     );
+    stageRef = stage;
 
-    document.getElementById("app").replaceChildren(stage);
+    lmn("#app", null, [stage]);
 
-    // Live reactive stage.inspect() HUD (samples raw counters every 250ms)
-    const hud = document.getElementById("hud");
-    const snap = stage.inspect({ every: 250 });
+    const trayEl = lmn("#tray");
+    const snap = stage.inspect({ every: 200 });
+
     op.bind(() => {
+      lmn("#bus-tag", null, wm.lastBus);
+      const minIds = Object.entries(wm.minimized)
+        .filter(([, v]) => v)
+        .map(([k]) => k);
+
+      lmn.list(
+        trayEl,
+        minIds,
+        (id) => id,
+        (id) =>
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: on("click", () => {
+                const next = { ...wm.minimized };
+                delete next[id];
+                wm.minimized = next;
+              }),
+            },
+            `▲ Restore ${id}`,
+          ),
+      );
+
       const c = snap.counts;
-      const panes = snap.panes
-        .map(
-          (p) =>
-            `${p.id}:${p.killed ? `killed(${p.killReason})` : p.visible ? p.phase : "hibernated"}`,
-        )
-        .join(", ");
-      hud.textContent =
-        `[stage.inspect] view=${snap.view} | mounted=${c.mounted}/${c.total} ` +
-        `(visible=${c.visible}, hibernated=${c.hibernated}, killed=${c.killed}) | ` +
-        `RO=${snap.observers.resize ? "on" : "off"} IO=${snap.observers.intersection ? "on" : "off"} | ` +
-        `panes=[${panes}]`;
+      const sashCount = stage.querySelectorAll(":scope > [data-lay-sash]").length;
+      lmn(
+        "#hud",
+        null,
+        `[lay] view=${snap.view} (tiled=${stage.dataset.tiled === "true"}, sashes=${sashCount}) · ` +
+          `role=${wm.role} · mounted=${c.mounted} (visible=${c.visible}, hibernated=${c.hibernated}, killed=${c.killed}) · ` +
+          `forms=${wm.absorbed ? `tabs(${wm.activeFormTab})` : wm.forked ? "split" : "single"}`,
+      );
     });
 
-    let swapped = false;
-    document.getElementById("btn-view").addEventListener("click", () => {
-      stage.view = stage.view === "wide" ? "compact" : "wide";
-      document.getElementById("status-tag").textContent = `active view: ${stage.view}`;
+    lmn("#sel-view", {
+      do: on("change", (e) => {
+        wm.minimized = {};
+        wm.zoomedId = "";
+        stage.view = /** @type {HTMLSelectElement} */ (e.target).value;
+      }),
     });
-    document.getElementById("btn-swap").addEventListener("click", () => {
-      swapped = !swapped;
-      stage.morph(makeSpec(swapped));
-      document.getElementById("status-tag").textContent =
-        `morphed main -> ${swapped ? "table" : "summary"}`;
+    lmn("#sel-role", {
+      do: on("change", (e) => {
+        wm.role = /** @type {HTMLSelectElement} */ (e.target).value;
+        stage.morph(buildSpec());
+      }),
     });
-    document.getElementById("btn-kill").addEventListener("click", () => {
-      stage.kill("main", "operator-halt");
-      document.getElementById("status-tag").textContent = "killed main (click Morph to revive)";
+    lmn("#btn-fork", {
+      do: on("click", () => {
+        wm.forked = !wm.forked;
+        if (!wm.forked) {
+          wm.absorbed = false;
+          wm.freeFormB = false;
+        }
+        stage.morph(buildSpec());
+      }),
+    });
+    lmn("#btn-absorb", {
+      do: on("click", () => {
+        if (!wm.forked) {
+          wm.forked = true;
+          stage.morph(buildSpec());
+        }
+        wm.freeFormB = false;
+        wm.absorbed = !wm.absorbed;
+      }),
+    });
+    lmn("#btn-free", {
+      do: on("click", () => {
+        if (!wm.forked) {
+          wm.forked = true;
+          stage.morph(buildSpec());
+        }
+        wm.absorbed = false;
+        wm.freeFormB = !wm.freeFormB;
+      }),
     });
     </script>
   </body>

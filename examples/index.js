@@ -1,4 +1,41 @@
 // @ts-check
+import { lmn } from "../src/dom.js";
+
+/**
+ * Composable `do` helper for `lmn(target, { do: on("click", fn, { signal }) })`
+ * or multi-event maps `on({ input: fnA, blur: fnB }, { signal })`.
+ * @template {Element} [T=HTMLElement]
+ * @param {string | Record<string, (ev: any) => void>} typeOrMap
+ * @param {((ev: any) => void) | AddEventListenerOptions} [handlerOrOpts]
+ * @param {AddEventListenerOptions} [opts]
+ * @returns {(el: T) => void}
+ */
+export function on(typeOrMap, handlerOrOpts, opts) {
+  return (el) => {
+    if (typeof typeOrMap === "string") {
+      if (typeof handlerOrOpts === "function") {
+        el.addEventListener(typeOrMap, handlerOrOpts, opts);
+      }
+      return;
+    }
+    const mapOpts = typeof handlerOrOpts === "object" ? handlerOrOpts : undefined;
+    for (const [ev, fn] of Object.entries(typeOrMap)) {
+      el.addEventListener(ev, fn, mapOpts);
+    }
+  };
+}
+
+/**
+ * Compose multiple `do(el, targets)` callbacks on a single `lmn()` call.
+ * @template {Element} [T=HTMLElement]
+ * @param {Array<(el: T, targets: import("../src/dom.d.ts").LmnTargets<T>) => unknown>} fns
+ * @returns {(el: T, targets: import("../src/dom.d.ts").LmnTargets<T>) => void}
+ */
+export function compose(...fns) {
+  return (el, targets) => {
+    for (let i = 0; i < fns.length; i += 1) fns[i](el, targets);
+  };
+}
 
 /** @type {ReadonlyArray<{ file: string, slug: string, label: string, title: string, sub: string }>} */
 const PAGES = [
@@ -42,14 +79,14 @@ const PAGES = [
     slug: "layar-lay",
     label: "layar-lay",
     title: "layar / lay",
-    sub: "Mobile-first CSS --lay-view morphing, stage.morph(), kill() & inspect().",
+    sub: "Flat-DOM spatial stage: rails, tabs, fork/absorb, sibling free windows, sync-diff & role morph.",
   },
   {
     file: "layar-ar.html",
     slug: "layar-ar",
     label: "layar-ar",
     title: "layar / ar",
-    sub: "Reactive polling, AsyncIterable streaming, ar.limit(2) & dangling url/chart extensions.",
+    sub: "Async lifecycler, ar.limit() pool governor, scanline preemption, fault backoff & two-way URL sync.",
   },
   {
     file: "davis-da.html",
@@ -104,7 +141,7 @@ document.body.insertAdjacentHTML(
     <nav class="ex-nav">
       <a class="ex-brand" href="./index.html">lmnop v0.5.0</a>
       <div class="ex-links">${links}</div>
-      <fieldset class="ex-theme" aria-label="Theme">${radios}</fieldset>
+      <fieldset id="ex-theme" class="ex-theme" aria-label="Theme">${radios}</fieldset>
     </nav>
     <div class="ex-hero">
       <h1>${escHtml(current.title)}</h1>
@@ -113,10 +150,12 @@ document.body.insertAdjacentHTML(
   </header>`,
 );
 
-document.querySelector(".ex-theme")?.addEventListener("change", (ev) => {
-  const input = /** @type {HTMLInputElement} */ (ev.target);
-  if (!input?.value) return;
-  document.body.dataset.theme = input.value;
-  localStorage.setItem("lmnop-theme", input.value);
-  window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
+lmn("#ex-theme", {
+  do: on("change", (ev) => {
+    const input = /** @type {HTMLInputElement} */ (ev.target);
+    if (!input?.value) return;
+    document.body.dataset.theme = input.value;
+    localStorage.setItem("lmnop-theme", input.value);
+    window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
+  }),
 });
