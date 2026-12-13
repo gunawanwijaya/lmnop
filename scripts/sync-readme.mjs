@@ -240,7 +240,7 @@ function generateRepoFragments() {
 
   /** @type {Array<[string, string[]]>} */
   const defGroups = [
-    ["doc-definitions-lmnop.md", ["src/dom.d.ts", "src/op.d.ts", "src/ssr.d.ts"]],
+    ["doc-definitions-lmnop.md", ["src/dom.d.ts", "src/op.d.ts", "src/ssr.d.ts", "src/a11y.d.ts"]],
     ["doc-definitions-layar.md", ["layar/src/layar.d.ts"]],
     ["doc-definitions-davis.md", ["davis/src/davis.d.ts"]],
   ];

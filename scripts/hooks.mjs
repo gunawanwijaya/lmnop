@@ -86,11 +86,16 @@ export function verifyExertRules(stagedOnly = false) {
   }
 
   // Layer 1 (Kernel): lmn & op are zero-import; dom & ssr may import ./lmn.js only; 0 Node builtins
-  for (const mod of ["src/lmn.js", "src/dom.js", "src/op.js", "src/ssr.js"]) {
+  for (const mod of ["src/lmn.js", "src/dom.js", "src/op.js", "src/ssr.js", "src/a11y.js"]) {
     const code = readFileSync(resolve(ROOT, mod), "utf8");
-    const allowCore = mod === "src/dom.js" || mod === "src/ssr.js";
+    const allowCore = (mod === "src/dom.js" || mod === "src/ssr.js") && true;
+    const allowOp = mod === "src/a11y.js";
     for (const m of code.matchAll(/^\s*import\s+.*from\s+["']([^"']+)["']/gm)) {
-      if (!allowCore || m[1] !== "./lmn.js") {
+      if (
+        (allowCore && m[1] !== "./lmn.js") ||
+        (allowOp && m[1] !== "./op.js") ||
+        (!allowCore && !allowOp)
+      ) {
         throw new Error(`[X01] Disallowed import "${m[1]}" inside kernel ${mod}.`);
       }
     }

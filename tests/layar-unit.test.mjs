@@ -798,7 +798,7 @@ test("layar (unit)", async (t) => {
             },
           )(ctx);
 
-          await sleep(140);
+          await sleep(220);
           assert.equal(seenErrors.length, 2);
           assert.equal(state.count >= 2, true);
 

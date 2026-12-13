@@ -54,7 +54,11 @@
       "default": "./davis/src/vis.js"
     },
     "./schemas/layar.v1.json": "./schemas/layar.v1.json",
-    "./schemas/davis.v1.json": "./schemas/davis.v1.json"
+    "./schemas/davis.v1.json": "./schemas/davis.v1.json",
+    "./a11y": {
+      "types": "./src/a11y.d.ts",
+      "import": "./src/a11y.js"
+    }
   },
   "files": [
     "src",

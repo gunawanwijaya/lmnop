@@ -1,8 +1,8 @@
 # layar (`lay` + `ar`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Spatial%20Stage-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-3.07KB%20lay%20%7C%201.94KB%20ar%20%7C%204.67KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)
-[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-99.7%25%20lay%20%7C%20%3E%3D95%25%20ar-brightgreen)](../QUALITY.md)
+[![Brotli](https://img.shields.io/badge/brotli-3.66KB%20lay%20%7C%201.94KB%20ar%20%7C%205.23KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-97.0%25%20lay%20%7C%20%3E%3D95%25%20ar-brightgreen)](../QUALITY.md)
 [![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20(0%20external)-blue)](#why-layar-philosophy--kernel-dependencies)
 
 Synchronous multi-view spatial screen stage (`lmnop/lay`) and zero-DOM attention-aware job scheduler (`lmnop/ar`), exported together from `lmnop/layar`.
@@ -39,9 +39,9 @@ Synchronous multi-view spatial screen stage (`lmnop/lay`) and zero-DOM attention
 
 | Module                   | Runtime Realm                           | Kernel Imports (`src/`)   | Peer Imports (`lay` <-> `ar`) | Brotli Q11 (Budget)           | V8 Coverage (Lines / Branches / Funcs) |
 | :----------------------- | :-------------------------------------- | :------------------------ | :---------------------------- | :---------------------------- | :------------------------------------- |
-| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js` | **`0`**                       | **`3,066 B`** (`<= 7,800 B`)  | **`99.67%`** / `92.96%` / `100.00%`    |
+| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js` | **`0`**                       | **`3,657 B`** (`<= 7,800 B`)  | **`97.03%`** / `92.23%` / `100.00%`    |
 | **`lmnop/ar`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM) | **`0`**                       | **`1,937 B`** (`<= 6,900 B`)  | `>= 95%`                               |
-| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`        | Barrel only                   | **`4,669 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
+| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`        | Barrel only                   | **`5,232 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
 | **`extensions/layar/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `ctx`)  | **`0`**                       | ~`0.6–1.2 KB` each            | Verified in `layar-unit.test.mjs`      |
 
 Cross-module handshakes (`lay` <-> `ar` refresh, viewport wake, and `inspect()` telemetry) use global symbols (`Symbol.for("layar.onRefresh")`, `Symbol.for("layar.wake")`, `Symbol.for("lmnop.inspect")`) so either module can be consumed independently.
@@ -302,7 +302,7 @@ Dangling extensions live outside the npm tarball (`"files": ["src", "layar/src",
 | :----------------------------------- | ---------: | --------: | ------------: | ------------: | :------------------------------------- |
 | `lmnop/lay` (`layar/src/lay.js`)     |  `8,375 B` | `3,394 B` | **`3,066 B`** |  `<= 7,800 B` | `99.67%` / `92.96%` / `100.00%` (CDP)  |
 | `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` | `2,126 B` | **`1,937 B`** |  `<= 6,900 B` | `97.66%` / `91.77%` / `100.00%` (Node) |
-| `lmnop/layar` (`layar/src/layar.js`) | `13,028 B` | `5,180 B` | **`4,669 B`** | `<= 13,200 B` | Combined barrel (`lay` + `ar`)         |
+| `lmnop/layar` (`layar/src/layar.js`) | `14,840 B` | `5,794 B` | **`5,232 B`** | `<= 13,200 B` | Combined barrel (`lay` + `ar`)         |
 
 Full cross-suite ledger lives in [`../QUALITY.md`](../QUALITY.md).
 

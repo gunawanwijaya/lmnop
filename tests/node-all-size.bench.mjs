@@ -31,6 +31,7 @@ const externalKernelPlugin = {
 const ENTRIES = [
   { name: "dom", label: "`lmnop/dom` (`src/dom.js`)", entry: "src/dom.js", budget: 6600 },
   { name: "op", label: "`lmnop/op` (`src/op.js`)", entry: "src/op.js", budget: 5700, stage: false },
+  { name: "a11y", label: "a11y (src/a11y.js)", entry: "src/a11y.js", budget: 4500 },
   {
     name: "lmnop",
     label: "`lmnop` (`src/lmnop.js`)",

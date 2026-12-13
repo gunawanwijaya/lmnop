@@ -1,4 +1,5 @@
 // @ts-check
+import { defineElement, watch } from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
 import { op } from "../../src/op.js";
 
@@ -111,29 +112,6 @@ function mergeSpecs(list) {
   return merged;
 }
 
-function ensureCustomElement() {
-  if (globalThis.customElements.get("lay-ar")) return;
-  class LayArElement extends HTMLElement {
-    /** @type {(() => void) | null} */
-    _teardown = null;
-    _detaching = false;
-
-    connectedCallback() {
-      this._detaching = false;
-    }
-
-    disconnectedCallback() {
-      this._detaching = true;
-      queueMicrotask(() => {
-        if (this._detaching && !this.isConnected) {
-          this._teardown?.();
-        }
-      });
-    }
-  }
-  globalThis.customElements.define("lay-ar", LayArElement);
-}
-
 /** @param {HTMLElement} host @param {number | undefined} idx */
 function applyOrder(host, idx) {
   if (typeof idx === "number") host.style.order = String(idx);
@@ -187,6 +165,31 @@ function countPaneAnimations(host) {
 }
 
 /**
+ * Collect child elements inside a pane host that implement `[Symbol.for("lmnop.inspect")]`.
+ * @param {HTMLElement} host
+ * @param {Record<string, unknown>} engines
+ */
+function collectHostInspectors(host, engines) {
+  const candidates = host.querySelectorAll("*");
+  let visIdx = 0;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const fn = /** @type {Record<symbol, unknown>} */ (/** @type {unknown} */ (candidates[i]))[
+      ON_INSPECT
+    ];
+    if (typeof fn === "function") {
+      const key =
+        candidates[i].tagName.toLowerCase() === "da-vis"
+          ? visIdx === 0
+            ? "vis"
+            : `vis#${visIdx}`
+          : `${candidates[i].tagName.toLowerCase()}#${i}`;
+      if (candidates[i].tagName.toLowerCase() === "da-vis") visIdx += 1;
+      engines[key] = fn();
+    }
+  }
+}
+
+/**
  * @template {Record<string, any>} [TScope=Record<string, any>]
  * @param {import("./layar.d.ts").StageSpec | ReadonlyArray<import("./layar.d.ts").StageSpec>} sources
  * @param {import("./layar.d.ts").StageWiring<TScope>} [wiring]
@@ -196,7 +199,7 @@ function countPaneAnimations(host) {
  * @returns {import("./layar.d.ts").Stage<TScope>}
  */
 export function lay(sources, wiring = {}, options = {}) {
-  ensureCustomElement();
+  defineElement("lay-ar");
   const srcList = Array.isArray(sources) ? sources : [sources];
   let spec = mergeSpecs(srcList);
 
@@ -231,6 +234,7 @@ export function lay(sources, wiring = {}, options = {}) {
   let visibleCount = 0;
   let hibernatedCount = 0;
   let killedCount = 0;
+  let ioActive = false;
 
   /**
    * @typedef {{
@@ -247,46 +251,16 @@ export function lay(sources, wiring = {}, options = {}) {
    *   refreshers: Set<() => Promise<void>> | null,
    *   wakeListeners: Set<(visible: boolean) => void> | null,
    *   inspectors: Map<string, () => unknown> | null,
+   *   unwatch: (() => void) | null,
    *   refresh: () => Promise<void>,
    * }} MountedPane
    */
 
   /** @type {Map<string, MountedPane>} */
   const mounted = new Map();
-  /** @type {WeakMap<Element, MountedPane>} */
-  const hostToPane = new WeakMap();
 
   /** @type {ResizeObserver | null} */
   let ro = null;
-  /** @type {IntersectionObserver | null} */
-  let io = null;
-
-  const ensureIntersectionObserver = () => {
-    if (io || typeof IntersectionObserver !== "function") return;
-    io = new IntersectionObserver((entries) => {
-      for (let i = 0; i < entries.length; i += 1) {
-        const rec = entries[i];
-        const entry = hostToPane.get(rec.target);
-        if (!entry || entry.killed || entry.ctrl.signal.aborted) continue;
-        const nextVis = rec.isIntersecting;
-        if (nextVis === entry.visible) continue;
-        entry.visible = nextVis;
-        if (nextVis) {
-          visibleCount += 1;
-          hibernatedCount = Math.max(0, hibernatedCount - 1);
-        } else {
-          visibleCount = Math.max(0, visibleCount - 1);
-          hibernatedCount += 1;
-        }
-        entry.host.dataset.visible = String(nextVis);
-        if (entry.visState) entry.visState.v = nextVis;
-        setPaneAnimations(entry.host, !nextVis);
-        if (entry.wakeListeners) {
-          for (const fn of entry.wakeListeners) fn(nextVis);
-        }
-      }
-    });
-  };
 
   const syncResizeObserver = () => {
     const multiView = Object.keys(spec.views).length > 1;
@@ -306,8 +280,8 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /** @param {MountedPane} entry */
   const teardownEntry = (entry) => {
-    io?.unobserve(entry.host);
-    hostToPane.delete(entry.host);
+    entry.unwatch?.();
+    entry.unwatch = null;
     if (entry.killed) killedCount = Math.max(0, killedCount - 1);
     else if (entry.visible) visibleCount = Math.max(0, visibleCount - 1);
     else hibernatedCount = Math.max(0, hibernatedCount - 1);
@@ -380,6 +354,7 @@ export function lay(sources, wiring = {}, options = {}) {
       refreshers: null,
       wakeListeners: null,
       inspectors: null,
+      unwatch: null,
       refresh: async () => {
         if (!entry.refreshers || entry.refreshers.size === 0) return;
         await Promise.all([...entry.refreshers].map((fn) => fn()));
@@ -387,10 +362,35 @@ export function lay(sources, wiring = {}, options = {}) {
     };
 
     mounted.set(paneId, entry);
-    hostToPane.set(host, entry);
     visibleCount += 1;
-    ensureIntersectionObserver();
-    io?.observe(host);
+    if (typeof IntersectionObserver === "function") ioActive = true;
+
+    let firstWatch = true;
+    entry.unwatch = watch(
+      host,
+      ({ visible: nextVis }) => {
+        if (firstWatch) {
+          firstWatch = false;
+          return;
+        }
+        if (entry.killed || entry.ctrl.signal.aborted || nextVis === entry.visible) return;
+        entry.visible = nextVis;
+        if (nextVis) {
+          visibleCount += 1;
+          hibernatedCount = Math.max(0, hibernatedCount - 1);
+        } else {
+          visibleCount = Math.max(0, visibleCount - 1);
+          hibernatedCount += 1;
+        }
+        entry.host.dataset.visible = String(nextVis);
+        if (entry.visState) entry.visState.v = nextVis;
+        setPaneAnimations(entry.host, !nextVis);
+        if (entry.wakeListeners) {
+          for (const fn of entry.wakeListeners) fn(nextVis);
+        }
+      },
+      { signal },
+    );
 
     const bind = makeScopedBind(signal);
     const computed = makeScopedComputed(signal);
@@ -512,6 +512,7 @@ export function lay(sources, wiring = {}, options = {}) {
       if (entry.inspectors) {
         for (const [name, fn] of entry.inspectors) engines[name] = fn();
       }
+      collectHostInspectors(entry.host, engines);
       panes.push({
         id: entry.id,
         phase: entry.killed ? "killed" : (entry.statusBag?.phase ?? "idle"),
@@ -535,7 +536,7 @@ export function lay(sources, wiring = {}, options = {}) {
       },
       observers: {
         resize: ro !== null,
-        intersection: io !== null,
+        intersection: ioActive,
       },
       panes,
     };
@@ -545,10 +546,6 @@ export function lay(sources, wiring = {}, options = {}) {
     if (ro) {
       ro.disconnect();
       ro = null;
-    }
-    if (io) {
-      io.disconnect();
-      io = null;
     }
     for (const entry of mounted.values()) {
       teardownEntry(entry);
