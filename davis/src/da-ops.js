@@ -417,7 +417,14 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
     if (seen.has(id)) return;
     seen.add(id);
     const n = nodes[id];
-    const ups = n.op === "source" ? [] : n.op === "mux" || n.op === "concat" ? n.from : [n.from];
+    const ups =
+      n.op === "source"
+        ? []
+        : n.op === "mux" || n.op === "concat"
+          ? n.from
+          : n.op === "join"
+            ? [n.from, n.right]
+            : [n.from];
     for (const u of ups) {
       degree[u] = (degree[u] ?? 0) + 1;
       countEdges(u);
@@ -963,6 +970,103 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
 
           for (let i = 0; i < totalRows; i += ctx.batchRows) {
             yield gatherRows(merged, perm.subarray(i, Math.min(totalRows, i + ctx.batchRows)));
+          }
+        },
+      };
+    }
+
+    if (node.op === "join") {
+      const leftStream = resolveStream(node.from);
+      const rightStream = resolveStream(node.right);
+      const how = node.how === "left" ? "left" : "inner";
+      const leftKey = Array.isArray(node.on) ? node.on[0] : node.on;
+      const rightKey = Array.isArray(node.on) ? node.on[1] : node.on;
+      const selectCols = Array.isArray(node.select) ? node.select : null;
+      const maxRightRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
+
+      return {
+        async *[Symbol.asyncIterator]() {
+          /** @type {Array<Record<string, unknown>>} */
+          const rightRows = [];
+          for await (const rBatch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+            rightStream
+          )) {
+            if (ctx.signal.aborted) return;
+            for (let r = 0; r < rBatch.rows; r += 1) {
+              if (rightRows.length + 1 > maxRightRows) {
+                throw new RangeError(
+                  `da.join: right side exceeded maxRamBytes row cap (${maxRightRows})`,
+                );
+              }
+              /** @type {Record<string, unknown>} */
+              const row = Object.create(null);
+              for (const [k, col] of Object.entries(rBatch.cols)) {
+                if (!UNSAFE_KEYS.has(k)) {
+                  row[k] = isValidAt(col, r) ? col.data[r] : null;
+                }
+              }
+              rightRows.push(row);
+            }
+          }
+
+          /** @type {Map<string, Array<Record<string, unknown>>>} */
+          const index = new Map();
+          for (const rr of rightRows) {
+            const kv = rr[rightKey];
+            if (kv === null || kv === undefined) continue;
+            const ks = encodeGroupKey([kv]);
+            let bucket = index.get(ks);
+            if (!bucket) {
+              bucket = [];
+              index.set(ks, bucket);
+            }
+            bucket.push(rr);
+          }
+
+          for await (const lBatch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+            leftStream
+          )) {
+            if (ctx.signal.aborted) return;
+            /** @type {Array<Record<string, unknown>>} */
+            const joinedRows = [];
+            for (let r = 0; r < lBatch.rows; r += 1) {
+              /** @type {Record<string, unknown>} */
+              const lRow = Object.create(null);
+              for (const [k, col] of Object.entries(lBatch.cols)) {
+                if (!UNSAFE_KEYS.has(k)) {
+                  lRow[k] = isValidAt(col, r) ? col.data[r] : null;
+                }
+              }
+              const lv = lRow[leftKey];
+              const matches =
+                lv !== null && lv !== undefined ? index.get(encodeGroupKey([lv])) : undefined;
+
+              if (matches && matches.length > 0) {
+                for (const rRow of matches) {
+                  /** @type {Record<string, unknown>} */
+                  const merged = Object.assign(Object.create(null), rRow, lRow);
+                  joinedRows.push(merged);
+                }
+              } else if (how === "left") {
+                joinedRows.push(lRow);
+              }
+            }
+
+            if (joinedRows.length > 0) {
+              if (!selectCols) {
+                yield rowsToBatch(joinedRows);
+              } else {
+                const projected = joinedRows.map((jr) => {
+                  /** @type {Record<string, unknown>} */
+                  const out = Object.create(null);
+                  for (const c of selectCols) {
+                    if (!UNSAFE_KEYS.has(c)) out[c] = jr[c] ?? null;
+                  }
+                  return out;
+                });
+                yield rowsToBatch(projected);
+              }
+            }
           }
         },
       };

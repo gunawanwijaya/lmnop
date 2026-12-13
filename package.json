@@ -82,10 +82,11 @@
     "bench:layar": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/layar-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "bench:davis": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test tests/davis-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "bench:all": "npm run size && npm run bench && npm run sync",
-    "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run verify",
+    "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run sync && npm run verify",
     "actions:pin": "node scripts/check-actions.mjs --write",
     "actions:check": "node scripts/check-actions.mjs",
-    "ci": "npm run actions:check && npm run check && npm run bench"
+    "ci": "npm run actions:check && npm run check && npm run bench",
+    "build:css": "node scripts/build-css.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

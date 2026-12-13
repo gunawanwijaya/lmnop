@@ -81,6 +81,18 @@ const ENTRIES = [
     budget: 114000,
     stage: true,
   },
+  {
+    name: "layar",
+    label: "`lmnop/layar.css` (`layar/styles/layar.css`)",
+    entry: "layar/styles/layar.css",
+    budget: 2000,
+  },
+  {
+    name: "davis",
+    label: "`lmnop/davis.css` (`davis/styles/davis.css`)",
+    entry: "davis/styles/davis.css",
+    budget: 2000,
+  },
 ];
 
 /** @type {Array<Record<string, string>>} */
@@ -89,16 +101,21 @@ const cliRows = [];
 const mdRows = [];
 
 for (const item of ENTRIES) {
-  const outfile = resolve(bundleDir, `${item.name}.min.js`);
+  const isCss = item.entry.endsWith(".css");
+  const outfile = resolve(bundleDir, `${item.name}.${isCss ? "min.css" : "min.js"}`);
   await build({
     entryPoints: [item.entry],
     outfile,
     bundle: true,
     minify: true,
     sourcemap: "external",
-    format: "esm",
-    target: "esnext",
-    plugins: item.stage ? [externalKernelPlugin] : [],
+    ...(isCss
+      ? { loader: { ".css": "css" } }
+      : {
+          format: "esm",
+          target: "esnext",
+          plugins: item.stage ? [externalKernelPlugin] : [],
+        }),
   });
 
   const jsBuf = readFileSync(outfile);

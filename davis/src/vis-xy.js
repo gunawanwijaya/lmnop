@@ -3,6 +3,23 @@ import { lmn } from "../../src/dom.js";
 import { bisectNearest, fmtTick, niceAxis } from "./vis-store.js";
 
 const TAU = Math.PI * 2;
+const SERIES_PALETTE = ["#38bdf8", "#34d399", "#f472b6", "#c084fc", "#fb923c", "#22d3ee"];
+
+/**
+ * Resolve CSS custom property or fallback for theme-aware chart strokes/text.
+ * @param {Element | null | undefined} target
+ * @param {string} prop
+ * @param {string} fallback
+ */
+export function resolveVisThemeColor(target, prop, fallback) {
+  if (typeof document === "undefined" || typeof getComputedStyle !== "function") {
+    return fallback;
+  }
+  const el = target ?? document.documentElement;
+  if (!el) return fallback;
+  const val = getComputedStyle(el).getPropertyValue(prop).trim();
+  return val || fallback;
+}
 
 /**
  * Compute active viewport window, visible slice, and Y axis scale for XY & candle modes.
@@ -120,15 +137,22 @@ export function computeXyViewport(p) {
 
 /** @param {any} g @returns {Element[]} */
 export function buildXySvg(g) {
+  const th = g.theme ?? {};
+  const gridStroke = th.grid ?? "rgba(148,163,184,0.15)";
+  const axisFill = th.muted ?? "#94a3b8";
+  const accent = th.accent ?? "#38bdf8";
+  const ink = th.ink ?? "#f8fafc";
+  const scrubStroke = th.scrub ?? "#fbbf24";
+
   /** @type {Element[]} */
   const nodes = [];
   for (const tv of g.yb.ticks) {
     const py = Number(g.sy(tv).toFixed(1));
     nodes.push(
-      lmn("line", { x1: g.x0, y1: py, x2: g.x1, y2: py, stroke: "rgba(148,163,184,0.15)" }),
+      lmn("line", { x1: g.x0, y1: py, x2: g.x1, y2: py, stroke: gridStroke }),
       lmn(
         "text",
-        { x: g.x0 - 5, y: py + 3.5, fill: "#94a3b8", "font-size": 10, "text-anchor": "end" },
+        { x: g.x0 - 5, y: py + 3.5, fill: axisFill, "font-size": 10, "text-anchor": "end" },
         fmtTick(tv, g.yb.step),
       ),
     );
@@ -143,29 +167,34 @@ export function buildXySvg(g) {
       for (let i = g.visEnd; i >= g.visStart; i -= 1) {
         areaD += `L${g.sx(g.valAt(0, i)).toFixed(1)},${g.sy(g.valAt(1, i)).toFixed(1)}`;
       }
-      nodes.push(lmn("path", { d: `${areaD}Z`, fill: "#38bdf8", opacity: 0.22 }));
+      nodes.push(lmn("path", { d: `${areaD}Z`, fill: accent, opacity: 0.22 }));
     }
-    let lineD = "";
-    let penDown = false;
-    for (let i = g.visStart; i <= g.visEnd; i += 1) {
-      const xv = g.valAt(0, i);
-      const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(1, i);
-      if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
-        penDown = false;
-        continue;
+    const seriesCount = g.mode === "line" && (g.dims ?? 2) > 2 ? g.dims - 1 : 1;
+    for (let sIdx = 0; sIdx < seriesCount; sIdx += 1) {
+      const colIdx = sIdx + 1;
+      const strokeCol = sIdx === 0 ? accent : SERIES_PALETTE[sIdx % SERIES_PALETTE.length];
+      let lineD = "";
+      let penDown = false;
+      for (let i = g.visStart; i <= g.visEnd; i += 1) {
+        const xv = g.valAt(0, i);
+        const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(colIdx, i);
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
+          penDown = false;
+          continue;
+        }
+        lineD += `${penDown ? "L" : "M"}${g.sx(xv).toFixed(1)},${g.sy(yv).toFixed(1)}`;
+        penDown = true;
       }
-      lineD += `${penDown ? "L" : "M"}${g.sx(xv).toFixed(1)},${g.sy(yv).toFixed(1)}`;
-      penDown = true;
+      nodes.push(
+        lmn("path", {
+          d: lineD,
+          fill: "none",
+          stroke: strokeCol,
+          "stroke-width": 1.8,
+          "stroke-linejoin": "round",
+        }),
+      );
     }
-    nodes.push(
-      lmn("path", {
-        d: lineD,
-        fill: "none",
-        stroke: "#38bdf8",
-        "stroke-width": 1.8,
-        "stroke-linejoin": "round",
-      }),
-    );
   } else if (g.mode === "scatter") {
     let dots = "";
     for (let i = 0; i < g.len; i += 1) {
@@ -185,7 +214,7 @@ export function buildXySvg(g) {
           y1: g.sy(slope * g.loX + ic).toFixed(1),
           x2: g.sx(g.hiX).toFixed(1),
           y2: g.sy(slope * g.hiX + ic).toFixed(1),
-          stroke: "#fbbf24",
+          stroke: scrubStroke,
           "stroke-width": 1.6,
           "stroke-dasharray": "5 4",
         }),
@@ -225,7 +254,7 @@ export function buildXySvg(g) {
           y1: g.sy(q2).toFixed(1),
           x2: (cx + bw / 2).toFixed(1),
           y2: g.sy(q2).toFixed(1),
-          stroke: "#f8fafc",
+          stroke: ink,
         }),
       );
     }
@@ -292,16 +321,23 @@ export function buildXySvg(g) {
 
 /** @param {CanvasRenderingContext2D} c @param {any} g */
 export function paintXyCanvas(c, g) {
+  const th = g.theme ?? {};
+  const gridStroke = th.grid ?? "rgba(148,163,184,0.14)";
+  const axisFill = th.muted ?? "#94a3b8";
+  const accent = th.accent ?? "#38bdf8";
+  const ink = th.ink ?? "#f8fafc";
+  const scrubStroke = th.scrub ?? "#fbbf24";
+
   c.font = "10px ui-monospace, system-ui, sans-serif";
   c.textAlign = "right";
   for (const tv of g.yb.ticks) {
     const py = Math.round(g.sy(tv)) + 0.5;
-    c.strokeStyle = "rgba(148,163,184,0.14)";
+    c.strokeStyle = gridStroke;
     c.beginPath();
     c.moveTo(g.x0, py);
     c.lineTo(g.x1, py);
     c.stroke();
-    c.fillStyle = "#94a3b8";
+    c.fillStyle = axisFill;
     c.fillText(fmtTick(tv, g.yb.step), g.x0 - 5, py + 3.5);
   }
 
@@ -315,7 +351,7 @@ export function paintXyCanvas(c, g) {
 
   if ((g.mode === "line" || g.mode === "area") && g.len > 0) {
     if (g.mode === "area") {
-      c.fillStyle = "#38bdf8";
+      c.fillStyle = accent;
       c.globalAlpha = 0.22;
       c.beginPath();
       let lastVisited = g.visStart;
@@ -333,16 +369,28 @@ export function paintXyCanvas(c, g) {
       c.fill();
       c.globalAlpha = 1;
     }
-    c.strokeStyle = "#38bdf8";
-    c.lineWidth = 1.65;
-    c.beginPath();
-    for (let i = g.visStart; i <= g.visEnd; i += stride) {
-      const px = g.sx(g.valAt(0, i));
-      const py = g.sy(g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(1, i));
-      if (i === g.visStart) c.moveTo(px, py);
-      else c.lineTo(px, py);
+    const seriesCount = g.mode === "line" && (g.dims ?? 2) > 2 ? g.dims - 1 : 1;
+    for (let sIdx = 0; sIdx < seriesCount; sIdx += 1) {
+      const colIdx = sIdx + 1;
+      c.strokeStyle = sIdx === 0 ? accent : SERIES_PALETTE[sIdx % SERIES_PALETTE.length];
+      c.lineWidth = 1.65;
+      c.beginPath();
+      let penDown = false;
+      for (let i = g.visStart; i <= g.visEnd; i += stride) {
+        const xv = g.valAt(0, i);
+        const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(colIdx, i);
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
+          penDown = false;
+          continue;
+        }
+        const px = g.sx(xv);
+        const py = g.sy(yv);
+        if (!penDown) c.moveTo(px, py);
+        else c.lineTo(px, py);
+        penDown = true;
+      }
+      c.stroke();
     }
-    c.stroke();
   } else if (g.mode === "scatter" && g.len > 0) {
     const sStride = Math.max(1, Math.floor(g.len / 3500));
     c.fillStyle = "#38bdf8";
@@ -362,7 +410,7 @@ export function paintXyCanvas(c, g) {
     if (r2 >= 0.12) {
       const slope = cxy / m2x;
       const ic = meanY - slope * meanX;
-      c.strokeStyle = "#fbbf24";
+      c.strokeStyle = scrubStroke;
       c.lineWidth = 1.6;
       c.setLineDash([5, 4]);
       c.beginPath();
@@ -392,7 +440,7 @@ export function paintXyCanvas(c, g) {
       c.stroke();
       c.fillStyle = col;
       c.fillRect(cx - bw / 2, top, bw, Math.max(1.5, bot - top));
-      c.strokeStyle = "#f8fafc";
+      c.strokeStyle = ink;
       c.beginPath();
       c.moveTo(cx - bw / 2, g.sy(q2));
       c.lineTo(cx + bw / 2, g.sy(q2));

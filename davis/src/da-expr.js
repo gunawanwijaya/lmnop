@@ -24,6 +24,7 @@ const VALID_OPS = new Set([
   "window",
   "groupBy",
   "sortBy",
+  "join",
   "mux",
   "concat",
   "pack",
@@ -292,6 +293,40 @@ export function validate(planTextOrObj) {
         });
       }
       upstreams[id] = [];
+    } else if (n.op === "join") {
+      const ups = [];
+      for (const field of ["from", "right"]) {
+        if (typeof n[field] !== "string" || !Object.hasOwn(nodes, n[field])) {
+          diagnostics.push({
+            severity: "error",
+            stage: "dag",
+            pointer: `/nodes/${id}/${field}`,
+            nodeId: id,
+            message: `Node "${id}" references missing ${field} upstream "${String(n[field])}".`,
+          });
+        } else {
+          ups.push(n[field]);
+        }
+      }
+      const onValid =
+        (typeof n.on === "string" && n.on.length > 0) ||
+        (Array.isArray(n.on) &&
+          n.on.length === 2 &&
+          typeof n.on[0] === "string" &&
+          n.on[0].length > 0 &&
+          typeof n.on[1] === "string" &&
+          n.on[1].length > 0);
+      if (!onValid) {
+        diagnostics.push({
+          severity: "error",
+          stage: "schema",
+          pointer: `/nodes/${id}/on`,
+          nodeId: id,
+          message: 'Join node requires "on" as a column name or [leftKey, rightKey] pair.',
+        });
+      }
+      if (Array.isArray(n.select)) checkKeyList(id, "select", n.select);
+      upstreams[id] = ups;
     } else if (n.op === "mux" || n.op === "concat") {
       const list = Array.isArray(n.from) ? n.from.map(String) : [];
       if (list.length < 2) {

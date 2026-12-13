@@ -134,7 +134,7 @@
           { every: 3000, jitter: 0.1 },
         ),
       },
-      { view: "suite", scope: { region: "id-jkt" } },
+      { view: "suite", scope: { region: "id-jkt" }, lanes: true },
     );
 
     document.getElementById("stage-mount").replaceChildren(stage);

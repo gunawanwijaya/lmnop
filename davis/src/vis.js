@@ -26,7 +26,7 @@ import {
 } from "./vis-gov.js";
 import { buildPartSvg, hitTestPart, paintPartCanvas } from "./vis-part.js";
 import { bisectNearest, createChartStore, fmtNum, infer, isVisFrame } from "./vis-store.js";
-import { buildXySvg, computeXyViewport, paintXyCanvas } from "./vis-xy.js";
+import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } from "./vis-xy.js";
 
 export { FRAME_TAG, infer, OPEN_TAG, QUOTA_TAG };
 
@@ -266,6 +266,14 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
     const { minX, maxX, minY, maxY } = store.bounds();
     const len = store.len();
+    const dims = store.dims();
+    const theme = {
+      ink: resolveVisThemeColor(root, "--vis-ink", "#f8fafc"),
+      muted: resolveVisThemeColor(root, "--vis-muted", "#94a3b8"),
+      grid: resolveVisThemeColor(root, "--vis-grid", "rgba(148,163,184,0.15)"),
+      accent: resolveVisThemeColor(root, "--vis-accent", "#38bdf8"),
+      scrub: resolveVisThemeColor(root, "--vis-scrub", "#fbbf24"),
+    };
     const vp = computeXyViewport({
       mode,
       len,
@@ -342,6 +350,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
         visStart: vp.visStart,
         visEnd: vp.visEnd,
         len,
+        dims,
+        theme,
         minX,
         maxX,
         minY,
@@ -398,6 +408,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           visStart: vp.visStart,
           visEnd: vp.visEnd,
           len,
+          dims,
+          theme,
           minX,
           maxX,
           minY,
@@ -850,6 +862,37 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
         updateScrubByDataX(syncHub.x, false);
       },
       { signal: ctrl.signal },
+    );
+  }
+
+  if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+    const onThemeMut = () => {
+      if (!destroyed) schedulePaint(managed);
+    };
+    const mo = new MutationObserver(onThemeMut);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class"],
+    });
+    if (document.body) {
+      mo.observe(document.body, {
+        attributes: true,
+        attributeFilter: ["data-theme", "class"],
+      });
+    }
+    /** @type {MediaQueryList | null} */
+    let mq = null;
+    if (typeof matchMedia === "function") {
+      mq = matchMedia("(prefers-color-scheme: dark)");
+      mq.addEventListener("change", onThemeMut);
+    }
+    ctrl.signal.addEventListener(
+      "abort",
+      () => {
+        mo.disconnect();
+        mq?.removeEventListener("change", onThemeMut);
+      },
+      { once: true },
     );
   }
 

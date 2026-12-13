@@ -391,6 +391,37 @@ function visBrowserUnit({ da, vis, lmn }) {
       lmn(grid, null, []);
       await wait(20);
     },
+    async multiSeriesLineAndTheme() {
+      const root = document.getElementById("root") ?? document.body;
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      const host = lmn("div", { style: "width:480px;height:220px;" });
+      root.append(host);
+
+      const frame = da.frame([
+        [0, 1, 2, 3, 4],
+        [10, 22, Number.NaN, 35, 12],
+        [5, 15, 20, 42, 9],
+        [2, 8, 12, 6, 14],
+        [4, 9, 11, 16, 7],
+        [6, 13, 17, 19, 11],
+        [8, 14, 16, 21, 13],
+      ]);
+      const chart = vis.line(frame, { label: "7-series line" });
+      host.append(chart);
+      await chart.done;
+      await raf();
+      await raf();
+
+      // Trigger MutationObserver theme repaint
+      document.documentElement.setAttribute("data-theme", "light");
+      await raf();
+      document.documentElement.removeAttribute("data-theme");
+      await raf();
+
+      chart.destroy();
+      host.remove();
+    },
+
     async geoUnderlayAndInspect() {
       const root = document.getElementById("root") ?? document.body;
       const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -2119,6 +2150,82 @@ test("davis (unit)", async (t) => {
         fc.release();
       },
     );
+
+    await t.test(
+      "positive/negative: join (inner, left, tuple on, select projection & maxRamBytes cap)",
+      async () => {
+        const leftRows = [
+          { id: 1, name: "a", score: 10 },
+          { id: 2, name: "b", score: 20 },
+          { id: 3, name: "c", score: 30 },
+          { id: null, name: "d", score: 40 },
+        ];
+        const rightRows = [
+          { id: 1, rid: 1, tag: "x" },
+          { id: 2, rid: 2, tag: "y" },
+          { id: 2, rid: 2, tag: "y2" },
+          { id: null, rid: null, tag: "skip" },
+        ];
+
+        // 1. Inner join with single key
+        const innerPlan = {
+          version: 1,
+          nodes: {
+            l: { op: "source", bind: "l" },
+            r: { op: "source", bind: "r" },
+            j: { op: "join", from: "l", right: "r", on: "id", how: "inner" },
+          },
+          outputs: { out: "j" },
+        };
+        const innerRes = await da(innerPlan, { sources: { l: leftRows, r: rightRows } }).all();
+        assert.ok(innerRes);
+        assert.equal(innerRes.out.length, 3);
+        assert.deepEqual(
+          innerRes.out.map((r) => [r.id, r.name, r.tag]),
+          [
+            [1, "a", "x"],
+            [2, "b", "y"],
+            [2, "b", "y2"],
+          ],
+        );
+
+        // 2. Left join with tuple key + select projection
+        const leftPlan = {
+          version: 1,
+          nodes: {
+            l: { op: "source", bind: "l" },
+            r: { op: "source", bind: "r" },
+            j: {
+              op: "join",
+              from: "l",
+              right: "r",
+              on: ["id", "rid"],
+              how: "left",
+              select: ["id", "name", "tag"],
+            },
+          },
+          outputs: { out: "j" },
+        };
+        const leftRes = await da(leftPlan, { sources: { l: leftRows, r: rightRows } }).all();
+        assert.ok(leftRes);
+        assert.equal(leftRes.out.length, 5);
+        assert.deepEqual(Object.keys(leftRes.out[0]).sort(), ["id", "name", "tag"]);
+        assert.equal(leftRes.out[3].id, 3);
+        assert.equal(leftRes.out[3].tag, null);
+        assert.equal(leftRes.out[4].id, null);
+        assert.equal(leftRes.out[4].tag, null);
+
+        // 3. maxRamBytes cap on right side (> 16 rows with tiny maxRamBytes)
+        const bigRight = Array.from({ length: 20 }, (_, i) => ({ id: i, tag: `t${i}` }));
+        await assert.rejects(async () => {
+          await da(innerPlan, {
+            sources: { l: leftRows, r: bigRight },
+          })
+            .all()
+            .with({ maxRamBytes: 128 });
+        }, /maxRamBytes row cap/);
+      },
+    );
   });
 
   await t.test("vis (CDP)", async (t) => {
@@ -2148,6 +2255,10 @@ test("davis (unit)", async (t) => {
         [
           "negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort",
           "storeGovernorAndInputEdgeCases",
+        ],
+        [
+          "positive: multi-series vis.line 7-col scratch, bounds & theme repaint",
+          "multiSeriesLineAndTheme",
         ],
         [
           "positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect()",

@@ -357,6 +357,42 @@
         {
           "properties": {
             "op": {
+              "const": "join"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "right": {
+              "type": "string",
+              "minLength": 1
+            },
+            "on": {
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              ]
+            },
+            "how": {
+              "type": "string",
+              "enum": ["inner", "left"]
+            },
+            "select": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          },
+          "required": ["op", "from", "right", "on"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "op": {
               "enum": ["mux", "concat"]
             },
             "from": {

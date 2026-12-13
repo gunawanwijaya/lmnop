@@ -1,7 +1,7 @@
 # layar (`lay` + `ar`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Spatial%20Stage-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-4.14KB%20lay%20%7C%201.97KB%20ar%20%7C%205.76KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![Brotli](https://img.shields.io/badge/brotli-4.33KB%20lay%20%7C%201.97KB%20ar%20%7C%205.95KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)
 [![V8 Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20lay%20%7C%2097.7%25%20ar-brightgreen)](../QUALITY.md)
 [![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20%2B%20a11y%20(0%20external)-blue)](#why-layar-philosophy--kernel-dependencies)
 
@@ -39,9 +39,9 @@ src/dom.js   src/a11y.js   src/op.js ◄─────────────�
 
 | Module                   | Runtime Realm                           | Kernel Imports (`src/`)                  | Peer Imports (`lay` <-> `ar`) | Brotli Q11 (Budget)           | V8 Coverage (Lines / Branches / Funcs) |
 | :----------------------- | :-------------------------------------- | :--------------------------------------- | :---------------------------- | :---------------------------- | :------------------------------------- |
-| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js`, `src/a11y.js` | **`0`**                       | **`4,138 B`** (`<= 7,800 B`)  | **`100.00%`** / `93.60%` / `100.00%`   |
+| **`lmnop/lay`**          | Browser / DOM (`<lay-ar>`)              | `src/dom.js`, `src/op.js`, `src/a11y.js` | **`0`**                       | **`4,326 B`** (`<= 7,800 B`)  | **`100.00%`** / `93.52%` / `100.00%`   |
 | **`lmnop/ar`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM)                | **`0`**                       | **`1,971 B`** (`<= 6,900 B`)  | **`97.69%`** / `91.30%` / `100.00%`    |
-| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`                       | Barrel only                   | **`5,761 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
+| **`lmnop/layar`**        | Browser / DOM (barrel re-export)        | `lay.js` + `ar.js`                       | Barrel only                   | **`5,950 B`** (`<= 13,200 B`) | Covered via `lay` + `ar`               |
 | **`extensions/layar/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `ctx`)                 | **`0`**                       | ~`0.6–1.2 KB` each            | Verified in `layar-unit.test.mjs`      |
 
 Cross-module handshakes (`lay` <-> `ar` refresh, viewport wake, and `inspect()` telemetry) use global symbols (`Symbol.for("layar.onRefresh")`, `Symbol.for("layar.wake")`, `Symbol.for("lmnop.inspect")`) so either module can be consumed independently.
@@ -173,7 +173,7 @@ Live interactive demos: [`examples/layar-lay.html`](../examples/layar-lay.html) 
 | `StageSnapshot`                                                                                                                                                                                                             | `interface` | `{ view, views, counts, observers, pressure, panes }`                                                                                                                                                                                                 | Point-in-time task-manager snapshot returned by `stage.inspect()`.                                           |
 | `Stage<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                           | `interface` | `{ scope, view, morph(), refresh(), kill(), inspect(), destroy() }`                                                                                                                                                                                   | Root `<lay-ar>` custom element returned synchronously by `lay(...)`.                                         |
 | `StageWiring<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                     | `interface` | `{ $scope, [key] }`                                                                                                                                                                                                                                   | Screen-level wiring map passed as the 2nd argument to `lay(...)`.                                            |
-| `StageOptions<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                    | `interface` | `{ view, scope, signal }`                                                                                                                                                                                                                             | Boot options passed as the 3rd argument to `lay(...)`.                                                       |
+| `StageOptions<TScope extends Record<string, any> = Record<string, any>>`                                                                                                                                                    | `interface` | `{ view, scope, signal, lanes }`                                                                                                                                                                                                                      | Boot options passed as the 3rd argument to `lay(...)`.                                                       |
 | `lay`                                                                                                                                                                                                                       | `function`  | <code>&lt;TScope extends Record&lt;string, any&gt; = Record&lt;string, any&gt;&gt;( sources: StageSpec &#124; ReadonlyArray&lt;StageSpec&gt;, wiring?: StageWiring&lt;TScope&gt;, options?: StageOptions&lt;TScope&gt;, ): Stage&lt;TScope&gt;</code> | Synchronous spatial stage and viewport governor (`lmnop/lay`).                                               |
 | `ar`                                                                                                                                                                                                                        | `const`     | `ArNamespace`                                                                                                                                                                                                                                         | Zero-DOM attention-aware job scheduler (`lmnop/ar`).                                                         |
 <!-- /doc-definitions-layar.md -->
@@ -307,7 +307,7 @@ Dangling extensions live outside the npm tarball (`"files": ["src", "layar/src",
 | :----------------------------------- | ---------: | --------: | ------------: | ------------: | :------------------------------------- |
 | `lmnop/lay` (`layar/src/lay.js`)     |  `8,375 B` | `3,394 B` | **`3,066 B`** |  `<= 7,800 B` | `99.67%` / `92.96%` / `100.00%` (CDP)  |
 | `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` | `2,126 B` | **`1,937 B`** |  `<= 6,900 B` | `97.66%` / `91.77%` / `100.00%` (Node) |
-| `lmnop/layar` (`layar/src/layar.js`) | `16,160 B` | `6,302 B` | **`5,761 B`** | `<= 13,200 B` | Combined barrel (`lay` + `ar`)         |
+| `lmnop/layar` (`layar/src/layar.js`) | `16,737 B` | `6,531 B` | **`5,950 B`** | `<= 13,200 B` | Combined barrel (`lay` + `ar`)         |
 
 Full cross-suite ledger lives in [`../QUALITY.md`](../QUALITY.md).
 
@@ -316,23 +316,23 @@ Full cross-suite ledger lives in [`../QUALITY.md`](../QUALITY.md).
 <!-- bench-layar-ar.md -->
 | Workload                                       |         Throughput |    Elapsed | Detail               |
 | :--------------------------------------------- | -----------------: | ---------: | :------------------- |
-| 1. Cold hydrate + commit (1,000 panes)         |   `59,132 panes/s` | `16.91 ms` | `last=999`           |
-| 2. Pool-shaped refresh (500 panes, limit=16)   |   `76,991 beats/s` |  `6.49 ms` | `peakInflight=16/16` |
-| 3. AsyncIterable stream (2,500 chunks)         | `950,027 chunks/s` |  `2.63 ms` | `final=2500`         |
-| 4. url extension parse & coerce (2,000 cycles) |     `80,750 ops/s` | `24.77 ms` | `limit=50`           |
+| 1. Cold hydrate + commit (1,000 panes)         |   `58,634 panes/s` | `17.05 ms` | `last=999`           |
+| 2. Pool-shaped refresh (500 panes, limit=16)   |   `72,547 beats/s` |  `6.89 ms` | `peakInflight=16/16` |
+| 3. AsyncIterable stream (2,500 chunks)         | `846,638 chunks/s` |  `2.95 ms` | `final=2500`         |
+| 4. url extension parse & coerce (2,000 cycles) |     `80,845 ops/s` | `24.74 ms` | `limit=50`           |
 <!-- /bench-layar-ar.md -->
 
 ### Chromium CDP Stage Benchmarks (`bench-layar-lay.md`)
 
 <!-- bench-layar-lay.md -->
-| Phase                        |        Throughput |    Elapsed | Nodes | Listeners |     Heap | Layouts |
-| :--------------------------- | ----------------: | ---------: | ----: | --------: | -------: | ------: |
-| 0. Baseline (idle)           |                 — |          — |     6 |         0 | 0.58 MiB |       0 |
-| 1. Mount stage (1,000 panes) |  `36,101 panes/s` | `27.70 ms` |  3008 |      1001 | 2.93 MiB |       1 |
-| 2. Scope fan-out (1,000x10)  |   `565,611 upd/s` | `17.68 ms` | 13008 |      1001 | 6.88 MiB |       1 |
-| 3. View morph (1,000 -> 500) | `144,509 panes/s` |  `6.92 ms` | 13008 |      1001 | 8.41 MiB |       1 |
-| 4. ar race storm (500 ops)   |    `50,454 ops/s` |  `9.91 ms` | 13011 |      2510 | 7.29 MiB |       1 |
-| 5. Post-teardown + GC        |                 — |          — |     6 |         0 | 0.83 MiB |       1 |
+| Phase                        |       Throughput |    Elapsed | Nodes | Listeners |     Heap | Layouts |
+| :--------------------------- | ---------------: | ---------: | ----: | --------: | -------: | ------: |
+| 0. Baseline (idle)           |                — |          — |     6 |         0 | 0.59 MiB |       0 |
+| 1. Mount stage (1,000 panes) | `32,949 panes/s` | `30.35 ms` |  3008 |      2004 | 3.11 MiB |       1 |
+| 2. Scope fan-out (1,000x10)  |  `471,032 upd/s` | `21.23 ms` | 13008 |      2004 | 7.04 MiB |       1 |
+| 3. View morph (1,000 -> 500) | `89,127 panes/s` | `11.22 ms` | 13008 |      2504 | 8.57 MiB |       1 |
+| 4. ar race storm (500 ops)   |   `41,876 ops/s` | `11.94 ms` | 13011 |      4524 | 7.41 MiB |       1 |
+| 5. Post-teardown + GC        |                — |          — |     6 |         0 | 0.85 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /bench-layar-lay.md -->

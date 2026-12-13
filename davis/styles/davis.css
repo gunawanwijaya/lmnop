@@ -1,0 +1,63 @@
+@layer lmnop {
+  :root {
+    color-scheme: light dark;
+    --vis-bg: light-dark(#ffffff, #0b0f19);
+    --vis-fg: light-dark(#111827, #f3f4f6);
+    --vis-muted: light-dark(#6b7280, #9ca3af);
+    --vis-grid: light-dark(#e5e7eb, #1f2937);
+    --vis-axis: light-dark(#9ca3af, #6b7280);
+    --vis-accent: light-dark(#2563eb, #60a5fa);
+    --vis-up: light-dark(#16a34a, #4ade80);
+    --vis-down: light-dark(#dc2626, #f87171);
+    --vis-series-1: var(--vis-accent);
+    --vis-series-2: light-dark(#7c3aed, #a78bfa);
+    --vis-series-3: light-dark(#0891b2, #22d3ee);
+    --vis-series-4: light-dark(#d97706, #fbbf24);
+    --vis-series-5: light-dark(#db2777, #f472b6);
+    --vis-series-6: light-dark(#059669, #34d399);
+    --vis-font: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  :root[data-theme="light"],
+  body[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"],
+  body[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  :root[data-theme="system"],
+  body[data-theme="system"] {
+    color-scheme: light dark;
+  }
+
+  @scope (da-vis) {
+    :scope {
+      position: relative;
+      display: block;
+      box-sizing: border-box;
+      min-width: 0;
+      max-width: 100%;
+      background: var(--vis-bg);
+      color: var(--vis-fg);
+      font-family: var(--vis-font);
+      font-variant-numeric: tabular-nums;
+      contain: layout paint style;
+      touch-action: none;
+      user-select: none;
+    }
+
+    :scope[data-vis-tier="passive"] {
+      opacity: 0.78;
+      cursor: pointer;
+    }
+
+    :scope > :where(canvas, svg) {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  }
+}

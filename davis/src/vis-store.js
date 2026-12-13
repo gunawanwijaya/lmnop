@@ -156,13 +156,31 @@ export function createChartStore(hooks) {
   let stageMaxVal = Number.NEGATIVE_INFINITY;
   let stageMinSeq = 0;
   let stageMaxSeq = 0;
-  const stageMinRow = new Float32Array(6);
-  const stageMaxRow = new Float32Array(6);
-  const stageLastRow = new Float32Array(6);
-  const scratchRow = new Float32Array(6);
+  let stageMinRow = new Float32Array(6);
+  let stageMaxRow = new Float32Array(6);
+  let stageLastRow = new Float32Array(6);
+  let scratchRow = new Float32Array(6);
 
   let originsAnchored = false;
-  const chartOrigins = new Float64Array(6);
+  let chartOrigins = new Float64Array(6);
+
+  /** @param {number} d */
+  const ensureScratch = (d) => {
+    if (d <= scratchRow.length) return;
+    const nextCap = Math.max(d, scratchRow.length * 2);
+    const copyRow = (/** @type {Float32Array} */ old) => {
+      const n = new Float32Array(nextCap);
+      n.set(old);
+      return n;
+    };
+    stageMinRow = copyRow(stageMinRow);
+    stageMaxRow = copyRow(stageMaxRow);
+    stageLastRow = copyRow(stageLastRow);
+    scratchRow = copyRow(scratchRow);
+    const nextOrig = new Float64Array(nextCap);
+    nextOrig.set(chartOrigins);
+    chartOrigins = nextOrig;
+  };
   /** @type {Float32Array[]} */
   let cols = [];
 
@@ -365,8 +383,9 @@ export function createChartStore(hooks) {
       }
 
       const [D, N] = frame.shape;
-      const K = Math.min(6, D);
+      const K = Math.max(1, D);
       if (N === 0) return;
+      ensureScratch(K);
 
       if (!originsAnchored) {
         for (let c = 0; c < K; c += 1) chartOrigins[c] = frame.origins?.[c] ?? 0;
@@ -415,9 +434,18 @@ export function createChartStore(hooks) {
           if (true0 + dur > maxX) maxX = true0 + dur;
           if (lane < minY) minY = lane;
           if (lane > maxY) maxY = lane;
+        } else if (hooks.getMode() === "line" && K > 2) {
+          if (true0 < minX) minX = true0;
+          if (true0 > maxX) maxX = true0;
+          for (let c = 1; c < K; c += 1) {
+            const yv = (frame.origins?.[c] ?? 0) + frame.data[c * N + r];
+            if (!Number.isFinite(yv)) continue;
+            if (yv < minY) minY = yv;
+            if (yv > maxY) maxY = yv;
+          }
         } else {
           const qLo = (frame.origins?.[1] ?? 0) + frame.data[N + r];
-          const lastC = Math.min(5, K - 1);
+          const lastC = K - 1;
           const qHi = (frame.origins?.[lastC] ?? 0) + frame.data[lastC * N + r];
           if (true0 < minX) minX = true0;
           if (true0 > maxX) maxX = true0;

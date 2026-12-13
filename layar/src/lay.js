@@ -112,6 +112,25 @@ function mergeSpecs(list) {
   return merged;
 }
 
+function hasNativeLanes() {
+  return (
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    (CSS.supports("display", "grid-lanes") ||
+      CSS.supports("grid-template-rows", "masonry") ||
+      CSS.supports("display", "masonry"))
+  );
+}
+
+/** @param {Element} pane */
+function packLane(pane) {
+  const h = pane.getBoundingClientRect().height;
+  if (h > 0) {
+    /** @type {HTMLElement} */ (pane).style.gridRowEnd =
+      `span ${Math.max(1, Math.ceil((h + 16) / 8))}`;
+  }
+}
+
 /** @param {HTMLElement} host @param {number | undefined} idx */
 function applyOrder(host, idx) {
   if (typeof idx === "number") host.style.order = String(idx);
@@ -261,6 +280,18 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /** @type {ResizeObserver | null} */
   let ro = null;
+  /** @type {ResizeObserver | null} */
+  let lanesRo = null;
+
+  if (options.lanes && !rootCtrl.signal.aborted) {
+    const nativeLanes = hasNativeLanes();
+    root.dataset.lanes = nativeLanes ? "native" : "poly";
+    if (!nativeLanes && typeof ResizeObserver === "function") {
+      lanesRo = new ResizeObserver((entries) => {
+        for (let i = 0; i < entries.length; i += 1) packLane(entries[i].target);
+      });
+    }
+  }
 
   const syncResizeObserver = () => {
     const multiView = Object.keys(spec.views).length > 1;
@@ -280,6 +311,7 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /** @param {MountedPane} entry */
   const teardownEntry = (entry) => {
+    lanesRo?.unobserve(entry.host);
     entry.unwatch?.();
     entry.unwatch = null;
     if (entry.killed) killedCount = Math.max(0, killedCount - 1);
@@ -362,6 +394,7 @@ export function lay(sources, wiring = {}, options = {}) {
     };
 
     mounted.set(paneId, entry);
+    lanesRo?.observe(host);
     visibleCount += 1;
     if (typeof IntersectionObserver === "function") ioActive = true;
 
@@ -547,6 +580,10 @@ export function lay(sources, wiring = {}, options = {}) {
     if (ro) {
       ro.disconnect();
       ro = null;
+    }
+    if (lanesRo) {
+      lanesRo.disconnect();
+      lanesRo = null;
     }
     for (const entry of mounted.values()) {
       teardownEntry(entry);

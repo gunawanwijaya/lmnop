@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
+
   <body>
     gallery, 12-chart LRU governor &amp; OTel self-telemetry." >
     <div id="app"></div>
@@ -265,6 +266,135 @@
       wallHost.replaceChildren(...charts);
     }
 
+    // 4. Davis Extensions (`geo`, `lgtm`, `media`, `rum`)
+    const { normalizeGeoStream, formatTileUrl, syncMapCamera } = await import(
+      "../extensions/davis/geo.js"
+    );
+    const { normalizeTempo, normalizePyroscope } = await import("../extensions/davis/lgtm.js");
+    const { sampleSpectrum, sampleWaveform, bindMediaSeekCursor } = await import(
+      "../extensions/davis/media.js"
+    );
+    const { streamRum, governPressure } = await import("../extensions/davis/rum.js");
+
+    const extCtrl = new AbortController();
+    const geoEvents = normalizeGeoStream({
+      command: "set",
+      ts: 1734070000000,
+      objects: [
+        { id: "jkt-01", object: { type: "Point", coordinates: [106.8294, -6.1862] }, value: 42 },
+        { id: "sin-02", object: { type: "Point", coordinates: [103.8198, 1.3521] }, value: 68 },
+      ],
+    });
+    const sampleTileUrl = formatTileUrl("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      z: 11,
+      x: 1612,
+      y: 1054,
+    });
+    let lastBounds = null;
+    syncMapCamera(
+      {
+        viewport(patch) {
+          lastBounds = patch;
+        },
+      },
+      {
+        getBounds() {
+          return {
+            getWest: () => 103.5,
+            getEast: () => 107.2,
+            getSouth: () => -6.5,
+            getNorth: () => 1.6,
+          };
+        },
+        on() {},
+        off() {},
+      },
+      { signal: extCtrl.signal },
+    );
+
+    const cursorTarget = Object.assign(new EventTarget(), { x: 0 });
+    const seekBridge = bindMediaSeekCursor({ currentTime: 12, duration: 120 }, cursorTarget, {
+      spanX: 100,
+      signal: extCtrl.signal,
+    });
+    seekBridge.sync();
+
+    const tempoSpans = normalizeTempo({
+      batches: [
+        {
+          resource: { serviceName: "checkout-api" },
+          instrumentationLibrarySpans: [
+            {
+              spans: [
+                {
+                  traceId: "t1",
+                  spanId: "s1",
+                  parentSpanId: "",
+                  name: "GET /cart",
+                  startTimeUnixNano: 1_000_000_000,
+                  endTimeUnixNano: 1_045_000_000,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const flameRows = normalizePyroscope({
+      flamebearer: {
+        names: ["root", "packRows"],
+        sampleRate: 100,
+        units: "milliseconds",
+        levels: [[0, 40, 10, 0]],
+      },
+    });
+
+    const mockAnalyser = {
+      frequencyBinCount: 16,
+      fftSize: 32,
+      getByteFrequencyData(arr) {
+        for (let i = 0; i < arr.length; i += 1) arr[i] = (i * 19 + 40) % 255;
+      },
+      getFloatTimeDomainData(arr) {
+        for (let i = 0; i < arr.length; i += 1) arr[i] = Math.sin(i * 0.4) * 0.7;
+      },
+    };
+    const specBins = sampleSpectrum(/** @type {any} */ (mockAnalyser), { bins: 8 });
+    const wavePts = sampleWaveform(/** @type {any} */ (mockAnalyser), { points: 16 });
+
+    const gov = governPressure({
+      inspectTargets: [{ inspect: () => ({ frameP95Ms: 14 }) }],
+      sampleMs: 250,
+      escalateAfterMs: 0,
+      signal: extCtrl.signal,
+    });
+    gov.sample(16, Date.now() + 5000);
+
+    const extPre = lmn(
+      "pre",
+      null,
+      JSON.stringify(
+        {
+          geoEvents: geoEvents.length,
+          sampleTileUrl,
+          lastBounds,
+          cursorX: cursorTarget.x,
+          tempoSpans: tempoSpans.length,
+          flameRows: flameRows.length,
+          spectrumBins: specBins.mag.length,
+          waveformSamples: wavePts.sample.length,
+          pressureLevel: gov.level(),
+        },
+        null,
+        2,
+      ),
+    );
+    const extSection = lmn("section", null, [
+      lmn("h3", null, "4. Davis Extensions (geo, lgtm, media, rum)"),
+      extPre,
+    ]);
+    void streamRum;
+
     document.getElementById("app").replaceWith(
       lmn("main", null, [
         hudEl,
@@ -322,6 +452,7 @@
           ]),
           wallHost,
         ]),
+        extSection,
       ]),
     );
 

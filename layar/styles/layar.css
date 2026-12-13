@@ -1,0 +1,63 @@
+@layer lmnop {
+  @scope (lay-ar) {
+    :scope {
+      --lay-lane-min: 300px;
+      --lay-gap: 1rem;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--lay-lane-min)), 1fr));
+      align-items: start;
+      gap: var(--lay-gap);
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
+    :scope[hidden],
+    :scope[data-lay-hidden="true"] {
+      display: none;
+    }
+
+    @supports (display: grid-lanes) {
+      :scope[data-lanes="native"] {
+        display: grid-lanes;
+      }
+    }
+
+    @supports (grid-template-rows: masonry) {
+      :scope[data-lanes="native"] {
+        grid-template-rows: masonry;
+      }
+    }
+
+    @supports (display: masonry) {
+      :scope[data-lanes="native"] {
+        display: masonry;
+      }
+    }
+
+    :scope[data-lanes="poly"] {
+      grid-auto-rows: 4px;
+      row-gap: 4px;
+      column-gap: var(--lay-gap);
+    }
+
+    :scope > section[data-pane] {
+      box-sizing: border-box;
+      contain: layout style;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    :scope > section[data-pane] > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      :scope,
+      :scope > section[data-pane] {
+        animation-duration: 0.01ms;
+        transition-duration: 0.01ms;
+      }
+    }
+  }
+}

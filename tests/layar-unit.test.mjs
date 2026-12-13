@@ -468,6 +468,47 @@ function layBrowserUnit({ ar, lay }) {
     async ssrAdoptionAndThousandPaneScale() {
       const box = makeMount();
 
+      // Built-in data-lanes="native" & "poly" ResizeObserver fallback
+      const origSupports = CSS.supports.bind(CSS);
+      try {
+        CSS.supports = (/** @type {string} */ p, v = "") => p === "display" && v === "grid-lanes";
+        const nativeStage = lay(
+          {
+            views: { v: { a: { index: 0 } } },
+            panes: { a: { mount: ({ lmn }) => lmn("div", null, "n") } },
+          },
+          {},
+          { lanes: true },
+        );
+        assertEq(nativeStage.dataset.lanes, "native", "native lanes attribute");
+        nativeStage.destroy();
+
+        CSS.supports = () => false;
+        const polyStage = lay(
+          {
+            views: { v: { a: { index: 0 } } },
+            panes: {
+              a: {
+                mount: ({ lmn }) => lmn("div", { style: "height:80px" }, "p"),
+              },
+            },
+          },
+          {},
+          { lanes: true },
+        );
+        assertEq(polyStage.dataset.lanes, "poly", "poly lanes attribute");
+        box.append(polyStage);
+        await wait(30);
+        const polyPane = /** @type {HTMLElement | null} */ (
+          polyStage.querySelector('[data-pane="a"]')
+        );
+        assertEq(polyPane?.style.gridRowEnd.startsWith("span "), true, "poly packs gridRowEnd");
+        polyStage.destroy();
+        polyStage.remove();
+      } finally {
+        CSS.supports = origSupports;
+      }
+
       // SSR host adoption
       const ssrStage = lay({
         views: { v: { a: { index: 0 } } },

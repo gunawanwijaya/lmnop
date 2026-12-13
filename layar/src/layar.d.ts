@@ -220,6 +220,7 @@ export interface StageOptions<TScope extends Record<string, any> = Record<string
   view?: string;
   scope?: TScope;
   signal?: AbortSignal;
+  lanes?: boolean;
 }
 
 /** Synchronous spatial stage and viewport governor (`lmnop/lay`). */
