@@ -1,5 +1,6 @@
 // @ts-check
 import {
+  features as a11yFeatures,
   frame as a11yFrame,
   inspect as a11yInspect,
   pressure as a11yPressure,
@@ -81,8 +82,7 @@ export function ensureQuotaLedger() {
   if (host[QUOTA_TAG]?.atomics instanceof Int32Array) {
     return host[QUOTA_TAG];
   }
-  const canShare =
-    globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
+  const canShare = globalThis.crossOriginIsolated === true && a11yFeatures().sharedMemory;
   const buf = canShare ? new SharedArrayBuffer(64) : new ArrayBuffer(64);
   const atomics = new Int32Array(buf);
   Atomics.store(atomics, Q_MAX_TOTAL_POINTS, 10_000_000);

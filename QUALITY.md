@@ -35,34 +35,35 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | File                     |     Line % |   Branch % |    Funcs % | Uncovered Lines         |
 | :----------------------- | ---------: | ---------: | ---------: | :---------------------- |
 | `davis/src/vis-geo.js`   |    100.00% |     89.62% |    100.00% | —                       |
-| `davis/src/vis-gov.js`   |     98.47% |     74.19% |     95.45% | 208-209 438-440         |
+| `davis/src/vis-gov.js`   |     98.48% |     74.19% |     95.45% | 208-209 438-440         |
 | `davis/src/vis-part.js`  |     99.72% |     85.62% |    100.00% | 328                     |
 | `davis/src/vis-store.js` |     98.51% |     84.94% |    100.00% | 299-300 336-337 349-350 |
 | `davis/src/vis-xy.js`    |     99.23% |     79.83% |    100.00% | 16 182-183              |
-| `davis/src/vis.js`       |     99.77% |     84.46% |     96.43% | 982-983                 |
-| `layar/src/lay.js`       |    100.00% |     93.52% |    100.00% | —                       |
-| `src/a11y.js`            |    100.00% |     83.22% |     97.22% | —                       |
+| `davis/src/vis.js`       |     99.77% |     84.46% |     96.43% | 986-987                 |
+| `layar/src/lay.js`       |    100.00% |     93.46% |    100.00% | —                       |
 | `src/dom.js`             |     98.70% |     90.75% |    100.00% | 360 490 777-779 782-783 |
-| **all cdp files**        | **99.37%** | **85.98%** | **98.22%** | —                       |
+| **all cdp files**        | **99.29%** | **86.21%** | **98.41%** | —                       |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
 
 <!-- bench-size.md -->
-| Entry                                        |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
-| :------------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop/dom` (`src/dom.js`)                   | `11,634 B` |  `4,565 B` |  **`4,101 B`** |  `53,025 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op.js`)                     |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
-| `lmnop/a11y` (`src/a11y.js`)                 |  `7,814 B` |  `3,108 B` |  **`2,826 B`** |  `31,677 B` |   `<= 4,500 B` |
-| `lmnop` (`src/lmnop.js`)                     | `25,221 B` |  `9,186 B` |  **`8,283 B`** | `117,085 B` |  `<= 16,350 B` |
-| `lmnop/lay` (`layar/src/lay.js`)             | `11,949 B` |  `4,756 B` |  **`4,326 B`** |  `62,509 B` |   `<= 7,800 B` |
-| `lmnop/ar` (`layar/src/ar.js`)               |  `4,711 B` |  `2,163 B` |  **`1,971 B`** |  `23,895 B` |   `<= 6,900 B` |
-| `lmnop/layar` (`layar/src/layar.js`)         | `16,737 B` |  `6,531 B` |  **`5,950 B`** |  `86,316 B` |  `<= 13,200 B` |
-| `lmnop/da` (`davis/src/da.js`)               | `36,374 B` | `12,662 B` | **`11,417 B`** | `162,455 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)             | `50,832 B` | `18,384 B` | **`16,474 B`** | `221,420 B` |  `<= 66,000 B` |
-| `lmnop/davis` (`davis/src/davis.js`)         | `87,306 B` | `30,370 B` | **`26,910 B`** | `383,739 B` | `<= 114,000 B` |
-| `lmnop/layar.css` (`layar/styles/layar.css`) |    `898 B` |    `412 B` |    **`352 B`** |   `2,211 B` |   `<= 2,000 B` |
-| `lmnop/davis.css` (`davis/styles/davis.css`) |  `1,288 B` |    `598 B` |    **`493 B`** |   `2,711 B` |   `<= 2,000 B` |
+| Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
+| :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
+| `lmnop` (`src/lmnop.js`)               | `37,049 B` | `13,425 B` | **`12,111 B`** | `164,181 B` |  `<= 16,350 B` |
+| `lmnop/dom` (`src/dom.js`)             | `11,634 B` |  `4,565 B` |  **`4,101 B`** |  `53,025 B` |   `<= 6,600 B` |
+| `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
+| `lmnop/op` (`src/op.js`)               |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
+| `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
+| `lmnop/a11y` (`src/a11y.js`)           | `11,801 B` |  `4,551 B` |  **`4,117 B`** |  `47,179 B` |   `<= 4,500 B` |
+| `lmnop/layar` (`layar/src/layar.js`)   | `13,484 B` |  `5,411 B` |  **`4,884 B`** |  `61,033 B` |  `<= 13,200 B` |
+| `lmnop/lay` (`layar/src/lay.js`)       |  `8,732 B` |  `3,570 B` |  **`3,231 B`** |  `37,331 B` |   `<= 7,800 B` |
+| `lmnop/ar` (`layar/src/ar.js`)         |  `4,714 B` |  `2,166 B` |  **`1,968 B`** |  `23,770 B` |   `<= 6,900 B` |
+| `lmnop/davis` (`davis/src/davis.js`)   | `85,042 B` | `29,580 B` | **`26,322 B`** | `358,878 B` | `<= 114,000 B` |
+| `lmnop/da` (`davis/src/da.js`)         | `36,377 B` | `12,665 B` | **`11,392 B`** | `161,884 B` |  `<= 54,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)       | `48,565 B` | `17,569 B` | **`15,746 B`** | `197,138 B` |  `<= 66,000 B` |
+| `layar.css` (`layar/styles/layar.css`) |    `898 B` |    `412 B` |    **`352 B`** |   `2,211 B` |   `<= 2,000 B` |
+| `davis.css` (`davis/styles/davis.css`) |  `1,489 B` |    `688 B` |    **`566 B`** |   `3,172 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
 
 ## 5. Benchmarks & Leak Gates
@@ -214,11 +215,8 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /unit-lmnop-lmn.md -->
 
 <!-- unit-lmnop-a11y.md -->
-| Runtime | Category            | Verified Case                                                                |
-| :------ | :------------------ | :--------------------------------------------------------------------------- |
-| CDP     | Edge / Race / Scale | positive/edge: frame priority, over-budget deferral & pressure 0..3 recovery |
-| CDP     | Edge / Race / Scale | positive/edge: defineElement reparent safety, watch IO & announce throttle   |
-| CDP     | Positive            | positive: gesture pan, 2-finger pinch, wheel zoom, reset & keyboard          |
+| Runtime | Category | Verified Case |
+| :------ | :------- | :------------ |
 <!-- /unit-lmnop-a11y.md -->
 
 ### Stage (`layar`)

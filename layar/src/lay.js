@@ -1,5 +1,10 @@
 // @ts-check
-import { pressure as a11yPressure, defineElement, watch } from "../../src/a11y.js";
+import {
+  features as a11yFeatures,
+  pressure as a11yPressure,
+  defineElement,
+  watch,
+} from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
 import { op } from "../../src/op.js";
 
@@ -113,13 +118,7 @@ function mergeSpecs(list) {
 }
 
 function hasNativeLanes() {
-  return (
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    (CSS.supports("display", "grid-lanes") ||
-      CSS.supports("grid-template-rows", "masonry") ||
-      CSS.supports("display", "masonry"))
-  );
+  return a11yFeatures().lanes === "native";
 }
 
 /** @param {Element} pane */
@@ -286,7 +285,7 @@ export function lay(sources, wiring = {}, options = {}) {
   if (options.lanes && !rootCtrl.signal.aborted) {
     const nativeLanes = hasNativeLanes();
     root.dataset.lanes = nativeLanes ? "native" : "poly";
-    if (!nativeLanes && typeof ResizeObserver === "function") {
+    if (!nativeLanes && a11yFeatures().resizeObserver) {
       lanesRo = new ResizeObserver((entries) => {
         for (let i = 0; i < entries.length; i += 1) packLane(entries[i].target);
       });
@@ -295,7 +294,7 @@ export function lay(sources, wiring = {}, options = {}) {
 
   const syncResizeObserver = () => {
     const multiView = Object.keys(spec.views).length > 1;
-    if (multiView && !ro && typeof ResizeObserver === "function") {
+    if (multiView && !ro && a11yFeatures().resizeObserver) {
       ro = new ResizeObserver(() => {
         const cssView = getComputedStyle(root).getPropertyValue("--lay-view").trim();
         if (cssView && cssView !== activeView && spec.views[cssView]) {
@@ -396,7 +395,7 @@ export function lay(sources, wiring = {}, options = {}) {
     mounted.set(paneId, entry);
     lanesRo?.observe(host);
     visibleCount += 1;
-    if (typeof IntersectionObserver === "function") ioActive = true;
+    if (a11yFeatures().intersectionObserver) ioActive = true;
 
     let firstWatch = true;
     entry.unwatch = watch(

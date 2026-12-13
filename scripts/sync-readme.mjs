@@ -9,7 +9,7 @@ const README_PATH = resolve(ROOT, "README.md");
 const QUALITY_PATH = resolve(ROOT, "QUALITY.md");
 const EXTRA_DOCS = ["layar/README.md", "davis/README.md"];
 const EXERT_PATH = resolve(ROOT, ".exert.jsonl");
-const SIZE_SCRIPT_PATH = resolve(ROOT, "tests/node-all-size.bench.mjs");
+const SIZE_SCRIPT_PATH = resolve(ROOT, "scripts/builder.mjs");
 
 const BIOME_BIN = resolve(
   ROOT,
@@ -53,19 +53,33 @@ export function writeFragment(filename, markdown) {
 function escapeCell(val) {
   const singleLine = String(val ?? "")
     .replace(/\r?\n/g, " ")
-    .replace(/\\\|/g, "|");
+    .replace(/\\\|/g, "|")
+    .trim();
+
+  const toCodeHtml = (/** @type {string} */ raw) =>
+    `<code>${raw
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\|/g, "&#124;")
+      .replace(/`/g, "&#96;")
+      .replace(/\$/g, "&#36;")}</code>`;
+
+  if (singleLine.startsWith("`") && singleLine.endsWith("`") && singleLine.length >= 2) {
+    const inner = singleLine.slice(1, -1);
+    if (inner.includes("|") || inner.includes("`") || inner.includes("$")) {
+      return toCodeHtml(inner);
+    }
+    return singleLine;
+  }
 
   return singleLine
     .split(/(`[^`]+`)/g)
     .map((part) => {
       if (part.startsWith("`") && part.endsWith("`")) {
         const inner = part.slice(1, -1);
-        if (!inner.includes("|")) return part;
-        return `<code>${inner
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/\|/g, "&#124;")}</code>`;
+        if (!inner.includes("|") && !inner.includes("$")) return part;
+        return toCodeHtml(inner);
       }
       return part.replace(/\|/g, "\\|");
     })
@@ -92,7 +106,7 @@ function readCanonicalBudgets() {
   /** @param {string} name */
   const pick = (name) => {
     const m = src.match(new RegExp(`name:\\s*"${name}"[\\s\\S]*?budget:\\s*(\\d+)`));
-    if (!m) throw new Error(`[X08] Missing budget for "${name}" in tests/node-all-size.bench.mjs.`);
+    if (!m) throw new Error(`[X08] Missing budget for "${name}" in scripts/builder.mjs.`);
     return Number(m[1]);
   };
   return {
@@ -371,7 +385,7 @@ function syncExertBudgets(budgets, write) {
     if (obj.id === "X03" && obj.rule !== expectedRule) {
       if (!write) {
         throw new Error(
-          `[X08] .exert.jsonl X03 rule is out of sync with tests/node-all-size.bench.mjs budgets. Run "npm run sync".`,
+          `[X08] .exert.jsonl X03 rule is out of sync with scripts/builder.mjs budgets. Run "npm run sync".`,
         );
       }
       obj.rule = expectedRule;
@@ -383,9 +397,7 @@ function syncExertBudgets(budgets, write) {
 
   if (changed) {
     writeFileSync(EXERT_PATH, `${nextLines.join("\n")}\n`, "utf8");
-    console.log(
-      "[sync-readme] updated .exert.jsonl X03 budgets from tests/node-all-size.bench.mjs",
-    );
+    console.log("[sync-readme] updated .exert.jsonl X03 budgets from scripts/builder.mjs");
   }
   return changed;
 }
@@ -434,7 +446,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
 
   const rootDoc = findDoc("README.md");
   if (rootDoc) {
-    // 1. Root Brotli Budgets badge & X03 bullet (deterministic from tests/node-all-size.bench.mjs)
+    // 1. Root Brotli Budgets badge & X03 bullet (deterministic from scripts/builder.mjs)
     const expectedBrotliBadge =
       `[![Brotli Budgets](https://img.shields.io/badge/brotli-` +
       `%3C%3D${formatKB(budgets.lmnop)}%20lmnop%20%7C%20` +
@@ -519,7 +531,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           rootDoc,
-          /^\| \*\*Kernel \(`src\/`\)\*\* _\(this doc\)_ \| .+$/m,
+          /^\| \*\*Kernel \(`src\/`\)\*\* _\(this doc\)_\s*\| .+$/m,
           expectedKernelRow,
           "At-a-Glance Kernel row",
           write,
@@ -542,7 +554,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           rootDoc,
-          /^\| \*\*Spatial Stage \(\[`layar\/`\]\(\.\/layar\/README\.md\)\)\*\* \| .+$/m,
+          /^\| \*\*Spatial Stage \(\[`layar\/`\]\(\.\/layar\/README\.md\)\)\*\*\s*\| .+$/m,
           expectedLayarRow,
           "At-a-Glance Layar row",
           write,
@@ -565,7 +577,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           rootDoc,
-          /^\| \*\*Data & Vis \(\[`davis\/`\]\(\.\/davis\/README\.md\)\)\*\* \| .+$/m,
+          /^\| \*\*Data & Vis \(\[`davis\/`\]\(\.\/davis\/README\.md\)\)\*\*\s*\| .+$/m,
           expectedDavisRow,
           "At-a-Glance Davis row",
           write,
@@ -672,7 +684,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           layarDoc,
-          /^\| `lmnop\/lay` \(`layar\/src\/lay\.js`\) \| .+$/m,
+          /^\| `lmnop\/lay` \(`layar\/src\/lay\.js`\)\s*\| .+$/m,
           `| \`lmnop/lay\` (\`layar/src/lay.js\`) | \`${sizes.lay.minified.toLocaleString()} B\` | \`${sizes.lay.gzip.toLocaleString()} B\` | **\`${sizes.lay.brotli.toLocaleString()} B\`** | \`<= ${budgets.lay.toLocaleString()} B\` | ${layBenchCov} |`,
           "lay budget table row",
           write,
@@ -682,7 +694,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           layarDoc,
-          /^\| `lmnop\/ar` \(`layar\/src\/ar\.js`\) \| .+$/m,
+          /^\| `lmnop\/ar` \(`layar\/src\/ar\.js`\)\s*\| .+$/m,
           `| \`lmnop/ar\` (\`layar/src/ar.js\`) | \`${sizes.ar.minified.toLocaleString()} B\` | \`${sizes.ar.gzip.toLocaleString()} B\` | **\`${sizes.ar.brotli.toLocaleString()} B\`** | \`<= ${budgets.ar.toLocaleString()} B\` | ${arBenchCov} |`,
           "ar budget table row",
           write,
@@ -692,7 +704,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           layarDoc,
-          /^\| `lmnop\/layar` \(`layar\/src\/layar\.js`\) \| .+$/m,
+          /^\| `lmnop\/layar` \(`layar\/src\/layar\.js`\)\s*\| .+$/m,
           `| \`lmnop/layar\` (\`layar/src/layar.js\`) | \`${sizes.layar.minified.toLocaleString()} B\` | \`${sizes.layar.gzip.toLocaleString()} B\` | **\`${sizes.layar.brotli.toLocaleString()} B\`** | \`<= ${budgets.layar.toLocaleString()} B\` | Combined barrel (\`lay\` + \`ar\`) |`,
           "layar budget table row",
           write,
@@ -788,7 +800,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           davisDoc,
-          /^\| `lmnop\/da` \(`davis\/src\/da\.js`\) \| .+$/m,
+          /^\| `lmnop\/da` \(`davis\/src\/da\.js`\)\s*\| .+$/m,
           `| \`lmnop/da\` (\`davis/src/da.js\`) | \`${sizes.da.minified.toLocaleString()} B\` | \`${sizes.da.gzip.toLocaleString()} B\` | **\`${sizes.da.brotli.toLocaleString()} B\`** | \`<= ${budgets.da.toLocaleString()} B\` | \`${daRange ?? ">= 95.00%"}\` (\`da*.js\` Node) |`,
           "da budget table row",
           write,
@@ -798,7 +810,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           davisDoc,
-          /^\| `lmnop\/vis` \(`davis\/src\/vis\.js`\) \| .+$/m,
+          /^\| `lmnop\/vis` \(`davis\/src\/vis\.js`\)\s*\| .+$/m,
           `| \`lmnop/vis\` (\`davis/src/vis.js\`) | \`${sizes.vis.minified.toLocaleString()} B\` | \`${sizes.vis.gzip.toLocaleString()} B\` | **\`${sizes.vis.brotli.toLocaleString()} B\`** | \`<= ${budgets.vis.toLocaleString()} B\` | \`${visRange ?? ">= 95.00%"}\` (\`vis*.js\` CDP) |`,
           "vis budget table row",
           write,
@@ -808,7 +820,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
       anyMutated =
         applyRule(
           davisDoc,
-          /^\| `lmnop\/davis` \(`davis\/src\/davis\.js`\) \| .+$/m,
+          /^\| `lmnop\/davis` \(`davis\/src\/davis\.js`\)\s*\| .+$/m,
           `| \`lmnop/davis\` (\`davis/src/davis.js\`) | \`${sizes.davis.minified.toLocaleString()} B\` | \`${sizes.davis.gzip.toLocaleString()} B\` | **\`${sizes.davis.brotli.toLocaleString()} B\`** | \`<= ${budgets.davis.toLocaleString()} B\` | Combined barrel (\`da\` + \`vis\`) |`,
           "davis budget table row",
           write,
@@ -904,7 +916,7 @@ export function syncReadme({ write, requireAllBenchmarks }) {
       if (!exists) {
         if (requireAllBenchmarks) {
           throw new Error(
-            `[X08] Missing fragment "${markerName}". Run "npm run bench:all" before committing.`,
+            `[X08] Missing fragment "${markerName}". Run "npm run bench" before committing.`,
           );
         }
         const blockMatch = doc.content.match(

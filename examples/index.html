@@ -12,6 +12,7 @@
       <div class="bar">
         <span class="meta"
           >Live combined stage: <code>lmn</code> + <code>op</code> + <code>ssr</code> +
+          <code>a11y</code> +
           <code>lay</code> + <code>ar</code> + <code>da</code> + <code>vis</code></span
         >
         <select id="region" class="push-end">
@@ -30,7 +31,7 @@
     import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
     import urlSync from "../extensions/layar/url.js";
     import { ar, lay } from "../layar/src/layar.js";
-    import { ssr } from "../src/lmnop.js";
+    import { a11y, ssr } from "../src/lmnop.js";
 
     ar.limit(4);
 
@@ -51,6 +52,7 @@
             ssrPane: { index: 1 },
             chart: { index: 2 },
             telemetry: { index: 3 },
+            a11yPane: { index: 4 },
           },
         },
         panes: {
@@ -120,6 +122,37 @@
                 label: "vis.telemetry (points retained)",
                 windowX: 25,
               }),
+          },
+          // 5. kernel: a11y pressure broadcast + frame inspect + live announcer
+          a11yPane: {
+            mount: ({ lmn }) => {
+              const readout = lmn("pre");
+              const syncReadout = () => {
+                readout.textContent = JSON.stringify(a11y.inspect(), null, 2);
+              };
+              syncReadout();
+              return lmn("div", null, [
+                lmn("div", { class: "bar" }, [
+                  lmn("strong", null, "a11y.pressure()"),
+                  .../** @type {const} */ ([0, 1, 2, 3]).map((lvl) =>
+                    lmn(
+                      "button",
+                      {
+                        type: "button",
+                        do: (b) =>
+                          b.addEventListener("click", () => {
+                            a11y.pressure(lvl);
+                            a11y.announce(`Suite pressure tier ${lvl}`);
+                            syncReadout();
+                          }),
+                      },
+                      String(lvl),
+                    ),
+                  ),
+                ]),
+                readout,
+              ]);
+            },
           },
         },
       },

@@ -9,94 +9,127 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node 26 via mise (cached)
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Setup Node 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          cache: true
+          node-version: 26
+          cache: npm
 
-      - name: Cache npm store & node_modules (shared with ci.yml)
-        id: deps-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.npm
-            node_modules
-          key: ${{ runner.os }}-deps-${{ hashFiles('mise.toml', 'package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-deps-
+      - name: Install devDependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
-      - name: Install devDependencies (cache miss only)
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Verify lint, types, coverage, and size
+      - name: Lint, Typecheck, Coverage, Build & Size Budgets
         run: npm run check
 
-      - name: Cache minified dist bundles & source maps
-        id: dist-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Upload verified bundle artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist
-          key: ${{ runner.os }}-dist-maps-${{ hashFiles('src/**', 'layar/**', 'davis/**', 'package-lock.json') }}
+          name: bundle-${{ github.sha }}
+          path: node_modules/.cache/lmnop/bundle/
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Build kernel, stage & dangling widget bundles + external .map files
-        if: steps.dist-cache.outputs.cache-hit != 'true'
+  verify-node:
+    needs: build
+    name: Verify .min.js (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download bundle artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-${{ github.sha }}
+          path: node_modules/.cache/lmnop/bundle
+
+      - name: Setup Node ${{ matrix.node }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Verify .min.js & zero-DOM suites
         run: |
-          mkdir -p dist
-          node --input-type=module <<'EOF'
-          import { readdirSync } from "node:fs";
-          import { basename } from "node:path";
-          import { build } from "esbuild";
+          node scripts/builder.mjs verify
+          node --test --test-name-pattern="\(Node\)" tests/lmnop-unit.test.mjs tests/layar-unit.test.mjs tests/davis-unit.test.mjs
 
-          const siblingMinPlugin = {
-            name: "sibling-min",
-            setup(b) {
-              b.onResolve({ filter: /\/src\/(dom|lmn|op|ssr|a11y)\.js$/ }, (args) => {
-                const m = args.path.match(/\/src\/(dom|lmn|op|ssr|a11y)\.js$/);
-                return { path: `./${m[1]}.min.js`, external: true };
-              });
-            },
-          };
+  verify-deno:
+    needs: build
+    name: Verify .min.js (Deno 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-          const common = { bundle: true, minify: true, sourcemap: "external", format: "esm", target: "esnext" };
+      - name: Download bundle artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-${{ github.sha }}
+          path: node_modules/.cache/lmnop/bundle
 
-          for (const k of ["dom", "lmn", "op", "ssr", "a11y", "lmnop"]) {
-            await build({ ...common, entryPoints: [`src/${k}.js`], outfile: `dist/${k}.min.js` });
-          }
-          for (const s of ["lay", "ar", "layar"]) {
-            await build({
-              ...common,
-              entryPoints: [`layar/src/${s}.js`],
-              outfile: `dist/${s}.min.js`,
-              plugins: [siblingMinPlugin],
-            });
-          }
-          for (const d of ["da", "vis", "davis"]) {
-            await build({
-              ...common,
-              entryPoints: [`davis/src/${d}.js`],
-              outfile: `dist/${d}.min.js`,
-              plugins: [siblingMinPlugin],
-            });
-          }
-          for (const f of readdirSync("layar/widgets").filter((x) => x.endsWith(".js"))) {
-            const base = basename(f, ".js");
-            await build({ ...common, entryPoints: [`layar/widgets/${f}`], outfile: `dist/${base}.min.js` });
-          }
-          EOF
-          node scripts/build-css.mjs dist
-          cp src/lmnop.d.ts dist/lmnop.d.ts
-          cp layar/src/layar.d.ts dist/layar.d.ts
-          cp davis/src/davis.d.ts dist/davis.d.ts
-          (cd dist && sha256sum *.min.js *.min.js.map *.min.css *.min.css.map *.d.ts > SHA256SUMS.txt)
-          ls -lh dist
+      - name: Setup Deno 2
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+
+      - name: Verify .min.js on Deno
+        run: deno run --allow-read scripts/builder.mjs verify
+
+  verify-bun:
+    needs: build
+    name: Verify .min.js (Bun / JSC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download bundle artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-${{ github.sha }}
+          path: node_modules/.cache/lmnop/bundle
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Verify .min.js on JavaScriptCore
+        run: bun run scripts/builder.mjs verify
+
+  publish:
+    needs: [build, verify-node, verify-deno, verify-bun]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download verified bundle artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-${{ github.sha }}
+          path: dist
+
+      - name: Verify SHA256SUMS
+        run: (cd dist && sha256sum -c SHA256SUMS.txt)
 
       - name: Publish GitHub Release
         env:

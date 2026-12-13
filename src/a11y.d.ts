@@ -45,6 +45,7 @@ export interface GesturePan {
 /** Cursor- or pinch-anchored zoom factor emitted by `a11y.gesture()`. */
 export interface GestureZoom {
   readonly factor: number;
+  readonly angle: number;
   readonly localX: number;
   readonly localY: number;
   readonly width: number;
@@ -52,6 +53,7 @@ export interface GestureZoom {
 }
 
 /** Callback handlers for unified pointer, pinch, wheel, and keyboard gestures. */
+/** Callback handlers for unified pointer, pinch, rotation, wheel, and keyboard gestures. */
 export interface GestureHandlers {
   readonly onActivate?: (ev: Event, bounds: { width: number; height: number }) => void;
   readonly onMove?: (pt: GesturePoint) => void;
@@ -63,15 +65,59 @@ export interface GestureHandlers {
 }
 
 /** Configuration options for `a11y.gesture()`. */
+/** Optional travel bounds and reticle tracking mode for `a11y.gesture()`. */
+export interface GestureBounds {
+  readonly inset?: number;
+  readonly maxX?: number;
+  readonly maxY?: number;
+  readonly follow?: "pan" | "pointer";
+}
+
+/** Configuration options for `a11y.gesture()`. */
 export interface GestureOptions {
   readonly signal?: AbortSignal;
   readonly allowDefaultWheel?: boolean;
+  /** Capture 2D vertical + horizontal wheel / 2-finger trackpad scroll as pan deltas. */
+  readonly wheelPan?: boolean;
+  /** Minimum movement threshold (px) before queuing pan/wheel deltas (default 0). */
+  readonly deadzone?: number;
+  /** Optional travel clamping and follow behavior for pan/pointer motion. */
+  readonly bounds?: GestureBounds;
+  /** Restrict 2-finger/wheel zoom gestures to zoom only, rotate only, or both (default "all"). */
+  readonly pinchMode?: "all" | "zoom" | "rotate";
+  /** Optional clamped zoom scale bounds (no overflow/wrap). */
+  readonly zoomBounds?: { readonly min?: number; readonly max?: number };
+  /** Stop pointerdown, active pointermove, dblclick, and wheel events from bubbling to ancestor gesture targets. */
+  readonly stopPropagation?: boolean;
 }
 
 /** Politeness and throttle options for `a11y.announce()`. */
 export interface AnnounceOptions {
   readonly politeness?: "polite" | "assertive";
   readonly cooldownMs?: number;
+}
+
+/** Sensory, input, CSS layout, and runtime capability flags returned by `a11y.features()`. */
+export interface A11yFeatures {
+  readonly reducedMotion: boolean;
+  readonly highContrast: boolean;
+  readonly forcedColors: boolean;
+  readonly coarsePointer: boolean;
+  readonly touch: boolean;
+  readonly lanes: "native" | "poly";
+  readonly viewTransitions: boolean;
+  readonly canvas2d: boolean;
+  readonly offscreenCanvas: boolean;
+  readonly resizeObserver: boolean;
+  readonly intersectionObserver: boolean;
+  readonly customElements: boolean;
+  readonly urlPattern: boolean;
+  readonly sharedMemory: boolean;
+  readonly bluetooth: boolean;
+  readonly usb: boolean;
+  readonly serial: boolean;
+  readonly hid: boolean;
+  readonly wakeLock: boolean;
 }
 
 /** Point-in-time frame budget, attention, and pressure telemetry returned by `a11y.inspect()`. */
@@ -100,6 +146,8 @@ export interface A11yNamespace {
   announce(text: string, opts?: AnnounceOptions): void;
   /** Get or set the global adaptive load-shedding pressure tier (`0..3`). */
   pressure(level?: PressureLevel): PressureLevel;
+  /** Return a frozen snapshot of sensory, input, CSS layout (`lanes`), and browser runtime capabilities. */
+  features(): A11yFeatures;
   /** Return a JSON-safe snapshot of frame timing, pressure, and watched-element telemetry. */
   inspect(): A11ySnapshot;
 }
@@ -130,5 +178,14 @@ export declare function defineElement(tagName: string): void;
 export declare function announce(text: string, opts?: AnnounceOptions): void;
 /** Get or set the global adaptive load-shedding pressure tier (`0..3`). */
 export declare function pressure(level?: PressureLevel): PressureLevel;
+/** Return a frozen snapshot of sensory, input, CSS layout (`lanes`), and browser runtime capabilities. */
+/** Feature probe kind accepted by `a11y.supports()`. */
+export type A11ySupportKind = "css" | "media" | "js";
+
+/** Synchronous snapshot of accessibility, input, rendering, and hardware capabilities. */
+export declare function features(): A11yFeatures;
+
+/** SSR-safe on-demand feature probe for any CSS condition, media query, or JS/Web API path. */
+export function supports(kind: A11ySupportKind, query: string): boolean;
 /** Return a JSON-safe snapshot of frame timing, pressure, and watched-element telemetry. */
 export declare function inspect(): A11ySnapshot;

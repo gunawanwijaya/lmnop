@@ -1,3 +1,21 @@
+export type {
+  A11yFeatures,
+  A11yNamespace,
+  A11ySnapshot,
+  A11ySupportKind,
+  AnnounceOptions,
+  FrameOptions,
+  FramePriority,
+  GestureHandlers,
+  GestureOptions,
+  GesturePan,
+  GesturePoint,
+  GestureZoom,
+  PressureLevel,
+  WatchOptions,
+  WatchState,
+} from "./a11y.d.ts";
+export { a11y } from "./a11y.d.ts";
 export type { LmnAttrs, LmnFn, LmnMap, LmnNode, LmnTargets } from "./dom.d.ts";
 export { lmn } from "./dom.d.ts";
 export type {

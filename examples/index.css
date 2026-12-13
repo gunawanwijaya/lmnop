@@ -1,3 +1,6 @@
+@import "../layar/styles/layar.css";
+@import "../davis/styles/davis.css";
+
 :root {
   font-family: system-ui, -apple-system, sans-serif;
   color-scheme: light dark;
@@ -196,42 +199,9 @@ section[data-pane] {
   backdrop-filter: blur(8px);
 }
 
-/* Shared <lay-ar> & <da-vis> custom element surfaces */
-lay-ar {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  align-items: start;
-  gap: 1rem;
-  min-width: 0;
-}
-
-@supports (display: grid-lanes) {
-  lay-ar[data-lanes="native"] {
-    display: grid-lanes;
-  }
-}
-
-@supports (grid-template-rows: masonry) {
-  lay-ar[data-lanes="native"] {
-    grid-template-rows: masonry;
-  }
-}
-
-lay-ar[data-lanes="poly"] {
-  grid-auto-rows: 4px;
-  row-gap: 4px;
-  column-gap: 1rem;
-}
-
+/* Example card overrides atop @layer lmnop (layar.css & davis.css) */
 section[data-pane] {
-  min-width: 0;
-  overflow: hidden;
   border-radius: 10px;
-}
-
-section[data-pane] > * {
-  min-width: 0;
-  max-width: 100%;
 }
 
 .lay-heartbeat,
@@ -656,5 +626,266 @@ section[data-pane] da-vis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
     gap: 0.85rem;
+  }
+}
+
+@scope ([data-page="lmnop-a11y"]) {
+  .a11y-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 1rem;
+  }
+
+  .gesture-stage {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .gesture-pad {
+    position: relative;
+    height: 220px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--code-bg);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  .gesture-pad:active {
+    cursor: grabbing;
+  }
+
+  .gesture-pad:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
+  .gesture-overlay {
+    position: absolute;
+    inset: 14px;
+    width: calc(100% - 28px);
+    height: calc(100% - 28px);
+    object-fit: cover;
+    border-radius: 7px;
+    opacity: 0.22;
+    pointer-events: none;
+  }
+
+  .gesture-bounds {
+    position: absolute;
+    inset: 14px;
+    border: 1.5px dashed var(--accent);
+    border-radius: 7px;
+    background: var(--accent-soft);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  .gesture-axis-x,
+  .gesture-axis-y,
+  .gesture-cursor-x,
+  .gesture-cursor-y {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .gesture-axis-x {
+    left: 14px;
+    right: 14px;
+    top: 50%;
+    border-top: 1px dashed var(--muted);
+    opacity: 0.55;
+  }
+
+  .gesture-axis-y {
+    top: 14px;
+    bottom: 14px;
+    left: 50%;
+    border-left: 1px dashed var(--muted);
+    opacity: 0.55;
+  }
+
+  .gesture-cursor-x {
+    left: 0;
+    right: 0;
+    top: 0;
+    border-top: 1px solid var(--warn);
+    opacity: 0.85;
+  }
+
+  .gesture-cursor-y {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-left: 1px solid var(--warn);
+    opacity: 0.85;
+  }
+
+  .reticle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 52px;
+    height: 34px;
+    margin-left: -26px;
+    margin-top: -17px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    border: 2px solid var(--accent);
+    pointer-events: none;
+  }
+
+  .reticle::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    width: 12px;
+    height: 3px;
+    margin-left: -6px;
+    border-radius: 2px;
+    background: var(--warn);
+  }
+
+  .stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+  }
+
+  .stage-grid {
+    position: absolute;
+    left: -180px;
+    top: -120px;
+    width: 360px;
+    height: 240px;
+    background-image:
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--accent) 16%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--accent) 16%, transparent) 1px,
+        transparent 1px
+      );
+    background-size: 32px 32px;
+    border: 1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
+    border-radius: 8px;
+    pointer-events: none;
+  }
+
+  .shape {
+    position: absolute;
+    pointer-events: none;
+    box-sizing: border-box;
+  }
+
+  .shape-circle {
+    left: -102px;
+    top: 22px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 2px solid var(--ok, #34d399);
+    background: color-mix(in srgb, var(--ok, #34d399) 20%, transparent);
+  }
+
+  .shape-diamond {
+    left: -94px;
+    top: -54px;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--warn);
+    background: color-mix(in srgb, var(--warn) 20%, transparent);
+    transform: rotate(45deg);
+  }
+
+  .shape-local {
+    left: 0;
+    top: 0;
+    width: 58px;
+    height: 38px;
+    margin-left: -29px;
+    margin-top: -19px;
+    border-radius: 8px;
+    border: 2px dashed var(--warn);
+    background: color-mix(in srgb, var(--warn) 18%, transparent);
+    color: inherit;
+    font:
+      600 10px / 34px system-ui,
+      sans-serif;
+    text-align: center;
+    user-select: none;
+    touch-action: none;
+    pointer-events: auto;
+  }
+
+  .shape-local[data-captured="true"] {
+    border-style: solid;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 35%, transparent);
+    cursor: grab;
+  }
+
+  .gesture-caption {
+    font:
+      11px ui-monospace,
+      monospace;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .feat-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .feat-pill {
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font:
+      11px ui-monospace,
+      monospace;
+  }
+
+  .feat-pill[data-on="true"] {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+
+  .probe-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+
+  .probe-slot {
+    min-height: 44px;
+    padding: 0.4rem;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    background: var(--code-bg);
+    display: grid;
+    place-items: center;
+  }
+
+  .probe-chip {
+    padding: 0.25rem 0.6rem;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    font:
+      12px ui-monospace,
+      monospace;
   }
 }

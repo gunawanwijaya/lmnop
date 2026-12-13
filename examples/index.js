@@ -7,7 +7,7 @@ const PAGES = [
     slug: "index",
     label: "suite",
     title: "lmnop — Full Suite Showcase",
-    sub: "Live combined stage running lmn + op + ssr + lay + ar + da + vis together.",
+    sub: "Live combined stage running lmn + op + ssr + a11y + lay + ar + da + vis together.",
   },
   {
     file: "lmnop-lmn.html",
@@ -29,6 +29,13 @@ const PAGES = [
     label: "lmnop-ssr",
     title: "lmnop / ssr",
     sub: "Zero-DOM HTML serialization with XSS escaping and 0-JSON [data-lmn] client hydration.",
+  },
+  {
+    file: "lmnop-a11y.html",
+    slug: "lmnop-a11y",
+    label: "lmnop-a11y",
+    title: "lmnop / a11y",
+    sub: "Frame-budget scheduler, adaptive pressure 0..3, coalesced gestures, watch() & live announcer.",
   },
   {
     file: "layar-lay.html",

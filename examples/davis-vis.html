@@ -9,7 +9,6 @@
   </head>
 
   <body>
-    gallery, 12-chart LRU governor &amp; OTel self-telemetry." >
     <div id="app"></div>
 
     <script type="module">
@@ -369,6 +368,9 @@
       signal: extCtrl.signal,
     });
     gov.sample(16, Date.now() + 5000);
+    const sampledPressure = gov.level();
+    gov.stop();
+    extCtrl.abort();
 
     const extPre = lmn(
       "pre",
@@ -383,7 +385,7 @@
           flameRows: flameRows.length,
           spectrumBins: specBins.mag.length,
           waveformSamples: wavePts.sample.length,
-          pressureLevel: gov.level(),
+          pressureLevel: sampledPressure,
         },
         null,
         2,

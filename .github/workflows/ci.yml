@@ -20,30 +20,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node 26 via mise (cached)
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Setup Node 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          cache: true
+          node-version: 26
+          cache: npm
 
-      - name: Cache npm store & node_modules
-        id: deps-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.npm
-            node_modules
-          key: ${{ runner.os }}-deps-${{ hashFiles('mise.toml', 'package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-deps-
-
-      - name: Install devDependencies (cache miss only)
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Install devDependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Verify pinned GitHub Actions match remote latest
         run: npm run actions:check
 
-      - name: Lint, Typecheck, Coverage (>=95%) & Size Budget
+      - name: Lint, Typecheck, Coverage (>=95%), Build & Size Budget
         run: npm run check
 
       - name: Headless Chromium CDP Benchmark & Leak Gate

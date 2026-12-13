@@ -1,5 +1,9 @@
 // @ts-check
-import { pressure as a11yPressure, defineElement } from "../../src/a11y.js";
+import {
+  features as a11yFeatures,
+  pressure as a11yPressure,
+  defineElement,
+} from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
 import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./vis-geo.js";
 import {
@@ -896,7 +900,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     );
   }
 
-  if (typeof ResizeObserver !== "undefined") {
+  if (a11yFeatures().resizeObserver) {
     const ro = new ResizeObserver((entries) => {
       const cr = entries[0]?.contentRect;
       const w = Math.round(cr?.width || 0);
