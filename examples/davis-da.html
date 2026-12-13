@@ -11,84 +11,12 @@
     <div id="app"></div>
 
     <script type="module">
-    import { da } from "../davis/src/da.js";
+    import { da, vis } from "../davis/src/davis.js";
     import csvStreamExt from "../extensions/davis/csv.js";
     import sseJsonExt from "../extensions/davis/sse.js";
     import { lmn, op } from "../src/lmnop.js";
 
     // -------------------------------------------------------------------------
-    // -------------------------------------------------------------------------
-    // Minimal VisFrame Preview Painter (Verifies Float32Array + f64 origins)
-    // -------------------------------------------------------------------------
-
-    function paintFramesToCanvas(canvas, points) {
-      const dpr = globalThis.devicePixelRatio || 1;
-      const w = canvas.clientWidth || 480;
-      const h = canvas.clientHeight || 190;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      const c = canvas.getContext("2d");
-      c.save();
-      c.scale(dpr, dpr);
-      c.clearRect(0, 0, w, h);
-      if (points.length === 0) {
-        c.restore();
-        return;
-      }
-
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      for (const p of points) {
-        if (p[0] < minX) minX = p[0];
-        if (p[0] > maxX) maxX = p[0];
-        if (p[1] < minY) minY = p[1];
-        if (p[2] > maxY) maxY = p[2];
-      }
-      const x0 = 40;
-      const x1 = w - 12;
-      const y0 = 12;
-      const y1 = h - 22;
-      const sx = (v) => x0 + ((v - minX) / (maxX - minX || 1)) * (x1 - x0);
-      const sy = (v) => y1 - ((v - minY) / (maxY - minY || 1)) * (y1 - y0);
-
-      // Draw [minY, maxY] corridor if 3D VisFrame
-      c.fillStyle = "rgba(56, 189, 248, 0.22)";
-      c.beginPath();
-      for (let i = 0; i < points.length; i += 1) {
-        const px = sx(points[i][0]);
-        const py = sy(points[i][2]);
-        if (i === 0) c.moveTo(px, py);
-        else c.lineTo(px, py);
-      }
-      for (let i = points.length - 1; i >= 0; i -= 1) {
-        c.lineTo(sx(points[i][0]), sy(points[i][1]));
-      }
-      c.closePath();
-      c.fill();
-
-      // Center trajectory
-      const cs = getComputedStyle(document.body);
-      c.strokeStyle = cs.getPropertyValue("--accent").trim() || "#0284c7";
-      c.lineWidth = 1.6;
-      c.beginPath();
-      for (let i = 0; i < points.length; i += 1) {
-        const px = sx(points[i][0]);
-        const py = sy((points[i][1] + points[i][2]) * 0.5);
-        if (i === 0) c.moveTo(px, py);
-        else c.lineTo(px, py);
-      }
-      c.stroke();
-
-      c.fillStyle = cs.getPropertyValue("--muted").trim() || "#64748b";
-      c.font = "11px ui-monospace, monospace";
-      c.fillText(minY.toFixed(1), 4, y1);
-      c.fillText(maxY.toFixed(1), 4, y0 + 8);
-      c.fillText(`${points.length.toLocaleString()} normalized pts`, x0, h - 5);
-      c.restore();
-    }
-
     // -------------------------------------------------------------------------
     // Declarative `plan.json` Specs (Zero JS Pipeline Imperatives!)
     // -------------------------------------------------------------------------
@@ -267,6 +195,197 @@
       outputs: { slabs: "slabs" },
     };
 
+    // Plan 2D: Live Market Trades -> 2s OHLC Candle Bins -> 6-col VisFrame ([t, q0..q4])
+    const BIG_CANDLE_PLAN = {
+      version: 1,
+      nodes: {
+        ticks: { op: "source", bind: "remoteBody" },
+        ohlc: { op: "via", from: "ticks", ext: "candleBins", params: { binSec: 2 } },
+        slabs: {
+          op: "pack",
+          from: "ohlc",
+          kind: "cols",
+          cols: ["t", "q0", "q1", "q2", "q3", "q4"],
+          precision: "f32",
+        },
+      },
+      outputs: { slabs: "slabs" },
+    };
+
+    /**
+     * Compact raw { ts, price } trade ticks into fixed-interval OHLC candle bins.
+     * Emits [t, q0=low, q1=open, q2=mid, q3=close, q4=high] rows for vis.candle().
+     */
+    /** Build an immediate DaBatch so ingestSource() forwards it without batchRows=16 buffering. */
+    function makeNumericBatch(colsObj) {
+      const keys = Object.keys(colsObj);
+      const rows = keys.length > 0 ? colsObj[keys[0]].length : 0;
+      const cols = Object.create(null);
+      for (const k of keys) {
+        cols[k] = { dtype: "f64", scale: 0, data: Float64Array.from(colsObj[k]), valid: null };
+      }
+      return { rows, cols };
+    }
+
+    async function* candleBinsExt(upstream, { params, signal }) {
+      const binMs = Math.max(500, (params?.binSec ?? 2) * 1000);
+      let bucket = -1;
+      let t0 = 0;
+      let o = 0;
+      let h = -Infinity;
+      let l = Infinity;
+      let c = 0;
+      let count = 0;
+
+      const flush = () => ({
+        t: Number(((bucket * binMs - t0) / 1000).toFixed(1)),
+        q0: l,
+        q1: o,
+        q2: (o + c) * 0.5,
+        q3: c,
+        q4: h,
+      });
+
+      for await (const batch of upstream) {
+        if (signal?.aborted) break;
+        const tsCol = batch.cols?.ts?.data;
+        const pxCol = batch.cols?.price?.data;
+        if (!tsCol || !pxCol) continue;
+        const out = [];
+        for (let i = 0; i < batch.rows; i += 1) {
+          const ts = Number(tsCol[i]);
+          const px = Number(pxCol[i]);
+          if (!Number.isFinite(ts) || !Number.isFinite(px)) continue;
+          const b = Math.floor(ts / binMs);
+          if (bucket === -1) {
+            bucket = b;
+            t0 = b * binMs;
+            o = h = l = c = px;
+            count = 1;
+          } else if (b > bucket) {
+            out.push(flush());
+            bucket = b;
+            o = h = l = c = px;
+            count = 1;
+          } else {
+            if (px > h) h = px;
+            if (px < l) l = px;
+            c = px;
+            count += 1;
+          }
+        }
+        if (out.length > 0) {
+          yield makeNumericBatch({
+            t: out.map((r) => r.t),
+            q0: out.map((r) => r.q0),
+            q1: out.map((r) => r.q1),
+            q2: out.map((r) => r.q2),
+            q3: out.map((r) => r.q3),
+            q4: out.map((r) => r.q4),
+          });
+        }
+      }
+      if (count > 0 && !signal?.aborted) {
+        const last = flush();
+        yield makeNumericBatch({
+          t: [last.t],
+          q0: [last.q0],
+          q1: [last.q1],
+          q2: [last.q2],
+          q3: [last.q3],
+          q4: [last.q4],
+        });
+      }
+    }
+
+    /**
+     * Stream live BTC/USD trade ticks from Kraken public WebSocket,
+     * falling back to a realistic GBM tick generator if WS is unreachable.
+     */
+    async function* liveTradeTickStream({ signal }) {
+      const queue = [];
+      let wake = null;
+      let closed = false;
+      let gotLive = false;
+
+      const push = (row) => {
+        queue.push(row);
+        if (queue.length > 512) queue.shift();
+        const w = wake;
+        wake = null;
+        w?.();
+      };
+
+      let ws = null;
+      try {
+        ws = new WebSocket("wss://ws.kraken.com/v2");
+        ws.addEventListener("open", () => {
+          ws.send(
+            JSON.stringify({
+              method: "subscribe",
+              params: { channel: "trade", symbol: ["BTC/USD"] },
+            }),
+          );
+        });
+        ws.addEventListener("message", (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data));
+            if (msg.channel === "trade" && Array.isArray(msg.data)) {
+              gotLive = true;
+              for (const tr of msg.data) {
+                const px = Number(tr.price);
+                const ts = tr.timestamp ? Date.parse(tr.timestamp) : Date.now();
+                if (Number.isFinite(px)) push({ ts, price: px });
+              }
+            }
+          } catch {}
+        });
+        ws.addEventListener("error", () => {
+          ws?.close();
+        });
+      } catch {
+        ws = null;
+      }
+
+      // Synthetic GBM fallback if no live WS tick arrives within 2.5s
+      let price = 98_420;
+      const fallbackTimer = setInterval(() => {
+        if (gotLive || signal.aborted) return;
+        const drift = (Math.random() - 0.495) * 42;
+        price = Math.max(1000, price + drift);
+        push({ ts: Date.now(), price: Number(price.toFixed(2)) });
+      }, 220);
+
+      const onAbort = () => {
+        closed = true;
+        clearInterval(fallbackTimer);
+        ws?.close();
+        const w = wake;
+        wake = null;
+        w?.();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+
+      try {
+        while (!closed && !signal.aborted) {
+          if (queue.length === 0) {
+            await new Promise((r) => {
+              wake = () => r(undefined);
+            });
+          }
+          if (queue.length > 0) {
+            const batch = queue.splice(0, queue.length);
+            yield makeNumericBatch({
+              ts: batch.map((r) => r.ts),
+              price: batch.map((r) => r.price),
+            });
+          }
+        }
+      } finally {
+        onAbort();
+      }
+    }
+
     // -------------------------------------------------------------------------
     // Mount Interactive UI (`lmn` + `op` + `da`)
     // -------------------------------------------------------------------------
@@ -277,7 +396,9 @@
       { class: "meta" },
       "Click 'Fetch & Normalize' to run SMALL_PLAN.",
     );
-    const smallCanvas = /** @type {HTMLCanvasElement} */ (lmn("canvas"));
+    const smallVisHost = lmn("div");
+    /** @type {any} */
+    let activeSmallVis = null;
     const smallTableHost = lmn("div");
     const smallSlabPre = lmn("pre", null, "// Normalized VisFrame slab metadata will appear here");
 
@@ -298,6 +419,11 @@
           { value: "wikimedia" },
           "3. Wikimedia Live Global Edits SSE Firehose (Infinite Stream)",
         ),
+        lmn(
+          "option",
+          { value: "candles" },
+          "4. Live BTC/USD Trades -> 2s OHLC Candle Bins (Kraken WS / Fallback)",
+        ),
       ])
     );
     const bigStatus = lmn(
@@ -305,7 +431,11 @@
       { class: "meta" },
       "Streams raw HTTP response.body Uint8Array chunks -> DaBatch -> VisFrame slabs with O(chunk) RAM.",
     );
-    const bigCanvas = /** @type {HTMLCanvasElement} */ (lmn("canvas"));
+    const smallSpinner = lmn("span", { class: "spinner", hidden: true, "aria-hidden": "true" });
+    const bigSpinner = lmn("span", { class: "spinner", hidden: true, "aria-hidden": "true" });
+    const bigVisHost = lmn("div");
+    /** @type {any} */
+    let activeBigVis = null;
     const bigSlabPre = lmn("pre", null, "// Live streaming slab telemetry & backpressure stats");
 
     function refreshHud(extra = "") {
@@ -323,104 +453,116 @@
 
     // 1. Run Small In-Memory Remote JSON Normalization
     async function runSmallInMemory() {
-      await op({ key: "small-demo", timeout: 15_000 }, async ({ signal }) => {
-        smallStatus.textContent = "Fetching Open-Meteo Jakarta 7-day forecast JSON into memory...";
-        const url =
-          "https://api.open-meteo.com/v1/forecast?latitude=-6.1862&longitude=106.8294&hourly=temperature_2m,relative_humidity_2m,apparent_temperature&timezone=Asia%2FJakarta&forecast_days=7";
-        const t0 = performance.now();
-        let h;
-        let sourceLabel = "Open-Meteo live";
-        try {
-          const res = await fetch(url, { signal });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          h = (await res.json()).hourly;
-        } catch (err) {
-          sourceLabel = `synthetic fallback (${err instanceof Error ? err.message : err})`;
-          h = {
-            time: Array.from(
-              { length: 168 },
-              (_, i) =>
-                `2026-12-${String(1 + Math.floor(i / 24)).padStart(2, "0")}T${String(i % 24).padStart(2, "0")}:00`,
-            ),
-            temperature_2m: Array.from({ length: 168 }, (_, i) =>
-              Number((27 + Math.sin(i * 0.26) * 4).toFixed(2)),
-            ),
-            apparent_temperature: Array.from({ length: 168 }, (_, i) =>
-              Number((30 + Math.sin(i * 0.26) * 4.5).toFixed(2)),
-            ),
-            relative_humidity_2m: Array.from({ length: 168 }, (_, i) =>
-              Math.round(62 + Math.cos(i * 0.26) * 18),
-            ),
-          };
-        }
-
-        // In-memory columnar table (168 rows)
-        const inMemTable = {
-          idx: h.time.map((_, i) => i),
-          day: h.time.map((t) => String(t).slice(0, 10)),
-          temperature_2m: h.temperature_2m,
-          apparent_temperature: h.apparent_temperature,
-          relative_humidity_2m: h.relative_humidity_2m,
-        };
-
-        const handle = da(
-          SMALL_PLAN,
-          { sources: { forecastHourly: inMemTable } },
-          { signal, batchRows: 64 },
-        );
-
-        // Branch A: Cold deferred `collect` on exact `fixed:2` daily groupBy
-        const dailyRows = await handle.collect("dailyTable");
-
-        // Branch B: Stream `VisFrame` slabs (`Float32Array` deltas + `Float64Array` origins)
-        const points = [];
-        let lastFrameInfo = null;
-        for await (const frame of handle.stream("corridorFrames", { signal })) {
-          const [, N] = frame.shape;
-          const [ox, oy0, oy1] = frame.origins;
-          for (let i = 0; i < N; i += 1) {
-            points.push([ox + frame.data[i], oy0 + frame.data[N + i], oy1 + frame.data[2 * N + i]]);
-          }
-          lastFrameInfo = {
-            kind: frame.kind,
-            shape: frame.shape,
-            arrayType: frame.data.constructor.name,
-            originsF64: Array.from(frame.origins),
-            firstDeltaTriplet: [frame.data[0], frame.data[N], frame.data[2 * N]],
-          };
-          frame.release(); // Releases atomic DA_POINTS_INFLIGHT & recycles ArrayBuffer!
-        }
-
-        paintFramesToCanvas(smallCanvas, points);
-        smallSlabPre.textContent = JSON.stringify(lastFrameInfo, null, 2);
-        smallTableHost.replaceChildren(
-          lmn("table", null, [
-            lmn("thead", null, [
-              lmn("tr", null, [
-                lmn("th", null, "Day (WIB)"),
-                lmn("th", null, "Hours"),
-                lmn("th", null, "Max Apparent (fixed:2)"),
-                lmn("th", null, "Avg Heat Delta (fixed:2)"),
-              ]),
-            ]),
-            lmn(
-              "tbody",
-              null,
-              dailyRows.map((r) =>
-                lmn("tr", null, [
-                  lmn("td", null, String(r.day)),
-                  lmn("td", null, String(r.hours)),
-                  lmn("td", null, `${r.maxApparent} °C`),
-                  lmn("td", null, `+${r.avgHeatDelta} °C`),
-                ]),
+      smallSpinner.hidden = false;
+      try {
+        await op({ key: "small-demo", timeout: 15_000 }, async ({ signal }) => {
+          smallStatus.textContent =
+            "Fetching Open-Meteo Jakarta 7-day forecast JSON into memory...";
+          const url =
+            "https://api.open-meteo.com/v1/forecast?latitude=-6.1862&longitude=106.8294&hourly=temperature_2m,relative_humidity_2m,apparent_temperature&timezone=Asia%2FJakarta&forecast_days=7";
+          const t0 = performance.now();
+          let h;
+          let sourceLabel = "Open-Meteo live";
+          try {
+            const res = await fetch(url, { signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            h = (await res.json()).hourly;
+          } catch (err) {
+            sourceLabel = `synthetic fallback (${err instanceof Error ? err.message : err})`;
+            h = {
+              time: Array.from(
+                { length: 168 },
+                (_, i) =>
+                  `2026-12-${String(1 + Math.floor(i / 24)).padStart(2, "0")}T${String(i % 24).padStart(2, "0")}:00`,
               ),
-            ),
-          ]),
-        );
+              temperature_2m: Array.from({ length: 168 }, (_, i) =>
+                Number((27 + Math.sin(i * 0.26) * 4).toFixed(2)),
+              ),
+              apparent_temperature: Array.from({ length: 168 }, (_, i) =>
+                Number((30 + Math.sin(i * 0.26) * 4.5).toFixed(2)),
+              ),
+              relative_humidity_2m: Array.from({ length: 168 }, (_, i) =>
+                Math.round(62 + Math.cos(i * 0.26) * 18),
+              ),
+            };
+          }
 
-        smallStatus.textContent = `Done in ${(performance.now() - t0).toFixed(1)} ms [${sourceLabel}] — 168 in-memory rows -> ${dailyRows.length} fixed:2 daily groups + ${points.length} VisFrame pts.`;
-        refreshHud();
-      });
+          // In-memory columnar table (168 rows)
+          const inMemTable = {
+            idx: h.time.map((_, i) => i),
+            day: h.time.map((t) => String(t).slice(0, 10)),
+            temperature_2m: h.temperature_2m,
+            apparent_temperature: h.apparent_temperature,
+            relative_humidity_2m: h.relative_humidity_2m,
+          };
+
+          const handle = da(
+            SMALL_PLAN,
+            { sources: { forecastHourly: inMemTable } },
+            { signal, batchRows: 64 },
+          );
+
+          // Branch A: Cold deferred `collect` on exact `fixed:2` daily groupBy
+          const dailyRows = await handle.collect("dailyTable");
+
+          // Branch B: Stream `VisFrame` slabs directly into `vis.area` (3 H/M/L tooltips + date X-axis)
+          activeSmallVis?.destroy();
+          activeSmallVis = vis.area(null, {
+            label: "Jakarta 7-Day Temp Corridor (°C)",
+            formatX: (idx) => {
+              const raw = h.time[Math.max(0, Math.min(h.time.length - 1, Math.round(idx)))];
+              return raw ? String(raw).slice(5, 16).replace("T", " ") : "";
+            },
+          });
+          smallVisHost.replaceChildren(activeSmallVis);
+
+          let ptCount = 0;
+          let lastFrameInfo = null;
+          for await (const frame of handle.stream("corridorFrames", { signal })) {
+            const [, N] = frame.shape;
+            ptCount += N;
+            lastFrameInfo = {
+              kind: frame.kind,
+              shape: frame.shape,
+              arrayType: frame.data.constructor.name,
+              originsF64: Array.from(frame.origins),
+              firstDeltaTriplet: [frame.data[0], frame.data[N], frame.data[2 * N]],
+            };
+            activeSmallVis.push(frame);
+          }
+          const points = { length: ptCount };
+          smallSlabPre.textContent = JSON.stringify(lastFrameInfo, null, 2);
+          smallTableHost.replaceChildren(
+            lmn("table", null, [
+              lmn("thead", null, [
+                lmn("tr", null, [
+                  lmn("th", null, "Day (WIB)"),
+                  lmn("th", null, "Hours"),
+                  lmn("th", null, "Max Apparent (fixed:2)"),
+                  lmn("th", null, "Avg Heat Delta (fixed:2)"),
+                ]),
+              ]),
+              lmn(
+                "tbody",
+                null,
+                dailyRows.map((r) =>
+                  lmn("tr", null, [
+                    lmn("td", null, String(r.day)),
+                    lmn("td", null, String(r.hours)),
+                    lmn("td", null, `${r.maxApparent} °C`),
+                    lmn("td", null, `+${r.avgHeatDelta} °C`),
+                  ]),
+                ),
+              ),
+            ]),
+          );
+
+          smallStatus.textContent = `Done in ${(performance.now() - t0).toFixed(1)} ms [${sourceLabel}] — 168 in-memory rows -> ${dailyRows.length} fixed:2 daily groups + ${points.length} VisFrame pts.`;
+          refreshHud();
+        });
+      } finally {
+        smallSpinner.hidden = true;
+      }
     }
 
     // 2. Run Big Remote HTTP ReadableStream Normalization (First-Class Streaming POC)
@@ -428,111 +570,150 @@
 
     async function runBigRemoteStream() {
       const mode = bigSelect.value;
-      await op({ key: "big-stream" }, async ({ signal }) => {
-        const urls = {
-          archive:
-            "https://archive-api.open-meteo.com/v1/archive?latitude=-6.1862&longitude=106.8294&start_date=1968-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m&format=csv",
-          usgs: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.csv",
-          wikimedia: "https://stream.wikimedia.org/v2/stream/recentchange",
-        };
-        const plan =
-          mode === "archive" ? BIG_ARCHIVE_PLAN : mode === "usgs" ? BIG_USGS_PLAN : BIG_SSE_PLAN;
+      bigSpinner.hidden = false;
+      try {
+        await op({ key: "big-stream" }, async ({ signal }) => {
+          const urls = {
+            archive:
+              "https://archive-api.open-meteo.com/v1/archive?latitude=-6.1862&longitude=106.8294&start_date=1968-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m&format=csv",
+            usgs: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.csv",
+            wikimedia: "https://stream.wikimedia.org/v2/stream/recentchange",
+          };
+          const plan =
+            mode === "archive"
+              ? BIG_ARCHIVE_PLAN
+              : mode === "usgs"
+                ? BIG_USGS_PLAN
+                : mode === "wikimedia"
+                  ? BIG_SSE_PLAN
+                  : BIG_CANDLE_PLAN;
 
-        bigStatus.textContent = `Opening HTTP ReadableStream -> ${urls[mode]} ...`;
-        const t0 = performance.now();
-        let bytesRead = 0;
+          const windowByMode = {
+            archive: 8760,
+            usgs: 400,
+            wikimedia: 80,
+            candles: 56,
+          };
 
-        let res;
-        try {
-          res = await fetch(urls[mode], { signal });
-        } catch (err) {
-          bigStatus.textContent = `Fetch failed: ${err instanceof Error ? err.message : err}`;
-          return;
-        }
-        if (!res.ok || !res.body) {
-          bigStatus.textContent = `HTTP ${res.status} from remote endpoint.`;
-          return;
-        }
+          const streamStartMs = Date.now();
+          const formatX =
+            mode === "archive"
+              ? (h) => new Date(Date.UTC(1968, 0, 1) + h * 3_600_000).toISOString().slice(0, 7)
+              : mode === "candles"
+                ? (sec) =>
+                    new Date(streamStartMs + sec * 1000).toLocaleTimeString([], {
+                      hour12: false,
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })
+                : (seq) => `#${Math.round(seq).toLocaleString()}`;
 
-        // Byte-counting passthrough generator over `res.body` (never buffers full text in RAM!)
-        async function* byteTapStream({ signal: s }) {
-          const reader = res.body.getReader();
-          try {
-            while (!s.aborted) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              bytesRead += value.byteLength;
-              yield value;
+          activeBigVis?.destroy();
+          activeBigVis =
+            mode === "candles"
+              ? vis.candle(null, {
+                  windowX: windowByMode.candles,
+                  formatX,
+                  label: "BTC/USD 2s OHLC Candle Bins (sliding window)",
+                })
+              : vis.area(null, {
+                  windowX: windowByMode[mode],
+                  formatX,
+                  label: `${mode} corridor (sliding window)`,
+                });
+          bigVisHost.replaceChildren(activeBigVis);
+
+          const t0 = performance.now();
+          let bytesRead = 0;
+          let sourceFn = null;
+
+          if (mode === "candles") {
+            bigStatus.textContent =
+              "Connecting to live BTC/USD trade feed -> 2s OHLC candle bins...";
+            sourceFn = liveTradeTickStream;
+          } else {
+            bigStatus.textContent = `Opening HTTP ReadableStream -> ${urls[mode]} ...`;
+            let res;
+            try {
+              res = await fetch(urls[mode], { signal });
+            } catch (err) {
+              bigStatus.textContent = `Fetch failed: ${err instanceof Error ? err.message : err}`;
+              return;
             }
-          } finally {
-            reader.releaseLock();
-          }
-        }
-
-        const handle = da(
-          plan,
-          {
-            sources: { remoteBody: byteTapStream },
-            exts: { csvStream: csvStreamExt, sseJson: sseJsonExt },
-          },
-          { signal, batchRows: mode === "wikimedia" ? 16 : 2048 },
-        );
-
-        // Bounded display decimation ring (4,096 pts max) so UI stays O(1) even on infinite streams
-        let displayPts = [];
-        let slabsReceived = 0;
-        let emittedPoints = 0;
-
-        for await (const frame of handle.stream("slabs", { signal })) {
-          slabsReceived += 1;
-          const [, N] = frame.shape;
-          emittedPoints += N;
-          const [ox, oy0, oy1] = frame.origins;
-
-          for (let i = 0; i < N; i += 1) {
-            const x = ox + frame.data[i];
-            const y0 = oy0 + frame.data[N + i];
-            const y1 = oy1 + frame.data[2 * N + i];
-            if (Number.isFinite(x) && Number.isFinite(y0) && Number.isFinite(y1)) {
-              displayPts.push([x, y0, y1]);
+            if (!res.ok || !res.body) {
+              bigStatus.textContent = `HTTP ${res.status} from remote endpoint.`;
+              return;
             }
+            sourceFn = async function* byteTapStream({ signal: s }) {
+              const reader = res.body.getReader();
+              try {
+                while (!s.aborted) {
+                  const { value, done } = await reader.read();
+                  if (done) break;
+                  bytesRead += value.byteLength;
+                  yield value;
+                }
+              } finally {
+                reader.releaseLock();
+              }
+            };
           }
-          if (displayPts.length > 4096) {
-            displayPts = displayPts.filter((_, idx) => (idx & 1) === 0);
-          }
 
-          paintFramesToCanvas(bigCanvas, displayPts);
-
-          const dtSec = (performance.now() - t0) / 1000;
-          const mb = (bytesRead / 1048576).toFixed(2);
-          bigStatus.textContent =
-            `Streaming live: ${mb} MiB read | ${slabsReceived} VisFrame slabs | ` +
-            `${emittedPoints.toLocaleString()} corridor pts (${Math.round(emittedPoints / Math.max(0.05, dtSec)).toLocaleString()} pts/s)`;
-
-          bigSlabPre.textContent = JSON.stringify(
+          const handle = da(
+            plan,
             {
-              slab: slabsReceived,
-              shape: frame.shape,
-              bufferBytes: frame.data.byteLength,
-              originsF64: Array.from(frame.origins),
-              quotaBeforeRelease: da.quota(),
+              sources: { remoteBody: sourceFn },
+              exts: { csvStream: csvStreamExt, sseJson: sseJsonExt, candleBins: candleBinsExt },
             },
-            null,
-            2,
+            { signal, batchRows: mode === "wikimedia" || mode === "candles" ? 16 : 2048 },
           );
 
-          if (simulateSlowVis) {
-            await new Promise((r) => setTimeout(r, 45));
-          }
-          frame.release();
-          refreshHud(`${mb} MiB streamed`);
-        }
+          let slabsReceived = 0;
+          let emittedPoints = 0;
 
-        if (!signal.aborted) {
-          bigStatus.textContent += ` — Stream complete (${(performance.now() - t0).toFixed(0)} ms).`;
-        }
-        refreshHud();
-      });
+          for await (const frame of handle.stream("slabs", { signal })) {
+            bigSpinner.hidden = true;
+            slabsReceived += 1;
+            const [, N] = frame.shape;
+            emittedPoints += N;
+
+            const dtSec = (performance.now() - t0) / 1000;
+            const mb = (bytesRead / 1048576).toFixed(2);
+            bigStatus.textContent =
+              mode === "candles"
+                ? `Streaming live candles: ${emittedPoints} OHLC bins (${slabsReceived} slabs · drag/wheel/pinch to inspect)`
+                : `Streaming live: ${mb} MiB read | ${slabsReceived} VisFrame slabs | ` +
+                  `${emittedPoints.toLocaleString()} corridor pts (${Math.round(emittedPoints / Math.max(0.05, dtSec)).toLocaleString()} pts/s)`;
+
+            bigSlabPre.textContent = JSON.stringify(
+              {
+                slab: slabsReceived,
+                shape: frame.shape,
+                bufferBytes: frame.data.byteLength,
+                originsF64: Array.from(frame.origins),
+                quotaBeforeRelease: da.quota(),
+              },
+              null,
+              2,
+            );
+
+            if (simulateSlowVis) {
+              await new Promise((r) => setTimeout(r, 45));
+            }
+            // vis.push() ingests the slab and invokes frame.release() automatically
+            activeBigVis.push(frame);
+            refreshHud(mode === "candles" ? `${emittedPoints} candles` : `${mb} MiB streamed`);
+          }
+
+          if (!signal.aborted) {
+            bigStatus.textContent += ` — Stream complete (${(performance.now() - t0).toFixed(0)} ms).`;
+          }
+          refreshHud();
+        });
+      } finally {
+        bigSpinner.hidden = true;
+      }
     }
 
     document.getElementById("app").replaceWith(
@@ -550,11 +731,11 @@
                   type: "button",
                   do: (b) => b.addEventListener("click", runSmallInMemory),
                 },
-                "Fetch & Normalize (168 rows)",
+                [smallSpinner, "Fetch & Normalize (168 rows)"],
               ),
             ]),
             smallStatus,
-            smallCanvas,
+            smallVisHost,
             smallTableHost,
             smallSlabPre,
           ]),
@@ -571,7 +752,7 @@
                   type: "button",
                   do: (b) => b.addEventListener("click", runBigRemoteStream),
                 },
-                "Start Remote Stream",
+                [bigSpinner, "Start Remote Stream"],
               ),
               lmn(
                 "button",
@@ -606,7 +787,7 @@
               ),
             ]),
             bigStatus,
-            bigCanvas,
+            bigVisHost,
             bigSlabPre,
           ]),
         ]),

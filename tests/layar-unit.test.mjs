@@ -498,11 +498,52 @@ function layBrowserUnit({ ar, lay }) {
         );
         assertEq(polyStage.dataset.lanes, "poly", "poly lanes attribute");
         box.append(polyStage);
-        await wait(30);
+        await wait(40);
+        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
         const polyPane = /** @type {HTMLElement | null} */ (
           polyStage.querySelector('[data-pane="a"]')
         );
         assertEq(polyPane?.style.gridRowEnd.startsWith("span "), true, "poly packs gridRowEnd");
+
+        // Exercise announce view change, view transitions, and lanesRo teardown branches
+        const docWithVt = /** @type {any} */ (document);
+        const origVt = docWithVt.startViewTransition;
+        docWithVt.startViewTransition = (/** @type {() => void} */ cb) => {
+          cb();
+          return {
+            finished: Promise.resolve(),
+            ready: Promise.resolve(),
+            updateCallbackDone: Promise.resolve(),
+            skipTransition() {},
+            types: new Set(),
+          };
+        };
+        try {
+          const animStage = /** @type {any} */ (
+            lay(
+              {
+                views: {
+                  v1: { a: { index: 0 } },
+                  v2: { b: { index: 0 } },
+                },
+                panes: {
+                  a: { mount: ({ lmn }) => lmn("div", null, "a") },
+                  b: { mount: ({ lmn }) => lmn("div", null, "b") },
+                },
+              },
+              {},
+              { announce: true, transitions: true, lanes: true },
+            )
+          );
+          box.append(animStage);
+          await wait(30);
+          animStage.view = "v2";
+          await wait(30);
+          animStage.destroy();
+          animStage.remove();
+        } finally {
+          docWithVt.startViewTransition = origVt;
+        }
         polyStage.destroy();
         polyStage.remove();
       } finally {

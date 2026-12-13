@@ -47,6 +47,14 @@ export function arcPath(r0, r1, a0, a1) {
 
 /** @param {any} g @returns {Element[]} */
 export function buildPartSvg(g) {
+  const th = g.theme ?? {};
+  const accent = th.accent ?? "#38bdf8";
+  const down = th.down ?? "#f87171";
+  const scrub = th.scrub ?? "#fbbf24";
+  const ink = th.ink ?? "#f8fafc";
+  const muted = th.muted ?? "#64748b";
+  const grid = th.grid ?? "rgba(148,163,184,0.15)";
+  const bg = th.bg ?? "#090e1a";
   /** @type {Element[]} */
   const nodes = [];
   if (g.mode === "pie") {
@@ -64,7 +72,7 @@ export function buildPartSvg(g) {
         lmn("path", {
           d: arcPath(rIn, isHit ? rOut + 4 : rOut, angle + pad, angle + span - pad),
           fill: PALETTE[i % PALETTE.length],
-          stroke: isHit ? "#f8fafc" : false,
+          stroke: isHit ? ink : false,
           "stroke-width": isHit ? 1.5 : false,
           transform: `translate(${(g.cw / 2).toFixed(1)},${(g.ch / 2).toFixed(1)})`,
         }),
@@ -100,6 +108,17 @@ export function buildPartSvg(g) {
       bins[bi] += 1;
       if (bins[bi] > peak) peak = bins[bi];
     }
+    for (const frac of [0, 0.5, 1]) {
+      const py = Number((g.y1 - frac * g.ph).toFixed(1));
+      nodes.push(
+        lmn("line", { x1: g.x0, y1: py, x2: g.x1, y2: py, stroke: grid }),
+        lmn(
+          "text",
+          { x: g.x0 - 5, y: py + 3.5, fill: muted, "font-size": 10, "text-anchor": "end" },
+          String(Math.round(peak * frac)),
+        ),
+      );
+    }
     const step = g.pw / bCount;
     for (let i = 0; i < bCount; i += 1) {
       const bh = (bins[i] / peak) * g.ph;
@@ -110,9 +129,40 @@ export function buildPartSvg(g) {
           y: (g.y1 - bh).toFixed(1),
           width: Math.max(1, step - 2).toFixed(1),
           height: bh.toFixed(1),
-          fill: isHit ? "#fbbf24" : "#38bdf8",
+          fill: isHit ? scrub : accent,
           opacity: isHit ? 1 : 0.82,
         }),
+      );
+    }
+    if (Number.isFinite(g.minX) && Number.isFinite(g.maxX)) {
+      nodes.push(
+        lmn(
+          "text",
+          { x: g.x0, y: g.y1 + 12, fill: muted, "font-size": 10, "text-anchor": "start" },
+          fmtNum(g.minX),
+        ),
+        lmn(
+          "text",
+          {
+            x: ((g.x0 + g.x1) * 0.5).toFixed(1),
+            y: g.y1 + 12,
+            fill: muted,
+            "font-size": 10,
+            "text-anchor": "middle",
+          },
+          fmtNum((g.minX + g.maxX) * 0.5),
+        ),
+        lmn(
+          "text",
+          { x: g.x1, y: g.y1 + 12, fill: muted, "font-size": 10, "text-anchor": "end" },
+          fmtNum(g.maxX),
+        ),
+      );
+    }
+    if (g.scrub) {
+      const hx = (g.x0 + (g.scrub.idx + 0.5) * step).toFixed(1);
+      nodes.push(
+        lmn("line", { x1: hx, y1: g.y0, x2: hx, y2: g.y1, stroke: scrub, "stroke-width": 1 }),
       );
     }
   } else if (g.mode === "spans") {
@@ -132,8 +182,8 @@ export function buildPartSvg(g) {
         width: Math.max(2, (dur / (g.hiX - g.loX || 1)) * g.pw).toFixed(1),
         height: Math.max(3, lh - 1.5).toFixed(1),
         rx: 2,
-        fill: err ? "#f87171" : "#38bdf8",
-        stroke: isHit ? "#fbbf24" : "#090e1a",
+        fill: err ? down : accent,
+        stroke: isHit ? scrub : bg,
         "stroke-width": isHit ? 1.8 : 1.1,
       });
       if (isHit) hitNode = rectNode;
@@ -146,6 +196,14 @@ export function buildPartSvg(g) {
 
 /** @param {CanvasRenderingContext2D} c @param {any} g */
 export function paintPartCanvas(c, g) {
+  const th = g.theme ?? {};
+  const accent = th.accent ?? "#38bdf8";
+  const down = th.down ?? "#f87171";
+  const scrub = th.scrub ?? "#fbbf24";
+  const ink = th.ink ?? "#f8fafc";
+  const muted = th.muted ?? "#64748b";
+  const grid = th.grid ?? "rgba(148,163,184,0.15)";
+  const bg = th.bg ?? "#090e1a";
   if (g.mode === "grid" && g.grid.rows > 0 && g.grid.cols > 0) {
     const { rows, cols, data, origin } = g.grid;
     const cwCell = g.pw / cols;
@@ -158,12 +216,12 @@ export function paintPartCanvas(c, g) {
     const cStride = Math.max(1, Math.ceil(cols / 10));
     c.textAlign = "right";
     for (let r = 0; r < rows; r += rStride) {
-      c.fillStyle = activeRow === r ? "#fbbf24" : "#64748b";
+      c.fillStyle = activeRow === r ? scrub : muted;
       c.fillText(`r${r}`, g.x0 - 5, g.y0 + (r + 0.65) * chCell);
     }
     c.textAlign = "center";
     for (let col = 0; col < cols; col += cStride) {
-      c.fillStyle = activeCol === col ? "#fbbf24" : "#64748b";
+      c.fillStyle = activeCol === col ? scrub : muted;
       c.fillText(`c${col}`, g.x0 + (col + 0.5) * cwCell, g.y1 + 12);
     }
 
@@ -194,7 +252,7 @@ export function paintPartCanvas(c, g) {
       c.lineWidth = 1;
       c.strokeRect(g.x0, ry, g.pw, chCell);
       c.strokeRect(rx, g.y0, cwCell, g.ph);
-      c.strokeStyle = "#fbbf24";
+      c.strokeStyle = scrub;
       c.lineWidth = 2;
       c.strokeRect(rx - 0.5, ry - 0.5, cwCell + 1, chCell + 1);
 
@@ -203,12 +261,12 @@ export function paintPartCanvas(c, g) {
       const pillW = Math.max(36, c.measureText(valStr).width + 10);
       const pillX = rx + cwCell + pillW + 6 <= g.x1 ? rx + cwCell + 4 : rx - pillW - 4;
       const pillY = Math.max(g.y0, Math.min(g.y1 - 16, ry + chCell * 0.5 - 8));
-      c.fillStyle = "rgba(15,23,42,0.92)";
+      c.fillStyle = bg;
       c.fillRect(pillX, pillY, pillW, 16);
-      c.strokeStyle = "#fbbf24";
+      c.strokeStyle = scrub;
       c.lineWidth = 1;
       c.strokeRect(pillX, pillY, pillW, 16);
-      c.fillStyle = "#f8fafc";
+      c.fillStyle = ink;
       c.textAlign = "center";
       c.fillText(valStr, pillX + pillW / 2, pillY + 11.5);
     }
@@ -233,7 +291,7 @@ export function paintPartCanvas(c, g) {
       c.fillStyle = PALETTE[i % PALETTE.length];
       c.fill(p2d);
       if (isHit) {
-        c.strokeStyle = "#f8fafc";
+        c.strokeStyle = ink;
         c.lineWidth = 1.5;
         c.stroke(p2d);
       }
@@ -255,11 +313,41 @@ export function paintPartCanvas(c, g) {
       bins[bi] += 1;
       if (bins[bi] > peak) peak = bins[bi];
     }
+    c.font = "10px ui-monospace, system-ui, sans-serif";
+    c.textAlign = "right";
+    for (const frac of [0, 0.5, 1]) {
+      const py = Math.round(g.y1 - frac * g.ph) + 0.5;
+      c.strokeStyle = grid;
+      c.beginPath();
+      c.moveTo(g.x0, py);
+      c.lineTo(g.x1, py);
+      c.stroke();
+      c.fillStyle = muted;
+      c.fillText(String(Math.round(peak * frac)), g.x0 - 5, py + 3.5);
+    }
     const step = g.pw / bCount;
     for (let i = 0; i < bCount; i += 1) {
       const bh = (bins[i] / peak) * g.ph;
-      c.fillStyle = g.scrub?.idx === i ? "#fbbf24" : "#38bdf8";
+      c.fillStyle = g.scrub?.idx === i ? scrub : accent;
       c.fillRect(g.x0 + i * step + 1, g.y1 - bh, Math.max(1, step - 2), bh);
+    }
+    if (Number.isFinite(g.minX) && Number.isFinite(g.maxX)) {
+      c.fillStyle = muted;
+      c.textAlign = "left";
+      c.fillText(fmtNum(g.minX), g.x0, g.y1 + 12);
+      c.textAlign = "center";
+      c.fillText(fmtNum((g.minX + g.maxX) * 0.5), (g.x0 + g.x1) * 0.5, g.y1 + 12);
+      c.textAlign = "right";
+      c.fillText(fmtNum(g.maxX), g.x1, g.y1 + 12);
+    }
+    if (g.scrub) {
+      const hx = Math.round(g.x0 + (g.scrub.idx + 0.5) * step) + 0.5;
+      c.strokeStyle = scrub;
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(hx, g.y0);
+      c.lineTo(hx, g.y1);
+      c.stroke();
     }
     return;
   }
@@ -279,9 +367,9 @@ export function paintPartCanvas(c, g) {
       const w = Math.max(2, (dur / (g.hiX - g.loX || 1)) * g.pw);
       const py = g.y0 + (g.valAt(2, i) - g.minY) * lh;
       const hBar = Math.max(3, lh - 1.5);
-      c.fillStyle = g.valAt(3, i) >= 2 ? "#f87171" : "#38bdf8";
+      c.fillStyle = g.valAt(3, i) >= 2 ? down : accent;
       c.fillRect(px, py, w, hBar);
-      c.strokeStyle = "#090e1a";
+      c.strokeStyle = bg;
       c.lineWidth = 1.1;
       c.strokeRect(px, py, w, hBar);
     }
@@ -290,7 +378,7 @@ export function paintPartCanvas(c, g) {
       const px = g.sx(g.valAt(0, i));
       const w = Math.max(2, (Math.max(0, g.valAt(1, i)) / (g.hiX - g.loX || 1)) * g.pw);
       const py = g.y0 + (g.valAt(2, i) - g.minY) * lh;
-      c.strokeStyle = "#fbbf24";
+      c.strokeStyle = scrub;
       c.lineWidth = 1.8;
       c.strokeRect(px, py, w, Math.max(3, lh - 1.5));
     }

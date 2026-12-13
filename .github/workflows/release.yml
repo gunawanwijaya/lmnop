@@ -27,6 +27,9 @@ jobs:
       - name: Install devDependencies
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
+      - name: Generate Benchmark Fragments
+        run: npm run bench
+
       - name: Lint, Typecheck, Coverage, Build & Size Budgets
         run: npm run check
 

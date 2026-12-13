@@ -243,6 +243,20 @@ export type VisMode =
 /** Supported map coordinate projections for `vis.geo()`. */
 export type GeoProjection = "mercator" | "equirect" | "planar";
 
+/** Viewport transform snapshot passed to `vis.geo()` canvas underlay callbacks. */
+export interface GeoUnderlayView {
+  readonly projection: GeoProjection;
+  readonly width: number;
+  readonly height: number;
+  readonly pad: number;
+  readonly domainX: readonly [number, number];
+  readonly domainY: readonly [number, number];
+  readonly scale: number;
+  readonly offX: number;
+  readonly offY: number;
+  readonly requestPaint?: () => void;
+}
+
 /** Zero-copy typed-array data slab consumed by `<da-vis>` renderers. */
 export interface Frame {
   readonly [FRAME_TAG]: true;
@@ -275,8 +289,11 @@ export interface VisOptions {
   domainX?: readonly [number, number];
   domainY?: readonly [number, number];
   projection?: GeoProjection;
+  underlay?: (ctx: CanvasRenderingContext2D, view: GeoUnderlayView) => void;
   chrome?: boolean;
   interactive?: boolean;
+  stopPropagation?: boolean;
+  formatX?: (value: number, step: number) => string;
   stream?: "append" | "replace";
   host?: HTMLElement;
 }

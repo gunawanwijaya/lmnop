@@ -1,7 +1,10 @@
 // @ts-check
 import {
+  announce as a11yAnnounce,
   features as a11yFeatures,
+  gesture as a11yGesture,
   pressure as a11yPressure,
+  watch as a11yWatch,
   defineElement,
 } from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
@@ -123,6 +126,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   /** @type {import("./vis-geo.js").GeoHitTarget[]} */
   let geoTargets = [];
   let geoHoverFeatId = -1;
+  let geoTransform = { scale: 1, offX: 0, offY: 0 };
+  let dirtyWhileHidden = false;
   /** @type {readonly [number, number] | null} */
   let customDomainX = options.domainX ?? null;
   /** @type {readonly [number, number] | null} */
@@ -135,7 +140,22 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     mode === "geo" || mode === "grid" ? "canvas" : "svg"
   );
 
-  const captionEl = lmn("figcaption", { class: "davis-vis-meta" }, "waiting for VisFrame...");
+  const metaTextEl = lmn("span", { class: "davis-vis-meta-text" }, "waiting for VisFrame...");
+  const liveBtnEl = /** @type {HTMLElement} */ (
+    lmn(
+      "span",
+      {
+        role: "button",
+        tabindex: 0,
+        class: "davis-vis-live",
+        hidden: true,
+        "data-live": "true",
+        title: "Snap to newest live stream window",
+      },
+      "● LIVE",
+    )
+  );
+  const captionEl = lmn("figcaption", { class: "davis-vis-meta" }, [metaTextEl, liveBtnEl]);
   if (!chrome) captionEl.style.display = "none";
   const stageBox = lmn("div", { class: "davis-vis-stage" });
   const figEl = lmn("figure", { class: "davis-vis-fig" }, [captionEl, stageBox]);
@@ -220,6 +240,11 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
   const paint = () => {
     if (destroyed) return;
+    if (managed.visible === false) {
+      dirtyWhileHidden = true;
+      return;
+    }
+    dirtyWhileHidden = false;
     if (mode === "geo" && lastGeoFrame) {
       const gw = stageBox.clientWidth || 520;
       const gh = stageBox.clientHeight || 210;
@@ -248,13 +273,19 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           domainX: customDomainX,
           domainY: customDomainY,
           hoverFeatId: geoHoverFeatId,
+          underlay: options.underlay,
+          requestPaint: () => schedulePaint(managed),
         });
         geoTargets = res.targets;
         lastDomainX = res.domainX;
         lastDomainY = res.domainY;
+        geoTransform = { scale: res.scale, offX: res.offX, offY: res.offY };
         c.restore();
       }
-      if (chrome) captionEl.textContent = `geo (${geoProjection}) · ${lastGeoFrame.shape[1]} pts`;
+      if (chrome) {
+        liveBtnEl.hidden = true;
+        metaTextEl.textContent = `geo (${geoProjection}) · ${lastGeoFrame.shape[1]} pts`;
+      }
       return;
     }
 
@@ -272,11 +303,14 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     const len = store.len();
     const dims = store.dims();
     const theme = {
-      ink: resolveVisThemeColor(root, "--vis-ink", "#f8fafc"),
+      ink: resolveVisThemeColor(root, "--vis-fg", "#f8fafc"),
       muted: resolveVisThemeColor(root, "--vis-muted", "#94a3b8"),
       grid: resolveVisThemeColor(root, "--vis-grid", "rgba(148,163,184,0.15)"),
       accent: resolveVisThemeColor(root, "--vis-accent", "#38bdf8"),
       scrub: resolveVisThemeColor(root, "--vis-scrub", "#fbbf24"),
+      up: resolveVisThemeColor(root, "--vis-up", "#34d399"),
+      down: resolveVisThemeColor(root, "--vis-down", "#f87171"),
+      bg: resolveVisThemeColor(root, "--vis-bg", "#090e1a"),
     };
     const vp = computeXyViewport({
       mode,
@@ -323,8 +357,21 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
         const nextTargetX = vp.loX + ratio * (vp.hiX - vp.loX);
         const idx = bisectNearest(store.xs(), store.originX(), len, nextTargetX);
         const dx = store.valAt(0, idx);
-        const dy = store.dims() > 1 ? store.valAt(1, idx) : dx;
-        scrub = { idx, dataX: dx, dataY: dy, label: `x=${fmtNum(dx)} y=${fmtNum(dy)}` };
+        const numY =
+          mode === "area"
+            ? (store.valAt(1, idx) + store.valAt(2, idx)) * 0.5
+            : mode === "candle"
+              ? store.valAt(3, idx)
+              : store.dims() > 1
+                ? store.valAt(1, idx)
+                : dx;
+        const dyLabel =
+          mode === "area"
+            ? `${fmtNum(store.valAt(1, idx))}..${fmtNum(store.valAt(2, idx))}`
+            : mode === "candle"
+              ? `O=${fmtNum(store.valAt(2, idx))} H=${fmtNum(store.valAt(5, idx))} L=${fmtNum(store.valAt(1, idx))} C=${fmtNum(store.valAt(4, idx))}`
+              : fmtNum(numY);
+        scrub = { idx, dataX: dx, dataY: numY, label: `x=${fmtNum(dx)} y=${dyLabel}` };
       } else if (scrub.dataX < vp.loX || scrub.dataX > vp.hiX) {
         scrub = null;
       }
@@ -363,6 +410,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
         labels: sliceLabels,
         ols: store.ols(),
         scrub: activeScrub,
+        formatX: options.formatX,
         valAt: store.valAt,
         sx,
         sy,
@@ -421,6 +469,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           grid: store.grid(),
           ols: store.ols(),
           scrub: activeScrub,
+          formatX: options.formatX,
           valAt: store.valAt,
           sx,
           sy,
@@ -432,15 +481,9 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           paintXyCanvas(c, geo);
         }
 
-        if (
-          mode !== "grid" &&
-          mode !== "pie" &&
-          mode !== "bins" &&
-          Number.isFinite(plotBox.loX) &&
-          Number.isFinite(plotBox.hiX)
-        ) {
+        if (mode === "spans" && Number.isFinite(plotBox.loX) && Number.isFinite(plotBox.hiX)) {
           c.font = "10px ui-monospace, system-ui, sans-serif";
-          c.fillStyle = "#64748b";
+          c.fillStyle = theme.muted;
           c.textAlign = "left";
           c.fillText(fmtNum(plotBox.loX), x0, y1 + 12);
           c.textAlign = "right";
@@ -454,7 +497,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           const barY = ch - 6;
           c.fillStyle = "rgba(148,163,184,0.18)";
           c.fillRect(x0, barY, pw, 4);
-          c.fillStyle = followLive ? "#34d399" : "#fbbf24";
+          c.fillStyle = followLive ? theme.up : theme.scrub;
           c.fillRect(x0 + tStart * pw, barY, Math.max(12, tWidth * pw), 4);
         }
 
@@ -468,19 +511,25 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       mode === "scatter" && m2x > 0 && m2y > 0
         ? ` · R²=${((cxy * cxy) / (m2x * m2y)).toFixed(2)}`
         : "";
-    const winInfo = vp.windowed
-      ? followLive
-        ? " · LIVE (wheel/drag=scroll)"
-        : " · SCROLL (dblclick=live)"
-      : "";
+    const winInfo = vp.windowed ? (followLive ? " · LIVE" : " · SCROLL") : "";
     const tierTag = tier === "interactive" ? "interactive" : "passive · click";
     const metaText = scrub
       ? `[vis.${mode} · ${rendererTag}${winInfo}] ${scrub.label}${r2Info} · ${fmtNum(retained)} pts`
       : `[vis.${mode} · ${rendererTag} · ${tierTag}${winInfo}] ${fmtNum(retained)}/${fmtNum(store.ingested())} pts${r2Info}`;
 
+    if (chrome) {
+      const showLivePill = vp.windowed && isScrollableMode();
+      liveBtnEl.hidden = !showLivePill;
+      if (showLivePill) {
+        const nextLiveAttr = followLive ? "true" : "false";
+        if (liveBtnEl.getAttribute("data-live") !== nextLiveAttr) {
+          lmn(liveBtnEl, { "data-live": nextLiveAttr }, followLive ? "● LIVE" : "⏭ GO LIVE");
+        }
+      }
+    }
     if (metaText !== lastMetaText) {
       lastMetaText = metaText;
-      lmn(captionEl, null, [metaText]);
+      metaTextEl.textContent = metaText;
     }
     if (rendererTag !== lastRendererTag) {
       lastRendererTag = rendererTag;
@@ -557,14 +606,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     const spanX = plotBox.hiX - plotBox.loX || 1;
     const spanY = plotBox.hiY - plotBox.loY || 1;
 
-    if (mode === "candle" && mousePx !== undefined) {
-      const count = Math.max(1, plotBox.visEnd - plotBox.visStart + 1);
-      const relIdx = Math.min(
-        count - 1,
-        Math.max(0, Math.floor(((mousePx - plotBox.x0) / pw) * count)),
-      );
-      idx = Math.min(len - 1, plotBox.visStart + relIdx);
-    } else if (mode === "line" || mode === "area" || mode === "candle") {
+    if (mode === "line" || mode === "area" || mode === "candle") {
       idx = bisectNearest(store.xs(), store.originX(), len, targetDataX);
     } else if (mode === "scatter") {
       let bestDist = Number.POSITIVE_INFINITY;
@@ -604,7 +646,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       mode === "area"
         ? `${fmtNum(store.valAt(1, idx))}..${fmtNum(store.valAt(2, idx))}`
         : mode === "candle"
-          ? `med=${fmtNum(store.valAt(3, idx))}`
+          ? `O=${fmtNum(store.valAt(2, idx))} H=${fmtNum(store.valAt(5, idx))} L=${fmtNum(store.valAt(1, idx))} C=${fmtNum(store.valAt(4, idx))}`
           : fmtNum(store.dims() > 1 ? store.valAt(1, idx) : dx);
 
     scrub = { idx, dataX: dx, dataY: numY, label: `x=${fmtNum(dx)} y=${dy}` };
@@ -622,6 +664,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     tier,
     lastTouch: bumpTouchClock(),
     hovered: false,
+    visible: true,
     points: store.points,
     bytes: store.bytes,
     setTier(next) {
@@ -647,8 +690,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
   registry.set(id, managed);
 
-  /** @type {{ pointerId: number, mode: "pan" | "minimap", startX: number, startLoX: number, moved: boolean } | null} */
-  let dragState = null;
+  let minimapDrag = false;
 
   /** @param {number} nextLoX @param {number} span */
   const applyPanLoX = (nextLoX, span) => {
@@ -656,7 +698,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     const maxLo = Math.max(minX, maxX - span);
     const clamped = Math.max(minX, Math.min(maxLo, nextLoX));
     pinnedLoX = clamped;
-    followLive = clamped >= maxLo - span * 0.015;
+    followLive = clamped >= maxLo - span * 0.035;
     schedulePaint(managed);
   };
 
@@ -671,142 +713,239 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     applyPanLoX(minX + ratio * full - span * 0.5, span);
   };
 
-  stageBox.addEventListener(
-    "pointerdown",
-    (ev) => {
-      promoteToInteractive(managed);
-      const { minX, maxX } = store.bounds();
-      const fullSpan = maxX - minX;
-      const curSpan = zoomSpanX ?? fullSpan;
-      if (tier === "interactive" && isScrollableMode() && store.len() > 1 && curSpan < fullSpan) {
-        const rect = stageBox.getBoundingClientRect();
-        const mx = ev.clientX - rect.left;
-        const my = ev.clientY - rect.top;
-        const onMinimap = plotBox.windowed && my >= plotBox.y1 - 2;
-        dragState = {
-          pointerId: ev.pointerId,
-          mode: onMinimap ? "minimap" : "pan",
-          startX: ev.clientX,
-          startLoX: plotBox.loX,
-          moved: onMinimap,
-        };
-        stageBox.setPointerCapture?.(ev.pointerId);
-        if (onMinimap) scrubMinimapAt(mx);
+  /** @param {number} dx @param {number} dy */
+  const panGeoBy = (dx, dy) => {
+    const sc = geoTransform.scale;
+    if (!(sc > 0)) return;
+    const [x0, x1] = customDomainX ?? lastDomainX;
+    const [y0, y1] = customDomainY ?? lastDomainY;
+    let nx0 = x0 - dx / sc;
+    let nx1 = x1 - dx / sc;
+    let ny0 = y0 + dy / sc;
+    let ny1 = y1 + dy / sc;
+    if (geoProjection !== "planar") {
+      const shiftX = Math.round(((nx0 + nx1) * 0.5) / 360) * 360;
+      nx0 -= shiftX;
+      nx1 -= shiftX;
+      const midY = (ny0 + ny1) * 0.5;
+      if (midY > 180) {
+        ny0 -= midY - 180;
+        ny1 -= midY - 180;
+      } else if (midY < -180) {
+        ny0 -= midY + 180;
+        ny1 -= midY + 180;
       }
-    },
-    { signal: ctrl.signal },
-  );
-
-  stageBox.addEventListener(
-    "pointermove",
-    (ev) => {
-      if (tier !== "interactive" || store.points() === 0) return;
-      managed.hovered = true;
-      managed.lastTouch = bumpTouchClock();
-
-      const rect = stageBox.getBoundingClientRect();
-      const mx = ev.clientX - rect.left;
-      const my = ev.clientY - rect.top;
-      lastPointer = { mx, my };
-
-      if (dragState && ev.pointerId === dragState.pointerId) {
-        if (dragState.mode === "minimap") {
-          scrubMinimapAt(mx);
-          return;
-        }
-        const dxPx = ev.clientX - dragState.startX;
-        if (Math.abs(dxPx) > 3) dragState.moved = true;
-        if (dragState.moved) {
-          const pw = Math.max(1, plotBox.x1 - plotBox.x0);
-          const span = plotBox.hiX - plotBox.loX || 1;
-          applyPanLoX(dragState.startLoX - (dxPx / pw) * span, span);
-          return;
-        }
-      }
-
-      const pw = Math.max(1, plotBox.x1 - plotBox.x0);
-      const ratio = Math.max(0, Math.min(1, (mx - plotBox.x0) / pw));
-      const dataX =
-        Number.isFinite(plotBox.loX) && Number.isFinite(plotBox.hiX)
-          ? plotBox.loX + ratio * (plotBox.hiX - plotBox.loX)
-          : ratio;
-      updateScrubByDataX(dataX, true, mx, my);
-    },
-    { signal: ctrl.signal },
-  );
-
-  const endDrag = (/** @type {PointerEvent} */ ev) => {
-    if (dragState && ev.pointerId === dragState.pointerId) {
-      stageBox.releasePointerCapture?.(ev.pointerId);
-      dragState = null;
     }
+    customDomainX = [nx0, nx1];
+    customDomainY = [ny0, ny1];
+    schedulePaint(managed);
   };
-  stageBox.addEventListener("pointerup", endDrag, { signal: ctrl.signal });
-  stageBox.addEventListener("pointercancel", endDrag, { signal: ctrl.signal });
 
-  stageBox.addEventListener(
-    "dblclick",
-    () => {
-      if (!isScrollableMode()) return;
-      zoomSpanX = baseWindowX;
-      followLive = true;
-      schedulePaint(managed);
-    },
-    { signal: ctrl.signal },
-  );
+  /** @param {number} factor @param {number} localX @param {number} localY */
+  const zoomGeoAt = (factor, localX, localY) => {
+    const sc = geoTransform.scale;
+    if (!(sc > 0) || !(factor > 0) || factor === 1) return;
+    const [x0, x1] = customDomainX ?? lastDomainX;
+    const [y0, y1] = customDomainY ?? lastDomainY;
+    const spanX = Math.max(1e-9, x1 - x0);
+    const maxSpanX = geoProjection === "planar" ? 1e5 : 720;
+    const clampedFactor = Math.max(1e-4 / spanX, Math.min(maxSpanX / spanX, factor));
+    const ax = x0 + (localX - geoTransform.offX) / sc;
+    const ay = y1 - (localY - geoTransform.offY) / sc;
+    customDomainX = [ax + (x0 - ax) * clampedFactor, ax + (x1 - ax) * clampedFactor];
+    customDomainY = [ay + (y0 - ay) * clampedFactor, ay + (y1 - ay) * clampedFactor];
+    schedulePaint(managed);
+  };
 
-  stageBox.addEventListener(
-    "wheel",
-    (ev) => {
-      const { minX, maxX } = store.bounds();
-      const len = store.len();
-      if (tier !== "interactive" || !isScrollableMode() || len < 2 || maxX <= minX) return;
-      const fullSpan = maxX - minX;
-      const curSpan = Math.min(fullSpan, zoomSpanX ?? fullSpan);
-      const zoomMod = ev.ctrlKey || ev.metaKey || ev.altKey;
+  if (interactiveOpt) {
+    liveBtnEl.addEventListener(
+      "keydown",
+      (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          liveBtnEl.click();
+        }
+      },
+      { signal: ctrl.signal },
+    );
+    liveBtnEl.addEventListener(
+      "click",
+      (ev) => {
+        ev.stopPropagation();
+        promoteToInteractive(managed);
+        followLive = true;
+        if (zoomSpanX === null && baseWindowX !== null) zoomSpanX = baseWindowX;
+        const { maxX } = store.bounds();
+        if (zoomSpanX !== null) pinnedLoX = maxX - zoomSpanX;
+        schedulePaint(managed);
+      },
+      { signal: ctrl.signal },
+    );
 
-      if (zoomMod) {
-        ev.preventDefault();
-        const rect = stageBox.getBoundingClientRect();
-        const pw = Math.max(1, plotBox.x1 - plotBox.x0);
-        const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left - plotBox.x0) / pw));
-        const factor = ev.deltaY > 0 ? 1.22 : 0.82;
-        const avgStep = fullSpan / Math.max(2, len - 1);
-        const minSpan = Math.max(
-          avgStep * 4,
-          baseWindowX ? baseWindowX * 0.15 : fullSpan / 500,
-          1e-3,
-        );
-        const nextSpan = Math.max(minSpan, Math.min(fullSpan, curSpan * factor));
+    /** @type {Set<number>} */
+    const touchPointers = new Set();
+    stageBox.addEventListener(
+      "pointerdown",
+      (ev) => {
+        if (ev.pointerType === "touch") touchPointers.add(ev.pointerId);
+      },
+      { capture: true, signal: ctrl.signal },
+    );
+    const clearMinimap = (/** @type {PointerEvent} */ ev) => {
+      minimapDrag = false;
+      touchPointers.delete(ev.pointerId);
+    };
+    stageBox.addEventListener("pointerup", clearMinimap, { signal: ctrl.signal });
+    stageBox.addEventListener("pointercancel", clearMinimap, { signal: ctrl.signal });
 
-        if (baseWindowX === null && nextSpan >= fullSpan * 0.995) {
-          zoomSpanX = null;
+    a11yGesture(
+      stageBox,
+      {
+        onActivate(ev) {
+          promoteToInteractive(managed);
+          if (mode === "geo") return;
+          const { minX, maxX } = store.bounds();
+          const fullSpan = maxX - minX;
+          const curSpan = zoomSpanX ?? fullSpan;
+          if (
+            tier === "interactive" &&
+            isScrollableMode() &&
+            store.len() > 1 &&
+            curSpan < fullSpan &&
+            plotBox.windowed &&
+            "clientX" in ev
+          ) {
+            const pe = /** @type {PointerEvent} */ (ev);
+            const rect = stageBox.getBoundingClientRect();
+            const mx = pe.clientX - rect.left;
+            const my = pe.clientY - rect.top;
+            if (my >= plotBox.y1 - 2) {
+              minimapDrag = true;
+              scrubMinimapAt(mx);
+            }
+          }
+        },
+        onMove({ localX, localY }) {
+          if (mode === "geo") {
+            if (!canvasEl || geoTargets.length === 0) return;
+            const c = canvasEl.getContext("2d");
+            if (!c) return;
+            const hitRadius = a11yFeatures().coarsePointer ? 22 : 12;
+            const hit = hitTestGeo(c, geoTargets, localX, localY, hitRadius);
+            const nextId = hit ? hit.featId : -1;
+            if (nextId !== geoHoverFeatId) {
+              geoHoverFeatId = nextId;
+              if (chrome && hit) {
+                metaTextEl.textContent = `${hit.label || `feature #${hit.featId}`} · ${fmtNum(hit.val)}`;
+              }
+              schedulePaint(managed);
+            }
+            return;
+          }
+          if (tier !== "interactive" || store.points() === 0) return;
+          managed.hovered = true;
+          managed.lastTouch = bumpTouchClock();
+          lastPointer = { mx: localX, my: localY };
+          if (minimapDrag) {
+            scrubMinimapAt(localX);
+            return;
+          }
+          const pw = Math.max(1, plotBox.x1 - plotBox.x0);
+          const ratio = Math.max(0, Math.min(1, (localX - plotBox.x0) / pw));
+          const dataX =
+            Number.isFinite(plotBox.loX) && Number.isFinite(plotBox.hiX)
+              ? plotBox.loX + ratio * (plotBox.hiX - plotBox.loX)
+              : ratio;
+          updateScrubByDataX(dataX, true, localX, localY);
+        },
+        onPan({ dx, dy, pointerId, mode: panMode }) {
+          if (mode === "geo") {
+            if (lastGeoFrame) panGeoBy(dx, dy);
+            return;
+          }
+          // 1-finger touch scrubs tooltips only so user never accidentally detaches LIVE stream;
+          // 2-finger touch (panMode === "pinch") and desktop mouse/wheel pan the window.
+          if (panMode === "pan" && touchPointers.has(pointerId)) return;
+          if (tier !== "interactive" || !isScrollableMode() || store.len() <= 1 || minimapDrag) {
+            return;
+          }
+          const { minX, maxX } = store.bounds();
+          const fullSpan = maxX - minX;
+          const curSpan = Math.min(fullSpan, zoomSpanX ?? fullSpan);
+          if (curSpan >= fullSpan) return;
+          const pw = Math.max(1, plotBox.x1 - plotBox.x0);
+          applyPanLoX(plotBox.loX - (dx / pw) * curSpan, curSpan);
+        },
+        onZoom({ factor, localX, localY }) {
+          if (mode === "geo") {
+            if (lastGeoFrame) zoomGeoAt(factor, localX, localY);
+            return;
+          }
+          const { minX, maxX } = store.bounds();
+          const len = store.len();
+          if (tier !== "interactive" || !isScrollableMode() || len < 2 || maxX <= minX) return;
+          const fullSpan = maxX - minX;
+          const curSpan = Math.min(fullSpan, zoomSpanX ?? fullSpan);
+          const pw = Math.max(1, plotBox.x1 - plotBox.x0);
+          const ratio = Math.max(0, Math.min(1, (localX - plotBox.x0) / pw));
+          const avgStep = fullSpan / Math.max(2, len - 1);
+          const minSpan = Math.max(
+            avgStep * 4,
+            baseWindowX ? baseWindowX * 0.15 : fullSpan / 500,
+            1e-3,
+          );
+          const nextSpan = Math.max(minSpan, Math.min(fullSpan, curSpan * factor));
+          if (baseWindowX === null && nextSpan >= fullSpan * 0.995) {
+            zoomSpanX = null;
+            followLive = true;
+            schedulePaint(managed);
+            return;
+          }
+          zoomSpanX = nextSpan;
+          const anchorX = plotBox.loX + ratio * curSpan;
+          applyPanLoX(anchorX - ratio * nextSpan, nextSpan);
+        },
+        onLeave() {
+          lastPointer = null;
+          if (mode === "geo") {
+            if (geoHoverFeatId !== -1) {
+              geoHoverFeatId = -1;
+              schedulePaint(managed);
+            }
+            return;
+          }
+          if (!minimapDrag) updateScrubByDataX(null, true);
+        },
+        onReset() {
+          if (mode === "geo") {
+            customDomainX = options.domainX ?? null;
+            customDomainY = options.domainY ?? null;
+            geoHoverFeatId = -1;
+            schedulePaint(managed);
+            return;
+          }
+          if (!isScrollableMode()) return;
+          zoomSpanX = baseWindowX;
           followLive = true;
           schedulePaint(managed);
-          return;
-        }
-        zoomSpanX = nextSpan;
-        const anchorX = plotBox.loX + ratio * curSpan;
-        applyPanLoX(anchorX - ratio * nextSpan, nextSpan);
-        return;
-      }
+        },
+      },
+      {
+        signal: ctrl.signal,
+        wheelPan: mode === "geo" || baseWindowX !== null,
+        pinchMode: "all",
+        stopPropagation: options.stopPropagation,
+      },
+    );
+  }
 
-      const isHorizSwipe = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || ev.shiftKey;
-      if (curSpan < fullSpan && (baseWindowX !== null || isHorizSwipe)) {
-        ev.preventDefault();
-        const delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
-        const pw = Math.max(1, plotBox.x1 - plotBox.x0);
-        applyPanLoX(plotBox.loX + (delta / pw) * curSpan * 0.75, curSpan);
+  a11yWatch(
+    root,
+    ({ visible, active }) => {
+      managed.visible = visible;
+      if (active && dirtyWhileHidden && !destroyed) {
+        schedulePaint(managed);
       }
-    },
-    { passive: false, signal: ctrl.signal },
-  );
-
-  stageBox.addEventListener(
-    "pointerleave",
-    () => {
-      lastPointer = null;
-      if (!dragState) updateScrubByDataX(null, true);
     },
     { signal: ctrl.signal },
   );
@@ -842,6 +981,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           dataY: null,
           label: `[r${r}, c${col}] = ${fmtNum(g.origin + g.data[cellIdx])}`,
         };
+        a11yAnnounce(scrub.label);
         schedulePaint(managed);
         return;
       }
@@ -853,6 +993,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       const step = ev.shiftKey ? Math.max(1, len >> 5) : 1;
       const next = Math.max(0, Math.min(len - 1, cur + (ev.key === "ArrowRight" ? step : -step)));
       updateScrubByDataX(store.valAt(0, next), true);
+      if (scrub) a11yAnnounce(scrub.label);
     },
     { signal: ctrl.signal },
   );
@@ -998,37 +1139,6 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     throw new TypeError("vis: input must be a VisFrame or Iterable/AsyncIterable of VisFrames.");
   })();
 
-  if (mode === "geo" && interactiveOpt) {
-    stageBox.addEventListener(
-      "pointermove",
-      (ev) => {
-        if (!canvasEl || geoTargets.length === 0) return;
-        const c = canvasEl.getContext("2d");
-        if (!c) return;
-        const rect = canvasEl.getBoundingClientRect();
-        const hit = hitTestGeo(c, geoTargets, ev.clientX - rect.left, ev.clientY - rect.top);
-        const nextId = hit ? hit.featId : -1;
-        if (nextId !== geoHoverFeatId) {
-          geoHoverFeatId = nextId;
-          if (chrome && hit) {
-            captionEl.textContent = `${hit.label || `feature #${hit.featId}`} · ${fmtNum(hit.val)}`;
-          }
-          schedulePaint(managed);
-        }
-      },
-      { signal: ctrl.signal },
-    );
-    stageBox.addEventListener(
-      "pointerleave",
-      () => {
-        if (geoHoverFeatId !== -1) {
-          geoHoverFeatId = -1;
-          schedulePaint(managed);
-        }
-      },
-      { signal: ctrl.signal },
-    );
-  }
   return Object.defineProperties(root, {
     mode: { get: () => modePromise, enumerable: true },
     tier: { get: () => tier, enumerable: true },

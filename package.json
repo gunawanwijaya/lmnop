@@ -84,7 +84,8 @@
     "actions:pin": "node scripts/check-actions.mjs --write",
     "actions:check": "node scripts/check-actions.mjs",
     "check": "npm run lint && npm run typecheck && npm run test:cov && npm run size && npm run sync && npm run verify",
-    "ci": "npm run actions:check && npm run check && npm run bench"
+    "ci": "npm run actions:check && npm run check && npm run bench",
+    "serve": "node scripts/serve.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

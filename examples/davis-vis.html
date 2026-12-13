@@ -13,6 +13,7 @@
 
     <script type="module">
     import { da, vis } from "../davis/src/davis.js";
+    import { createTileUnderlay } from "../extensions/davis/geo.js";
     import { lmn } from "../src/lmnop.js";
 
     // Lock governor: 12 interactive charts max (2 meta + 8 gallery + 16 wallboard = 26 charts total!)
@@ -208,6 +209,63 @@
       { sources: { mat: heatRows } },
     );
 
+    // Geo: Mercator FeatureCollection (unbounded 1-finger/mouse pan + anchored pinch/Ctrl+Scroll zoom)
+    const seaGeoFrame = da.geo(
+      {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: { name: "Java Corridor", load: 88 },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [105.2, -5.9],
+                  [114.5, -7.2],
+                  [114.4, -8.5],
+                  [105.4, -6.9],
+                  [105.2, -5.9],
+                ],
+              ],
+            },
+          },
+          {
+            type: "Feature",
+            properties: { name: "Sumatra Spine", load: 64 },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [95.3, 5.5],
+                  [105.8, -5.8],
+                  [104.2, -5.9],
+                  [95.1, 4.3],
+                  [95.3, 5.5],
+                ],
+              ],
+            },
+          },
+          {
+            type: "Feature",
+            properties: { name: "Jakarta POP", load: 96 },
+            geometry: { type: "Point", coordinates: [106.8294, -6.1862] },
+          },
+          {
+            type: "Feature",
+            properties: { name: "Singapore POP", load: 82 },
+            geometry: { type: "Point", coordinates: [103.8198, 1.3521] },
+          },
+          {
+            type: "Feature",
+            properties: { name: "Surabaya POP", load: 74 },
+            geometry: { type: "Point", coordinates: [112.7521, -7.2575] },
+          },
+        ],
+      },
+      { prop: "load", labelProp: "name" },
+    );
+
     const galleryHost = lmn("div", { class: "grid-gallery" }, [
       vis(binsPlan.stream("out")),
       vis(pieWithLabels),
@@ -217,6 +275,11 @@
       vis(scatterPlan.stream("out")),
       vis(spansPlan.stream("out")),
       vis(gridPlan.stream("out")),
+      vis.geo(seaGeoFrame, {
+        projection: "mercator",
+        label: "SEA Mercator (drag / pinch / Ctrl+Scroll)",
+        underlay: createTileUnderlay(),
+      }),
     ]);
 
     // -------------------------------------------------------------------------

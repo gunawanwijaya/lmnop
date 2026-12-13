@@ -56,6 +56,15 @@ const FRAME_RING = 64;
  *   label?: string,
  *   labels?: readonly string[],
  *   windowX?: number,
+ *   domainX?: readonly [number, number],
+ *   domainY?: readonly [number, number],
+ *   projection?: import("./davis.d.ts").GeoProjection,
+ *   underlay?: (ctx: CanvasRenderingContext2D, view: import("./davis.d.ts").GeoUnderlayView) => void,
+ *   chrome?: boolean,
+ *   interactive?: boolean,
+ *   stopPropagation?: boolean,
+ *   formatX?: (value: number, step: number) => string,
+ *   host?: HTMLElement,
  * }} VisOptions
  * @typedef {{
  *   id: number,

@@ -32,11 +32,11 @@ jobs:
       - name: Verify pinned GitHub Actions match remote latest
         run: npm run actions:check
 
-      - name: Lint, Typecheck, Coverage (>=95%), Build & Size Budget
-        run: npm run check
-
       - name: Headless Chromium CDP Benchmark & Leak Gate
         run: npm run bench
+
+      - name: Lint, Typecheck, Coverage (>=95%), Build & Size Budget
+        run: npm run check
 
       - name: Upload bundle size & CDP benchmark artifacts
         if: always()

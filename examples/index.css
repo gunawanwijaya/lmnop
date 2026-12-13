@@ -117,6 +117,30 @@ button {
 
 button {
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.spinner {
+  width: 0.85em;
+  height: 0.85em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: lmn-spin 0.65s linear infinite;
+}
+
+.spinner[hidden] {
+  display: none;
+}
+
+@keyframes lmn-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 input[type="checkbox"] {
@@ -167,6 +191,12 @@ section[data-pane] {
   display: grid;
   gap: 0.75rem;
   align-content: start;
+}
+
+.card > *,
+.panel > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .meta,
@@ -602,10 +632,11 @@ section[data-pane] da-vis {
 
   select {
     width: 100%;
+    min-width: 0;
     text-overflow: ellipsis;
   }
 
-  canvas {
+  canvas:not(.davis-vis-surface) {
     width: 100%;
     height: 190px;
     background: var(--code-bg);
@@ -888,4 +919,8 @@ section[data-pane] da-vis {
       12px ui-monospace,
       monospace;
   }
+}
+
+button[hidden] {
+  display: none;
 }

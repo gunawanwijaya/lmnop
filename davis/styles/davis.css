@@ -9,6 +9,8 @@
     --vis-accent: light-dark(#2563eb, #60a5fa);
     --vis-up: light-dark(#16a34a, #4ade80);
     --vis-down: light-dark(#dc2626, #f87171);
+    --vis-scrub: light-dark(#d97706, #fbbf24);
+    --vis-geo-filter: none;
     --vis-series-1: var(--vis-accent);
     --vis-series-2: light-dark(#7c3aed, #a78bfa);
     --vis-series-3: light-dark(#0891b2, #22d3ee);
@@ -18,14 +20,23 @@
     --vis-font: ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
 
+  @media (prefers-color-scheme: dark) {
+    :root,
+    body {
+      --vis-geo-filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.7);
+    }
+  }
+
   :root[data-theme="light"],
   body[data-theme="light"] {
     color-scheme: light;
+    --vis-geo-filter: none;
   }
 
   :root[data-theme="dark"],
   body[data-theme="dark"] {
     color-scheme: dark;
+    --vis-geo-filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.7);
   }
 
   :root[data-theme="system"],
@@ -45,7 +56,7 @@
       font-family: var(--vis-font);
       font-variant-numeric: tabular-nums;
       contain: layout paint style;
-      touch-action: none;
+      touch-action: pan-y;
       user-select: none;
     }
 
@@ -67,6 +78,60 @@
       display: block;
       width: 100%;
       height: 100%;
+    }
+
+    .davis-vis-fig,
+    .davis-vis-stage {
+      touch-action: pan-y;
+    }
+
+    :scope[data-vis-mode="geo"] .davis-vis-stage {
+      touch-action: none;
+    }
+
+    .davis-vis-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+      min-width: 0;
+      touch-action: pan-y;
+    }
+
+    .davis-vis-meta-text {
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .davis-vis-live {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--vis-up);
+      background: transparent;
+      color: var(--vis-up);
+      border-radius: 999px;
+      padding: 1px 7px;
+      font:
+        600 10px / 1.35 ui-monospace,
+        system-ui,
+        sans-serif;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .davis-vis-live[data-live="false"] {
+      border-color: var(--vis-scrub);
+      background: var(--vis-scrub);
+      color: #0b0f19;
+    }
+
+    .davis-vis-live[hidden] {
+      display: none;
     }
 
     @media (prefers-reduced-motion: reduce) {

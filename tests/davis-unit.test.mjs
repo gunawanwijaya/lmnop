@@ -394,7 +394,10 @@ function visBrowserUnit({ da, vis, lmn }) {
     async multiSeriesLineAndTheme() {
       const root = document.getElementById("root") ?? document.body;
       const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
-      const host = lmn("div", { style: "width:480px;height:220px;" });
+      const host = lmn("div", {
+        style:
+          "width:480px;height:220px;color-scheme:light dark;--vis-fg:light-dark(#111827,#f3f4f6);--vis-accent:var(--vis-fg);",
+      });
       root.append(host);
 
       const frame = da.frame([
@@ -418,8 +421,777 @@ function visBrowserUnit({ da, vis, lmn }) {
       document.documentElement.removeAttribute("data-theme");
       await raf();
 
+      // Exercise 7-series SVG & Canvas grouped tooltip cards (>4 series + "+1 more" overflow),
+      // NaN gap handling, and crowded pill collision/clamping
+      const nCols = Array.from({ length: 8 }, (_, c) =>
+        Array.from({ length: 24 }, (_, i) =>
+          c === 0 ? i : i === 6 && c === 1 ? Number.NaN : 10 + c * 4 + Math.sin(i * 0.3) * 3,
+        ),
+      );
+      vis.budget({ maxInteractiveCharts: 32, maxInteractivePoints: 250_000, svgCeiling: 512 });
+      /** @type {string} */
+      const xyUrl = "/davis/src/vis-xy.js";
+      const { buildXySvg, paintXyCanvas } = /** @type {any} */ (await import(xyUrl));
+      /**
+       * @param {number} dimsCount
+       * @param {(col: number, i: number) => number} yFn
+       * @param {number} [hxVal]
+       */
+      const mkGeo = (dimsCount, yFn, hxVal = 80) => ({
+        mode: "line",
+        cw: 320,
+        ch: 120,
+        x0: 40,
+        x1: 300,
+        y0: 10,
+        y1: 100,
+        pw: 260,
+        ph: 90,
+        loX: 0,
+        hiX: 10,
+        visStart: 0,
+        visEnd: 4,
+        len: 5,
+        dims: dimsCount,
+        yb: { lo: 0, hi: 100, step: 50, ticks: [0, 50, 100] },
+        theme: {
+          ink: "#f8fafc",
+          bg: "#090e1a",
+          muted: "#94a3b8",
+          grid: "#1e293b",
+          accent: "#38bdf8",
+          scrub: "#fbbf24",
+        },
+        ols: null,
+        scrub: { idx: 2, dataX: (hxVal - 40) / 26, dataY: 50, label: "x=2" },
+        valAt: (/** @type {number} */ col, /** @type {number} */ i) =>
+          col === 0 ? i * 2.5 : yFn(col, i),
+        sx: (/** @type {number} */ x) => 40 + (x / 10) * 260,
+        sy: (/** @type {number} */ y) => 100 - (y / 100) * 90,
+      });
+      // 1) 8-col (7-series -> ov.card + "+1 more") on both left & right flip edges in SVG & Canvas
+      const cvs = document.createElement("canvas");
+      cvs.width = 320;
+      cvs.height = 120;
+      const ctx2d = cvs.getContext("2d");
+      for (const xPos of [2, 9.5]) {
+        const g7 = mkGeo(
+          8,
+          (col, i) => (col === 2 && i === 1 ? Number.NaN : col * 12),
+          40 + xPos * 26,
+        );
+        g7.scrub.dataX = xPos;
+        buildXySvg(g7);
+        if (ctx2d) paintXyCanvas(ctx2d, g7);
+      }
+      // 2) 5-col (4-series -> 2..4 inline stacked pills) clustered at bottom to hit over > 0 backtrack
+      const g4 = mkGeo(5, (col) => col * 0.5, 120);
+      g4.scrub.dataX = 3;
+      buildXySvg(g4);
+      if (ctx2d) paintXyCanvas(ctx2d, g4);
+      for (const opts of [{}, { windowX: 12 }]) {
+        const multi = vis.line(da.frame(nCols), opts);
+        multi.style.cssText = "position:fixed;top:0;left:0;width:320px;height:180px;";
+        host.append(multi);
+        await multi.done;
+        await raf();
+        await raf();
+        const st = (multi.shadowRoot ?? multi).querySelector(".davis-vis-stage");
+        const surf = st?.querySelector("svg, canvas") ?? st;
+        if (surf) {
+          const r = surf.getBoundingClientRect();
+          for (const [xf, yf] of [
+            [0.25, 0.3],
+            [0.5, 0.5],
+            [0.85, 0.8],
+          ]) {
+            surf.dispatchEvent(
+              new PointerEvent("pointermove", {
+                pointerId: 1,
+                clientX: r.left + r.width * xf,
+                clientY: r.top + r.height * yf,
+                bubbles: true,
+                composed: true,
+              }),
+            );
+            await raf();
+          }
+        }
+        multi.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        await raf();
+        multi.destroy();
+      }
+
+      // 4-col (3-series) line clustered near bottom to hit 2..4 multi-series pills + bottom clamp backtrack (line 104)
+      const threeSeries = vis.line(
+        da.frame([
+          [0, 1, 2, 3],
+          [0.1, 0.1, 0.1, 0.1],
+          [0.15, 0.15, 0.15, 0.15],
+          [0.2, 0.2, 0.2, 0.2],
+          [100, 100, 100, 100],
+        ]),
+      );
+      threeSeries.style.cssText = "position:fixed;top:0;left:0;width:240px;height:90px;";
+      host.append(threeSeries);
+      await threeSeries.done;
+      await raf();
+      await raf();
+      const tsSurf =
+        (threeSeries.shadowRoot ?? threeSeries)
+          .querySelector(".davis-vis-stage")
+          ?.querySelector("svg, canvas") ?? null;
+      if (tsSurf) {
+        const tr = tsSurf.getBoundingClientRect();
+        tsSurf.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 1,
+            clientX: tr.left + tr.width * 0.5,
+            clientY: tr.top + tr.height * 0.85,
+            bubbles: true,
+            composed: true,
+          }),
+        );
+        await raf();
+      }
+      threeSeries.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      threeSeries.destroy();
+
+      // Crowded 3-band area scrub in a compact stage to hit vertical collision/clamping
+      const tightArea = vis.area(
+        da.frame([
+          [0, 1, 2, 3, 4],
+          [10, 10.1, 10, 10.2, 10],
+          [10.3, 10.4, 10.3, 10.5, 10.3],
+        ]),
+      );
+      tightArea.style.cssText = "position:fixed;top:0;left:0;width:240px;height:90px;";
+      host.append(tightArea);
+      await tightArea.done;
+      await raf();
+      await raf();
+      const areaSurf =
+        (tightArea.shadowRoot ?? tightArea)
+          .querySelector(".davis-vis-stage")
+          ?.querySelector("svg, canvas") ?? null;
+      if (areaSurf) {
+        const ar = areaSurf.getBoundingClientRect();
+        for (const [xf, yf] of [
+          [0.3, 0.1],
+          [0.5, 0.5],
+          [0.8, 0.9],
+        ]) {
+          areaSurf.dispatchEvent(
+            new PointerEvent("pointermove", {
+              pointerId: 1,
+              clientX: ar.left + ar.width * xf,
+              clientY: ar.top + ar.height * yf,
+              bubbles: true,
+              composed: true,
+            }),
+          );
+          await raf();
+        }
+      }
+      tightArea.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      tightArea.destroy();
+
+      // Verify 1-finger touch scrubs without detaching LIVE, while mouse drag detaches & GO LIVE button snaps back
+      const streamLine = vis.line(
+        da.frame([
+          Array.from({ length: 40 }, (_, i) => i),
+          Array.from({ length: 40 }, (_, i) => Math.sin(i * 0.2) * 10 + 20),
+        ]),
+        { windowX: 10 },
+      );
+      streamLine.style.cssText = "position:fixed;top:0;left:0;width:320px;height:160px;";
+      host.append(streamLine);
+      await streamLine.done;
+      await raf();
+      await raf();
+      const slRoot = streamLine.shadowRoot ?? streamLine;
+      const slStage = slRoot.querySelector(".davis-vis-stage");
+      const liveBtn = /** @type {HTMLButtonElement | null} */ (
+        slRoot.querySelector(".davis-vis-live")
+      );
+      if (slStage && liveBtn) {
+        const sr = slStage.getBoundingClientRect();
+        // 1-finger touch drag: must stay data-live="true"
+        slStage.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 11,
+            pointerType: "touch",
+            clientX: sr.left + 200,
+            clientY: sr.top + 60,
+            bubbles: true,
+          }),
+        );
+        slStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 11,
+            pointerType: "touch",
+            clientX: sr.left + 80,
+            clientY: sr.top + 60,
+            bubbles: true,
+          }),
+        );
+        slStage.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 11,
+            pointerType: "touch",
+            clientX: sr.left + 80,
+            clientY: sr.top + 60,
+            bubbles: true,
+          }),
+        );
+        await raf();
+        if (liveBtn.getAttribute("data-live") !== "true") {
+          throw new Error("Expected 1-finger touch scrub to keep LIVE sticky");
+        }
+        // Mouse drag right (scroll backward in history): must flip to data-live="false" ("⏭ GO LIVE")
+        slStage.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 12,
+            pointerType: "mouse",
+            buttons: 1,
+            clientX: sr.left + 80,
+            clientY: sr.top + 60,
+            bubbles: true,
+          }),
+        );
+        slStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 12,
+            pointerType: "mouse",
+            buttons: 1,
+            clientX: sr.left + 220,
+            clientY: sr.top + 60,
+            bubbles: true,
+          }),
+        );
+        slStage.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 12,
+            pointerType: "mouse",
+            buttons: 0,
+            clientX: sr.left + 220,
+            clientY: sr.top + 60,
+            bubbles: true,
+          }),
+        );
+        await raf();
+        await raf();
+        if (liveBtn.getAttribute("data-live") !== "false") {
+          throw new Error("Expected mouse pan into history to expose GO LIVE button");
+        }
+        // Tap GO LIVE pill -> snaps back to newest live window
+        liveBtn.click();
+        await raf();
+        await raf();
+        if (liveBtn.getAttribute("data-live") !== "true") {
+          throw new Error("Expected GO LIVE button click to re-stick LIVE stream");
+        }
+      }
+      streamLine.destroy();
+
       chart.destroy();
       host.remove();
+    },
+
+    async tooltipsAxesStreamingAndTileUnderlay() {
+      const root = document.getElementById("root") ?? document.body;
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      /**
+       * @param {unknown} cond
+       * @param {string} msg
+       */
+      const must = (cond, msg) => {
+        if (!cond) throw new Error(`Assertion failed: ${msg}`);
+      };
+
+      vis.budget({ maxInteractiveCharts: 32, maxInteractivePoints: 250_000, svgCeiling: 512 });
+      const host = lmn("div", {
+        style: "position:fixed;top:0;left:0;width:360px;height:200px;",
+      });
+      root.append(host);
+
+      // 1. formatX horizontal axis ticks in SVG & windowed Canvas
+      let svgFmtCalls = 0;
+      let cvsFmtCalls = 0;
+      const fmtSvgChart = vis.line(
+        da.frame([
+          [0, 5, 10],
+          [2, 8, 4],
+        ]),
+        {
+          formatX: (/** @type {number} */ v) => {
+            svgFmtCalls += 1;
+            return `T${Math.round(v)}`;
+          },
+        },
+      );
+      host.append(fmtSvgChart);
+      await fmtSvgChart.done;
+      await raf();
+      await raf();
+      const fmtTexts = [...fmtSvgChart.querySelectorAll("svg text")].map(
+        (n) => n.textContent ?? "",
+      );
+      must(svgFmtCalls > 0 && fmtTexts.includes("T0"), "SVG formatX ticks rendered");
+      fmtSvgChart.destroy();
+      fmtSvgChart.remove();
+
+      const fmtCvsChart = vis.line(
+        da.frame([
+          Array.from({ length: 20 }, (_, i) => i * 2),
+          Array.from({ length: 20 }, (_, i) => 10 + (i % 5)),
+        ]),
+        {
+          windowX: 12,
+          formatX: (/** @type {number} */ v) => {
+            cvsFmtCalls += 1;
+            return `C${Math.round(v)}`;
+          },
+        },
+      );
+      host.append(fmtCvsChart);
+      await fmtCvsChart.done;
+      await raf();
+      await raf();
+      must(cvsFmtCalls > 0, "Canvas formatX ticks invoked");
+      fmtCvsChart.destroy();
+      fmtCvsChart.remove();
+
+      // 2. 3-pill (H/M/L) translucent scrub tooltips on vis.area & vis.candle (1-bin + windowed live)
+      const area3 = vis.area(
+        da.frame([
+          [0, 1, 2, 3],
+          [10, 12, 11, 14],
+          [20, 24, 22, 28],
+        ]),
+      );
+      host.append(area3);
+      await area3.done;
+      await raf();
+      await raf();
+      area3.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      await raf();
+      const areaTexts = [...area3.querySelectorAll("svg text")].map((n) => n.textContent ?? "");
+      must(
+        areaTexts.some((t) => t.startsWith("H ")) &&
+          areaTexts.some((t) => t.startsWith("M ")) &&
+          areaTexts.some((t) => t.startsWith("L ")),
+        "vis.area renders H, M, L scrub tooltips",
+      );
+      must(
+        area3.querySelector('svg rect[fill-opacity="0.88"]') !== null,
+        "scrub tooltip pills keep chart visible with 0.88 fill-opacity",
+      );
+      area3.destroy();
+      area3.remove();
+
+      // Single-candle chart (covers single-bin pitch fallback) + 3-pill H/M/L scrub check
+      const cx8 = [10, 12, 14, 16, 18, 20, 22, 24];
+      const oneCandle = vis.candle(
+        da.frame([
+          cx8,
+          cx8.map((v) => v + 80),
+          cx8.map((v, i) => v + (i % 2 === 0 ? 83 : 89)),
+          cx8.map((v) => v + 86),
+          cx8.map((v, i) => v + (i % 2 === 0 ? 89 : 83)),
+          cx8.map((v) => v + 92),
+        ]),
+      );
+      host.append(oneCandle);
+      await oneCandle.done;
+      await raf();
+      await raf();
+      oneCandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      await raf();
+      await raf();
+      const cTexts = [...oneCandle.querySelectorAll("svg text")].map((n) => n.textContent ?? "");
+      must(
+        cTexts.some((t) => t.startsWith("O ")) &&
+          cTexts.some((t) => t.startsWith("H ")) &&
+          cTexts.some((t) => t.startsWith("L ")) &&
+          cTexts.some((t) => t.startsWith("C ")),
+        "vis.candle renders O, H, L, C scrub tooltips",
+      );
+      oneCandle.destroy();
+      oneCandle.remove();
+
+      // Sliding-window live candles (covers live right-edge half-candle viewport pad)
+      const liveCandles = vis.candle(
+        da.frame([
+          Array.from({ length: 20 }, (_, i) => i * 2),
+          Array.from({ length: 20 }, (_, i) => 90 + (i % 4)),
+          Array.from({ length: 20 }, (_, i) => 92 + (i % 4)),
+          Array.from({ length: 20 }, (_, i) => 95 + (i % 4)),
+          Array.from({ length: 20 }, (_, i) => 97 + (i % 4)),
+          Array.from({ length: 20 }, (_, i) => 100 + (i % 4)),
+        ]),
+        { windowX: 12 },
+      );
+      host.append(liveCandles);
+      await liveCandles.done;
+      await raf();
+      await raf();
+      liveCandles.destroy();
+      liveCandles.remove();
+
+      // 3. N-line DOM assertions (3-series stacked pills vs 7-series grouped card + ultra-tight clamp)
+      const line3 = vis.line(
+        da.frame([
+          [0, 1, 2, 3],
+          [10, 11, 12, 13],
+          [20, 21, 22, 23],
+          [30, 31, 32, 33],
+        ]),
+      );
+      host.append(line3);
+      await line3.done;
+      await raf();
+      await raf();
+      line3.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      await raf();
+      const l3Texts = [...line3.querySelectorAll("svg text")].map((n) => n.textContent ?? "");
+      must(
+        l3Texts.some((t) => t.startsWith("S1 ")) &&
+          l3Texts.some((t) => t.startsWith("S2 ")) &&
+          l3Texts.some((t) => t.startsWith("S3 ")),
+        "3-series vis.line renders S1..S3 inline pills",
+      );
+      line3.destroy();
+      line3.remove();
+
+      const line7 = vis.line(
+        da.frame(
+          Array.from({ length: 8 }, (_, c) => [0, 1, 2, 3].map((i) => (c === 0 ? i : c * 10 + i))),
+        ),
+      );
+      host.append(line7);
+      await line7.done;
+      await raf();
+      await raf();
+      line7.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      await raf();
+      const l7Texts = [...line7.querySelectorAll("svg text")].map((n) => n.textContent ?? "");
+      must(
+        l7Texts.includes("+1 more") || l7Texts.some((t) => t.startsWith("S6 ")),
+        "multi-series (>4) vis.line renders grouped tooltip card",
+      );
+      line7.destroy();
+      line7.remove();
+
+      /** @type {string} */
+      const xyModUrl = "/davis/src/vis-xy.js";
+      const { buildXySvg } = /** @type {any} */ (await import(xyModUrl));
+      buildXySvg({
+        mode: "candle",
+        cw: 240,
+        ch: 80,
+        x0: 30,
+        x1: 220,
+        y0: 8,
+        y1: 64,
+        pw: 190,
+        ph: 56,
+        loX: 9.4,
+        hiX: 10.6,
+        visStart: 0,
+        visEnd: 0,
+        len: 1,
+        dims: 6,
+        yb: { lo: 90, hi: 110, step: 10, ticks: [90, 100, 110] },
+        theme: {},
+        ols: null,
+        scrub: { idx: 0, dataX: 10, dataY: 100, label: "x=10" },
+        valAt: (/** @type {number} */ col) => [10, 95, 98, 100, 104, 108][col] ?? 100,
+        sx: (/** @type {number} */ x) => 30 + ((x - 9.4) / 1.2) * 190,
+        sy: (/** @type {number} */ y) => 64 - ((y - 90) / 20) * 56,
+      });
+      buildXySvg({
+        mode: "line",
+        cw: 240,
+        ch: 40,
+        x0: 30,
+        x1: 220,
+        y0: 8,
+        y1: 28,
+        pw: 190,
+        ph: 20,
+        loX: 0,
+        hiX: 4,
+        visStart: 0,
+        visEnd: 2,
+        len: 3,
+        dims: 4,
+        yb: { lo: 0, hi: 10, step: 10, ticks: [0, 10] },
+        theme: {},
+        ols: null,
+        scrub: { idx: 1, dataX: 2, dataY: 0, label: "x=2" },
+        valAt: (/** @type {number} */ col, /** @type {number} */ i) => (col === 0 ? i * 2 : 0),
+        sx: (/** @type {number} */ x) => 30 + (x / 4) * 190,
+        sy: (/** @type {number} */ y) => 28 - (y / 10) * 20,
+      });
+
+      // 4. 2-finger touch pan/pinch, keyboard Enter/Space on LIVE badge, and right-edge auto-snap
+      const touchWin = vis.line(
+        da.frame([
+          Array.from({ length: 50 }, (_, i) => i),
+          Array.from({ length: 50 }, (_, i) => 50 + Math.cos(i * 0.25) * 15),
+        ]),
+        { windowX: 12 },
+      );
+      host.append(touchWin);
+      await touchWin.done;
+      await raf();
+      await raf();
+      const twStage = touchWin.querySelector(".davis-vis-stage");
+      const twLive = /** @type {HTMLElement | null} */ (touchWin.querySelector(".davis-vis-live"));
+      must(twStage !== null && twLive !== null, "windowed chart mounts stage and LIVE pill");
+      if (twStage && twLive) {
+        const r = twStage.getBoundingClientRect();
+        // 2-finger touch centroid pan right + pinch spread -> detaches LIVE into GO LIVE
+        twStage.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 21,
+            pointerType: "touch",
+            clientX: r.left + 70,
+            clientY: r.top + 60,
+            bubbles: true,
+          }),
+        );
+        twStage.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 22,
+            pointerType: "touch",
+            clientX: r.left + 130,
+            clientY: r.top + 60,
+            bubbles: true,
+          }),
+        );
+        twStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 21,
+            pointerType: "touch",
+            clientX: r.left + 150,
+            clientY: r.top + 60,
+            bubbles: true,
+          }),
+        );
+        twStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 22,
+            pointerType: "touch",
+            clientX: r.left + 250,
+            clientY: r.top + 60,
+            bubbles: true,
+          }),
+        );
+        twStage.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 21,
+            pointerType: "touch",
+            clientX: r.left + 150,
+            clientY: r.top + 60,
+            bubbles: true,
+          }),
+        );
+        twStage.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 22,
+            pointerType: "touch",
+            clientX: r.left + 250,
+            clientY: r.top + 60,
+            bubbles: true,
+          }),
+        );
+        await raf();
+        await raf();
+        await raf();
+        must(
+          twLive.getAttribute("data-live") === "false",
+          "2-finger touch pan detaches stream into GO LIVE mode",
+        );
+
+        // Keyboard Enter on role="button" pill snaps back to LIVE
+        twLive.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await raf();
+        await raf();
+        await raf();
+        must(
+          twLive.getAttribute("data-live") === "true",
+          "Enter key on GO LIVE pill re-sticks stream",
+        );
+
+        // Wheel pan backward -> detach, then Space key -> re-stick, then wheel pan to right tail -> auto-stick
+        twStage.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: -160, clientX: r.left + 120, bubbles: true }),
+        );
+        await raf();
+        await raf();
+        await raf();
+        must(twLive.getAttribute("data-live") === "false", "wheel pan backward detaches LIVE");
+        twLive.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        await raf();
+        await raf();
+        await raf();
+        must(twLive.getAttribute("data-live") === "true", "Space key on GO LIVE re-sticks LIVE");
+
+        twStage.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: -160, clientX: r.left + 120, bubbles: true }),
+        );
+        await raf();
+        await raf();
+        twStage.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: 900, clientX: r.left + 120, bubbles: true }),
+        );
+        await raf();
+        await raf();
+        await raf();
+        must(
+          twLive.getAttribute("data-live") === "true",
+          "panning back to right edge auto-sticks LIVE",
+        );
+      }
+      touchWin.destroy();
+      touchWin.remove();
+
+      // 5. Stream batched VisFrame[], mid-stream abort release, post-destroy push/set release & activate/reset
+      let releasedAfterDestroy = 0;
+      /** @param {number} x0 */
+      const mkTrackedFrame = (x0) => {
+        const base = da.frame([
+          [x0, x0 + 1],
+          [1, 2],
+        ]);
+        const origRel = base.release;
+        return {
+          ...base,
+          release() {
+            releasedAfterDestroy += 1;
+            origRel?.call(base);
+          },
+        };
+      };
+
+      /** @type {any} */
+      let batchStreamChart = null;
+      async function* batchedGen() {
+        yield [mkTrackedFrame(0), mkTrackedFrame(2)];
+        batchStreamChart?.destroy();
+        yield [mkTrackedFrame(4)];
+      }
+      batchStreamChart = vis.line(batchedGen());
+      batchStreamChart.activate();
+      batchStreamChart.reset();
+      await batchStreamChart.done;
+      const beforeDeadPush = releasedAfterDestroy;
+      batchStreamChart.push(mkTrackedFrame(10));
+      batchStreamChart.set(mkTrackedFrame(12));
+      must(
+        releasedAfterDestroy >= beforeDeadPush + 2,
+        "push() and set() after destroy() immediately release incoming VisFrames",
+      );
+
+      /** @type {any} */
+      let syncAbortChart = null;
+      const syncIterable = {
+        *[Symbol.iterator]() {
+          yield mkTrackedFrame(0);
+          syncAbortChart?.destroy();
+          yield mkTrackedFrame(2);
+        },
+      };
+      syncAbortChart = vis.line(syncIterable);
+      await syncAbortChart.done;
+
+      // 6. extensions/davis/geo.js createTileUnderlay() offline rendering, antimeridian wrap & theme switch
+      const OrigImage = globalThis.Image;
+      const srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+      const TINY_GIF =
+        "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+      class OfflineTileImage extends OrigImage {}
+      if (srcDesc?.set && srcDesc?.get) {
+        Object.defineProperty(OfflineTileImage.prototype, "src", {
+          configurable: true,
+          get() {
+            return srcDesc.get?.call(this);
+          },
+          set(/** @type {string} */ v) {
+            srcDesc.set?.call(this, typeof v === "string" && !v.startsWith("data:") ? TINY_GIF : v);
+          },
+        });
+      }
+      try {
+        globalThis.Image = /** @type {any} */ (OfflineTileImage);
+        /** @type {string} */
+        const geoExtUrl = "/extensions/davis/geo.js";
+        const { createTileUnderlay } = /** @type {any} */ (await import(geoExtUrl));
+        const underlay = createTileUnderlay({ maxTiles: 8 });
+        const geoPts = da.frame([
+          [106.8, 103.8, 175.2, -178.4],
+          [-6.2, 1.35, -36.8, -18.1],
+          [0, 1, 2, 3],
+          [10, 20, 15, 12],
+          [0, 0, 0, 0],
+        ]);
+        const geoMap = vis.geo(geoPts, {
+          projection: "mercator",
+          domainX: [-195, 195],
+          domainY: [-55, 35],
+          underlay,
+        });
+        host.append(geoMap);
+        await geoMap.done;
+        await new Promise((r) => setTimeout(r, 25));
+        await raf();
+        await raf();
+
+        // Exercise theme filter switching + dynamic geo push/set/reset + cache hit pan
+        document.documentElement.setAttribute("data-theme", "light");
+        geoMap.viewport({ domainX: [95, 145], domainY: [-15, 22] });
+        await raf();
+        await raf();
+        document.documentElement.setAttribute("data-theme", "dark");
+        geoMap.push(
+          da.frame([
+            [106.8, 115.2],
+            [-6.2, -8.6],
+            [0, 1],
+            [18, 24],
+            [0, 0],
+          ]),
+        );
+        geoMap.set(
+          da.frame([
+            [106.8, 110.4],
+            [-6.2, -7.8],
+            [0, 1],
+            [14, 19],
+            [0, 0],
+          ]),
+        );
+        geoMap.reset();
+        await raf();
+        await raf();
+        document.documentElement.removeAttribute("data-theme");
+        underlay.destroy?.();
+        geoMap.destroy();
+        geoMap.remove();
+      } finally {
+        globalThis.Image = OrigImage;
+      }
+
+      host.remove();
+      vis.budget({ maxInteractiveCharts: 12, maxInteractivePoints: 250_000, svgCeiling: 512 });
     },
 
     async geoUnderlayAndInspect() {
@@ -548,7 +1320,24 @@ function visBrowserUnit({ da, vis, lmn }) {
         },
         { prop: "v", labelProp: "name" },
       );
-      const ptVis = vis.geo(hitFrame, { projection: "planar" });
+      let underlayCalls = 0;
+      let underlayRepainted = false;
+      const ptVis = vis.geo(hitFrame, {
+        projection: "planar",
+        underlay: (
+          /** @type {CanvasRenderingContext2D} */ ctx,
+          /** @type {{ scale: number, pad: number, requestPaint?: () => void }} */ view,
+        ) => {
+          underlayCalls += 1;
+          if (!(view.scale > 0)) throw new Error("Expected positive scale in GeoUnderlayView");
+          ctx.fillStyle = "rgba(0,0,0,0.02)";
+          ctx.fillRect(view.pad, view.pad, 8, 8);
+          if (!underlayRepainted) {
+            underlayRepainted = true;
+            view.requestPaint?.();
+          }
+        },
+      });
       ptVis.style.cssText = "position:fixed;top:0;left:0;width:320px;height:200px;z-index:9999;";
       root.prepend(ptVis);
       await ptVis.mode;
@@ -584,6 +1373,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         ptVis.reset();
         ptVis.reset(hitFrame);
         await raf();
+        if (underlayCalls < 2) throw new Error("Expected underlay callback & requestPaint repaint");
       }
 
       // Single-point + empty FeatureCollection degenerate bounds
@@ -2263,6 +3053,10 @@ test("davis (unit)", async (t) => {
         [
           "positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect()",
           "geoUnderlayAndInspect",
+        ],
+        [
+          "positive/edge: H/M/L & N-line tooltips, formatX, 1 vs 2-finger touch, LIVE pill & tile underlay",
+          "tooltipsAxesStreamingAndTileUnderlay",
         ],
       ]);
 

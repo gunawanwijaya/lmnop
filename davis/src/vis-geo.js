@@ -106,6 +106,7 @@ export function computeGeoBounds(frame, projection) {
  *   val: number,
  *   label: string,
  *   path?: Path2D,
+ *   shiftX?: number,
  *   px?: number,
  *   py?: number,
  *   lon?: number,
@@ -126,8 +127,10 @@ export function computeGeoBounds(frame, projection) {
  *   domainX?: readonly [number, number] | null,
  *   domainY?: readonly [number, number] | null,
  *   hoverFeatId?: number,
+ *   underlay?: (ctx: CanvasRenderingContext2D, view: import("./davis.d.ts").GeoUnderlayView) => void,
+ *   requestPaint?: () => void,
  * }} opts
- * @returns {{ targets: GeoHitTarget[], domainX: readonly [number, number], domainY: readonly [number, number] }}
+ * @returns {{ targets: GeoHitTarget[], domainX: readonly [number, number], domainY: readonly [number, number], scale: number, offX: number, offY: number }}
  */
 export function renderGeoCanvas(ctx, frame, opts) {
   const projection = assertGeoProjection(opts.projection);
@@ -146,6 +149,26 @@ export function renderGeoCanvas(ctx, frame, opts) {
   const scale = Math.min(plotW / spanX, plotH / spanY);
   const offX = pad + (plotW - spanX * scale) * 0.5;
   const offY = pad + (plotH - spanY * scale) * 0.5;
+
+  if (opts.underlay) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad, pad, plotW, plotH);
+    ctx.clip();
+    opts.underlay(ctx, {
+      projection,
+      width: opts.width,
+      height: opts.height,
+      pad,
+      domainX: [dx0, dx1],
+      domainY: [dy0, dy1],
+      scale,
+      offX,
+      offY,
+      requestPaint: opts.requestPaint,
+    });
+    ctx.restore();
+  }
 
   /** @param {number} px */
   const toSx = (px) => offX + (px - dx0) * scale;
@@ -170,9 +193,13 @@ export function renderGeoCanvas(ctx, frame, opts) {
     return `oklch(${lightness} ${chroma} 245 / 0.72)`;
   };
 
-  // Group polygons by featId so interior rings share a single Path2D for `evenodd` fill & hit-test
+  // Build geometry once at k=0, then stamp across every visible 360° world copy for non-planar projections
   /** @type {Map<number, { path: Path2D, val: number, label: string }>} */
   const polyMap = new Map();
+  /** @type {Array<{ featId: number, val: number, label: string, path: Path2D }>} */
+  const lineList = [];
+  /** @type {Array<{ featId: number, val: number, label: string, sx: number, sy: number, lon: number, lat: number }>} */
+  const pointList = [];
 
   let i = 0;
   while (i < N) {
@@ -189,19 +216,11 @@ export function renderGeoCanvas(ctx, frame, opts) {
 
     if (kind === 1) {
       const [px, py] = projectGeo(lon, lat, projection);
-      const sx = toSx(px);
-      const sy = toSy(py);
-      const isHover = opts.hoverFeatId === featId;
-      ctx.beginPath();
-      ctx.arc(sx, sy, isHover ? 5.5 : 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = isHover ? "oklch(0.68 0.22 30)" : "oklch(0.62 0.18 250)";
-      ctx.fill();
-      targets.push({ kind: 1, featId, val, label, px: sx, py: sy, lon, lat });
+      pointList.push({ featId, val, label, sx: toSx(px), sy: toSy(py), lon, lat });
       i += 1;
       continue;
     }
 
-    // Consume contiguous run of vertices for LineString (2) or Polygon ring (3)
     const runPath = kind === 3 ? (polyMap.get(featId)?.path ?? new Path2D()) : new Path2D();
     if (kind === 3 && !polyMap.has(featId)) {
       polyMap.set(featId, { path: runPath, val, label });
@@ -241,25 +260,91 @@ export function renderGeoCanvas(ctx, frame, opts) {
     if (kind === 3 && ringOpen) {
       runPath.closePath();
     } else if (kind === 2 && ringOpen) {
-      ctx.strokeStyle =
-        opts.hoverFeatId === featId ? "oklch(0.68 0.22 30)" : "oklch(0.58 0.16 200)";
-      ctx.lineWidth = opts.hoverFeatId === featId ? 2.5 : 1.5;
-      ctx.stroke(runPath);
-      targets.push({ kind: 2, featId, val, label, path: runPath });
+      lineList.push({ featId, val, label, path: runPath });
     }
   }
 
-  for (const [featId, entry] of polyMap) {
-    const isHover = opts.hoverFeatId === featId;
-    ctx.fillStyle = isHover ? "oklch(0.68 0.2 35 / 0.85)" : fillForValue(entry.val);
-    ctx.fill(entry.path, "evenodd");
-    ctx.strokeStyle = isHover ? "oklch(0.45 0.18 35)" : "oklch(0.35 0.04 250 / 0.55)";
-    ctx.lineWidth = isHover ? 1.8 : 0.9;
-    ctx.stroke(entry.path);
-    targets.push({ kind: 3, featId, val: entry.val, label: entry.label, path: entry.path });
+  let kMin = 0;
+  let kMax = 0;
+  if (projection !== "planar") {
+    const visMinX = dx0 + (pad - offX) / scale;
+    const visMaxX = dx0 + (opts.width - pad - offX) / scale;
+    const kCenter = Math.round(
+      ((visMinX + visMaxX) * 0.5 - (bounds.minX + bounds.maxX) * 0.5) / 360,
+    );
+    kMin = Math.max(kCenter - 2, Math.ceil((visMinX - bounds.maxX) / 360));
+    kMax = Math.min(kCenter + 2, Math.floor((visMaxX - bounds.minX) / 360));
   }
 
-  return { targets, domainX: [dx0, dx1], domainY: [dy0, dy1] };
+  const worldPx = 360 * scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad, pad, plotW, plotH);
+  ctx.clip();
+
+  for (let k = kMin; k <= kMax; k += 1) {
+    const shiftX = k * worldPx;
+    ctx.save();
+    if (shiftX !== 0) ctx.translate(shiftX, 0);
+
+    for (const [featId, entry] of polyMap) {
+      const isHover = opts.hoverFeatId === featId;
+      ctx.fillStyle = isHover ? "oklch(0.68 0.2 35 / 0.85)" : fillForValue(entry.val);
+      ctx.fill(entry.path, "evenodd");
+      ctx.strokeStyle = isHover ? "oklch(0.45 0.18 35)" : "oklch(0.35 0.04 250 / 0.55)";
+      ctx.lineWidth = isHover ? 1.8 : 0.9;
+      ctx.stroke(entry.path);
+      targets.push({
+        kind: 3,
+        featId,
+        val: entry.val,
+        label: entry.label,
+        path: entry.path,
+        shiftX,
+      });
+    }
+
+    for (let j = 0; j < lineList.length; j += 1) {
+      const ln = lineList[j];
+      const isHover = opts.hoverFeatId === ln.featId;
+      ctx.strokeStyle = isHover ? "oklch(0.68 0.22 30)" : "oklch(0.58 0.16 200)";
+      ctx.lineWidth = isHover ? 2.5 : 1.5;
+      ctx.stroke(ln.path);
+      targets.push({
+        kind: 2,
+        featId: ln.featId,
+        val: ln.val,
+        label: ln.label,
+        path: ln.path,
+        shiftX,
+      });
+    }
+
+    for (let j = 0; j < pointList.length; j += 1) {
+      const pt = pointList[j];
+      const isHover = opts.hoverFeatId === pt.featId;
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy, isHover ? 5.5 : 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = isHover ? "oklch(0.68 0.22 30)" : "oklch(0.62 0.18 250)";
+      ctx.fill();
+      targets.push({
+        kind: 1,
+        featId: pt.featId,
+        val: pt.val,
+        label: pt.label,
+        px: pt.sx + shiftX,
+        py: pt.sy,
+        lon: pt.lon,
+        lat: pt.lat,
+      });
+    }
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  return { targets, domainX: [dx0, dx1], domainY: [dy0, dy1], scale, offX, offY };
 }
 
 /**
@@ -269,12 +354,13 @@ export function renderGeoCanvas(ctx, frame, opts) {
  * @param {readonly GeoHitTarget[]} targets
  * @param {number} localX
  * @param {number} localY
+ * @param {number} [hitRadius]
  * @returns {GeoHitTarget | null}
  */
-export function hitTestGeo(ctx, targets, localX, localY) {
+export function hitTestGeo(ctx, targets, localX, localY, hitRadius = 12) {
   /** @type {GeoHitTarget | null} */
   let bestPt = null;
-  let bestDist2 = 144; // 12px hit radius
+  let bestDist2 = hitRadius * hitRadius;
 
   for (let i = 0; i < targets.length; i += 1) {
     const t = targets[i];
@@ -290,7 +376,11 @@ export function hitTestGeo(ctx, targets, localX, localY) {
 
   for (let i = targets.length - 1; i >= 0; i -= 1) {
     const t = targets[i];
-    if (t.kind === 3 && t.path && ctx.isPointInPath(t.path, localX, localY, "evenodd")) {
+    if (
+      t.kind === 3 &&
+      t.path &&
+      ctx.isPointInPath(t.path, localX - (t.shiftX ?? 0), localY, "evenodd")
+    ) {
       return t;
     }
   }
