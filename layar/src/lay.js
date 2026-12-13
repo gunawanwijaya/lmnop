@@ -1,6 +1,9 @@
 // @ts-check
 import {
+  announce as a11yAnnounce,
   features as a11yFeatures,
+  frame as a11yFrame,
+  gesture as a11yGesture,
   pressure as a11yPressure,
   defineElement,
   watch,
@@ -121,12 +124,21 @@ function hasNativeLanes() {
   return a11yFeatures().lanes === "native";
 }
 
-/** @param {Element} pane */
-function packLane(pane) {
-  const h = pane.getBoundingClientRect().height;
-  if (h > 0) {
-    /** @type {HTMLElement} */ (pane).style.gridRowEnd =
-      `span ${Math.max(1, Math.ceil((h + 16) / 8))}`;
+/**
+ * Batch-measure and write grid row spans for dirty lane panes in separate read/write phases.
+ * @param {Set<Element>} panes
+ */
+function packLanes(panes) {
+  /** @type {Array<[HTMLElement, number]>} */
+  const spans = [];
+  for (const pane of panes) {
+    const h = pane.getBoundingClientRect().height;
+    if (h > 0) {
+      spans.push([/** @type {HTMLElement} */ (pane), Math.max(1, Math.ceil((h + 16) / 8))]);
+    }
+  }
+  for (let i = 0; i < spans.length; i += 1) {
+    spans[i][0].style.gridRowEnd = `span ${spans[i][1]}`;
   }
 }
 
@@ -249,6 +261,7 @@ export function lay(sources, wiring = {}, options = {}) {
   }
 
   let activeView = options.view ?? "";
+  let booted = false;
   let visibleCount = 0;
   let hibernatedCount = 0;
   let killedCount = 0;
@@ -281,13 +294,27 @@ export function lay(sources, wiring = {}, options = {}) {
   let ro = null;
   /** @type {ResizeObserver | null} */
   let lanesRo = null;
+  /** @type {Set<Element>} */
+  const dirtyLanes = new Set();
+  /** @type {(() => void) | null} */
+  let cancelLanesFrame = null;
 
   if (options.lanes && !rootCtrl.signal.aborted) {
     const nativeLanes = hasNativeLanes();
     root.dataset.lanes = nativeLanes ? "native" : "poly";
     if (!nativeLanes && a11yFeatures().resizeObserver) {
       lanesRo = new ResizeObserver((entries) => {
-        for (let i = 0; i < entries.length; i += 1) packLane(entries[i].target);
+        for (let i = 0; i < entries.length; i += 1) dirtyLanes.add(entries[i].target);
+        if (!cancelLanesFrame && dirtyLanes.size > 0) {
+          cancelLanesFrame = a11yFrame(
+            () => {
+              cancelLanesFrame = null;
+              packLanes(dirtyLanes);
+              dirtyLanes.clear();
+            },
+            { priority: "normal", signal: rootCtrl.signal },
+          );
+        }
       });
     }
   }
@@ -298,7 +325,7 @@ export function lay(sources, wiring = {}, options = {}) {
       ro = new ResizeObserver(() => {
         const cssView = getComputedStyle(root).getPropertyValue("--lay-view").trim();
         if (cssView && cssView !== activeView && spec.views[cssView]) {
-          applyView(cssView);
+          transitionView(cssView);
         }
       });
       ro.observe(root);
@@ -311,6 +338,7 @@ export function lay(sources, wiring = {}, options = {}) {
   /** @param {MountedPane} entry */
   const teardownEntry = (entry) => {
     lanesRo?.unobserve(entry.host);
+    dirtyLanes.delete(entry.host);
     entry.unwatch?.();
     entry.unwatch = null;
     if (entry.killed) killedCount = Math.max(0, killedCount - 1);
@@ -460,6 +488,10 @@ export function lay(sources, wiring = {}, options = {}) {
       lmn,
       bind,
       computed,
+      gesture: (handlers, gOpts) => {
+        const sig = gOpts?.signal ? AbortSignal.any([signal, gOpts.signal]) : signal;
+        return a11yGesture(host, handlers, { ...gOpts, signal: sig });
+      },
       signal,
       refresh: entry.refresh,
       [ON_REFRESH]: (fn) => {
@@ -502,8 +534,12 @@ export function lay(sources, wiring = {}, options = {}) {
   const applyView = (nextView) => {
     const viewDef = spec.views[nextView];
     if (!viewDef || rootCtrl.signal.aborted) return;
+    const prevView = activeView;
     activeView = nextView;
     root.dataset.view = nextView;
+    if (booted && options.announce && nextView !== prevView) {
+      a11yAnnounce(`View: ${nextView}`);
+    }
 
     const activePaneIds = new Set(Object.keys(viewDef).filter((k) => !UNSAFE_KEYS.has(k)));
 
@@ -532,6 +568,22 @@ export function lay(sources, wiring = {}, options = {}) {
       );
     }
     if (batchFrag.childNodes.length > 0) root.append(batchFrag);
+  };
+
+  /** @param {string} nextView */
+  const transitionView = (nextView) => {
+    const doc = /** @type {Document & { startViewTransition?: (cb: () => void) => unknown }} */ (
+      globalThis.document
+    );
+    if (
+      options.transitions &&
+      typeof doc?.startViewTransition === "function" &&
+      !a11yFeatures().reducedMotion
+    ) {
+      doc.startViewTransition(() => applyView(nextView));
+      return;
+    }
+    applyView(nextView);
   };
 
   /** @returns {import("./layar.d.ts").StageSnapshot} */
@@ -584,6 +636,9 @@ export function lay(sources, wiring = {}, options = {}) {
       lanesRo.disconnect();
       lanesRo = null;
     }
+    cancelLanesFrame?.();
+    cancelLanesFrame = null;
+    dirtyLanes.clear();
     for (const entry of mounted.values()) {
       teardownEntry(entry);
       entry.host.remove();
@@ -603,6 +658,7 @@ export function lay(sources, wiring = {}, options = {}) {
     const viewNames = Object.keys(spec.views);
     const firstView = activeView && spec.views[activeView] ? activeView : viewNames[0];
     if (firstView) applyView(firstView);
+    booted = true;
   }
 
   Object.defineProperties(root, {
@@ -610,7 +666,7 @@ export function lay(sources, wiring = {}, options = {}) {
     view: {
       get: () => activeView,
       set: (v) => {
-        applyView(String(v));
+        transitionView(String(v));
       },
       enumerable: true,
     },
@@ -624,7 +680,7 @@ export function lay(sources, wiring = {}, options = {}) {
         syncResizeObserver();
         const viewNames = Object.keys(spec.views);
         const targetView = activeView && spec.views[activeView] ? activeView : viewNames[0];
-        if (targetView) applyView(targetView);
+        if (targetView) transitionView(targetView);
         else {
           for (const entry of mounted.values()) {
             teardownEntry(entry);
@@ -674,6 +730,9 @@ export function lay(sources, wiring = {}, options = {}) {
         entry.ctrl.abort(reason instanceof Error ? reason : new Error(msg));
         entry.refreshers?.clear();
         entry.wakeListeners?.clear();
+        if (options.announce) {
+          a11yAnnounce(`Pane ${paneId} stopped: ${msg}`, { politeness: "assertive" });
+        }
       },
     },
     [ON_INSPECT]: { value: () => buildSnapshot() },

@@ -1,3 +1,4 @@
+import type { GestureHandlers, GestureOptions } from "../../src/a11y.d.ts";
 import type {
   BindFn,
   ComputedSignal,
@@ -71,6 +72,7 @@ export interface PaneContext<
   readonly lmn: LmnFn;
   readonly bind: BindFn;
   computed<TVal>(getter: () => TVal, options?: OpSignalOptions): ComputedSignal<TVal>;
+  gesture(handlers: GestureHandlers, options?: GestureOptions): () => void;
   readonly signal: AbortSignal;
   refresh(): Promise<void>;
 }
@@ -221,6 +223,10 @@ export interface StageOptions<TScope extends Record<string, any> = Record<string
   scope?: TScope;
   signal?: AbortSignal;
   lanes?: boolean;
+  /** Wrap post-boot view switches in `document.startViewTransition()` when supported and motion is not reduced. */
+  transitions?: boolean;
+  /** Announce post-boot view switches and `stage.kill()` events via `a11y.announce()`. */
+  announce?: boolean;
 }
 
 /** Synchronous spatial stage and viewport governor (`lmnop/lay`). */

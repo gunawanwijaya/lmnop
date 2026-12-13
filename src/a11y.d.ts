@@ -148,6 +148,8 @@ export interface A11yNamespace {
   pressure(level?: PressureLevel): PressureLevel;
   /** Return a frozen snapshot of sensory, input, CSS layout (`lanes`), and browser runtime capabilities. */
   features(): A11yFeatures;
+  /** SSR-safe on-demand feature probe for any CSS condition, media query, or JS/Web API path. */
+  supports(kind: A11ySupportKind, query: string): boolean;
   /** Return a JSON-safe snapshot of frame timing, pressure, and watched-element telemetry. */
   inspect(): A11ySnapshot;
 }
