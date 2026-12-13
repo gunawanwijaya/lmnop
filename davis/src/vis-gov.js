@@ -1,5 +1,9 @@
 // @ts-check
-import { inspect as a11yInspect, pressure as a11yPressure } from "../../src/a11y.js";
+import {
+  frame as a11yFrame,
+  inspect as a11yInspect,
+  pressure as a11yPressure,
+} from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
@@ -220,7 +224,7 @@ function flushGlobalFrame() {
   if (paintedAppChart) notifyTelemetry();
 
   if (dirtyQueue.size > 0 && typeof requestAnimationFrame === "function") {
-    globalRaf = requestAnimationFrame(flushGlobalFrame);
+    globalRaf = /** @type {any} */ (a11yFrame(flushGlobalFrame, { priority: "normal" }));
   }
 }
 
@@ -233,7 +237,7 @@ export function schedulePaint(inst) {
     return;
   }
   if (globalRaf === 0) {
-    globalRaf = requestAnimationFrame(flushGlobalFrame);
+    globalRaf = /** @type {any} */ (a11yFrame(flushGlobalFrame, { priority: "normal" }));
   }
 }
 

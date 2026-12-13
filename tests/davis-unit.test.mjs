@@ -487,12 +487,77 @@ function visBrowserUnit({ da, vis, lmn }) {
       gVis.reset();
       await raf();
 
-      // 5. Planar projection + single-point degenerate bounds
-      const ptVis = vis.geo(da.geo({ type: "Point", coordinates: [5, 5] }), {
-        projection: "planar",
-      });
+      // 5. Planar projection + point/polygon hitTestGeo hover + empty GeoJSON bounds
+      const hitFrame = da.geo(
+        {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { v: 10, name: "zone" },
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  [
+                    [0, 0],
+                    [10, 0],
+                    [10, 10],
+                    [0, 10],
+                    [0, 0],
+                  ],
+                ],
+              },
+            },
+            {
+              type: "Feature",
+              properties: { v: 99, name: "center" },
+              geometry: { type: "Point", coordinates: [5, 5] },
+            },
+          ],
+        },
+        { prop: "v", labelProp: "name" },
+      );
+      const ptVis = vis.geo(hitFrame, { projection: "planar" });
       root.append(ptVis);
       await raf();
+      const stage = ptVis.querySelector(".davis-vis-stage");
+      const cvs = ptVis.querySelector("canvas");
+      if (stage && cvs) {
+        const r = cvs.getBoundingClientRect();
+        // Hit center Point
+        stage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: r.left + r.width * 0.5,
+            clientY: r.top + r.height * 0.5,
+          }),
+        );
+        await raf();
+        // Hit Polygon interior away from center Point
+        stage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: r.left + r.width * 0.35,
+            clientY: r.top + r.height * 0.35,
+          }),
+        );
+        await raf();
+        // Miss both, then pointerleave
+        stage.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: r.left + 1, clientY: r.top + 1 }),
+        );
+        stage.dispatchEvent(new PointerEvent("pointerleave"));
+        await raf();
+      }
+
+      // Single-point + empty FeatureCollection degenerate bounds
+      const emptyVis = vis.geo(da.geo({ type: "FeatureCollection", features: [] }), {
+        projection: "equirect",
+      });
+      root.append(emptyVis);
+      await raf();
+      emptyVis.set(da.geo({ type: "Point", coordinates: [106.8, -6.2] }));
+      await raf();
+      emptyVis.destroy();
+      emptyVis.remove();
 
       // 6. vis.inspect() & vis.stream()
       const gSnap = vis.inspect();
@@ -504,6 +569,30 @@ function visBrowserUnit({ da, vis, lmn }) {
       const first = await st.next();
       ac.abort();
       if (!first.value) throw new Error("vis.stream() did not emit frame");
+
+      // 6b. visual.set() replace semantics + NaN-gap line break
+      const lineVis = vis.line(
+        da.frame([
+          [0, 1, 2, 3],
+          [10, Number.NaN, 30, 40],
+        ]),
+      );
+      root.append(lineVis);
+      await raf();
+      lineVis.set(
+        da.frame([
+          [0, 1],
+          [5, 15],
+        ]),
+      );
+      await raf();
+      if (lineVis.inspect().points !== 2) {
+        throw new Error(
+          `Expected set() to replace buffer to 2 pts, got ${lineVis.inspect().points}`,
+        );
+      }
+      lineVis.destroy();
+      lineVis.remove();
 
       // 7. Post-destroy guards
       gVis.destroy();
@@ -1490,6 +1579,7 @@ test("davis (unit)", async (t) => {
 
       const cov = await tab.closeTab();
       const expected = [
+        "davis/src/vis-geo.js",
         "davis/src/vis-gov.js",
         "davis/src/vis-store.js",
         "davis/src/vis-xy.js",

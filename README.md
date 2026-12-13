@@ -442,8 +442,8 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` |  `2,126 B` |  **`1,937 B`** |  `23,464 B` |   `<= 6,900 B` |
 | `lmnop/layar` (`layar/src/layar.js`) | `14,840 B` |  `5,794 B` |  **`5,232 B`** |  `81,427 B` |  `<= 13,200 B` |
 | `lmnop/da` (`davis/src/da.js`)       | `34,515 B` | `12,146 B` | **`10,913 B`** | `154,228 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)     | `47,883 B` | `17,288 B` | **`15,519 B`** | `210,400 B` |  `<= 66,000 B` |
-| `lmnop/davis` (`davis/src/davis.js`) | `82,472 B` | `28,744 B` | **`25,566 B`** | `364,417 B` | `<= 114,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)     | `49,013 B` | `17,638 B` | **`15,858 B`** | `213,732 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`) | `83,605 B` | `29,085 B` | **`25,832 B`** | `367,826 B` | `<= 114,000 B` |
 <!-- /bench-size.md -->
 
 ### 2. Standalone `op` Reactivity & Concurrency (`bench-lmnop-op.md`)

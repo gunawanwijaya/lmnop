@@ -466,9 +466,26 @@ export function createChartStore(hooks) {
     cols = [];
     gridData = new Float32Array(0);
   };
+  const clear = () => {
+    releaseQuota();
+    ingestedTotal = 0;
+    minX = Number.POSITIVE_INFINITY;
+    maxX = Number.NEGATIVE_INFINITY;
+    minY = Number.POSITIVE_INFINITY;
+    maxY = Number.NEGATIVE_INFINITY;
+    wCount = 0;
+    meanX = 0;
+    meanY = 0;
+    m2x = 0;
+    m2y = 0;
+    cxy = 0;
+    gridRows = 0;
+    gridCols = 0;
+  };
 
   return {
     ingest,
+    clear,
     flushStage,
     compact,
     releaseQuota,

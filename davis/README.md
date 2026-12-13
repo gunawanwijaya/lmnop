@@ -1,8 +1,8 @@
 # davis (`da` + `vis`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Data%20%26%20Vis-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-10.91KB%20da%20%7C%2015.52KB%20vis%20%7C%2025.57KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
-[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-%3E%3D95%25%20da%20%7C%2096.2%25%20vis-brightgreen)](../QUALITY.md)
+[![Brotli](https://img.shields.io/badge/brotli-10.91KB%20da%20%7C%2015.86KB%20vis%20%7C%2025.83KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-%3E%3D95%25%20da%20%7C%2096.7%25%20vis-brightgreen)](../QUALITY.md)
 [![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20(0%20external)-blue)](#why-davis-philosophy--kernel-dependencies)
 
 Streaming columnar DAG data engine (`lmnop/da`) and multi-tier SVG/Canvas visual governor (`lmnop/vis`), exported together from `lmnop/davis`.
@@ -40,8 +40,8 @@ High-frequency analytical UIs fail when raw JSON rows allocate millions of short
 | Module                   | Runtime Realm                           | Kernel Imports (`src/`)   | Peer Imports (`da` <-> `vis`) | Brotli Q11 (Budget)             | V8 Coverage (Lines)               |
 | :----------------------- | :-------------------------------------- | :------------------------ | :---------------------------- | :------------------------------ | :-------------------------------- |
 | **`lmnop/da`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM) | **`0`**                       | **`10,913 B`** (`<= 54,000 B`)  | **`>= 95.00%`** (Node V8)         |
-| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/op.js` | **`0`**                       | **`15,519 B`** (`<= 66,000 B`)  | **`92.00–100.00%`** (CDP V8)      |
-| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`        | Barrel only                   | **`25,566 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
+| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/op.js` | **`0`**                       | **`15,858 B`** (`<= 66,000 B`)  | **`95.00–99.44%`** (CDP V8)       |
+| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`        | Barrel only                   | **`25,832 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
 | **`extensions/davis/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `via`)  | **`0`**                       | ~`0.5–1.5 KB` each              | Verified in `davis-unit.test.mjs` |
 
 `da` and `vis` exchange typed `VisFrame` slabs and global backpressure quotas through shared protocol symbols (`FRAME_TAG`, `QUOTA_TAG`, `OPEN_TAG`) without importing one another.
@@ -243,7 +243,7 @@ Dangling adapters live outside the npm tarball and contain **zero `import` state
 | :----------------------------------- | ---------: | ---------: | -------------: | -------------: | :------------------------------ |
 | `lmnop/da` (`davis/src/da.js`)       | `25,945 B` |  `9,525 B` |  **`8,614 B`** |  `<= 54,000 B` | `98.84–100.00%` (`da*.js` Node) |
 | `lmnop/vis` (`davis/src/vis.js`)     | `39,784 B` | `14,242 B` | **`12,796 B`** |  `<= 66,000 B` | `95.00–100.00%` (`vis*.js` CDP) |
-| `lmnop/davis` (`davis/src/davis.js`) | `82,472 B` | `28,744 B` | **`25,566 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`)  |
+| `lmnop/davis` (`davis/src/davis.js`) | `83,605 B` | `29,085 B` | **`25,832 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`)  |
 
 Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QUALITY.md).
 

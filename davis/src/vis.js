@@ -110,6 +110,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
   /** @type {import("./vis-gov.js").VisFrame | null} */
   let lastGeoFrame = null;
+  /** @type {import("./vis-geo.js").GeoHitTarget[]} */
+  let geoTargets = [];
   let geoHoverFeatId = -1;
   /** @type {readonly [number, number] | null} */
   let customDomainX = options.domainX ?? null;
@@ -237,6 +239,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           domainY: customDomainY,
           hoverFeatId: geoHoverFeatId,
         });
+        geoTargets = res.targets;
         lastDomainX = res.domainX;
         lastDomainY = res.domainY;
         c.restore();
@@ -932,7 +935,37 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     throw new TypeError("vis: input must be a VisFrame or Iterable/AsyncIterable of VisFrames.");
   })();
 
-  void hitTestGeo;
+  if (mode === "geo" && interactiveOpt) {
+    stageBox.addEventListener(
+      "pointermove",
+      (ev) => {
+        if (!canvasEl || geoTargets.length === 0) return;
+        const c = canvasEl.getContext("2d");
+        if (!c) return;
+        const rect = canvasEl.getBoundingClientRect();
+        const hit = hitTestGeo(c, geoTargets, ev.clientX - rect.left, ev.clientY - rect.top);
+        const nextId = hit ? hit.featId : -1;
+        if (nextId !== geoHoverFeatId) {
+          geoHoverFeatId = nextId;
+          if (chrome && hit) {
+            captionEl.textContent = `${hit.label || `feature #${hit.featId}`} · ${fmtNum(hit.val)}`;
+          }
+          schedulePaint(managed);
+        }
+      },
+      { signal: ctrl.signal },
+    );
+    stageBox.addEventListener(
+      "pointerleave",
+      () => {
+        if (geoHoverFeatId !== -1) {
+          geoHoverFeatId = -1;
+          schedulePaint(managed);
+        }
+      },
+      { signal: ctrl.signal },
+    );
+  }
   return Object.defineProperties(root, {
     mode: { get: () => modePromise, enumerable: true },
     tier: { get: () => tier, enumerable: true },
@@ -975,6 +1008,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           schedulePaint(managed);
           return;
         }
+        store.clear();
         store.ingest(frame);
         schedulePaint(managed);
       },

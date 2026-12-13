@@ -146,9 +146,16 @@ export function buildXySvg(g) {
       nodes.push(lmn("path", { d: `${areaD}Z`, fill: "#38bdf8", opacity: 0.22 }));
     }
     let lineD = "";
+    let penDown = false;
     for (let i = g.visStart; i <= g.visEnd; i += 1) {
+      const xv = g.valAt(0, i);
       const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(1, i);
-      lineD += `${i === g.visStart ? "M" : "L"}${g.sx(g.valAt(0, i)).toFixed(1)},${g.sy(yv).toFixed(1)}`;
+      if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
+        penDown = false;
+        continue;
+      }
+      lineD += `${penDown ? "L" : "M"}${g.sx(xv).toFixed(1)},${g.sy(yv).toFixed(1)}`;
+      penDown = true;
     }
     nodes.push(
       lmn("path", {
