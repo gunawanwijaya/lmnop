@@ -5,6 +5,13 @@ const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
 const ON_REFRESH = Symbol.for("layar.onRefresh");
 const ON_WAKE = Symbol.for("layar.wake");
 const ON_INSPECT = Symbol.for("lmnop.inspect");
+const PRESSURE_TAG = Symbol.for("lmnop.pressure");
+const pressureScale = () => {
+  const p = /** @type {Record<symbol, number>} */ (/** @type {unknown} */ (globalThis))[
+    PRESSURE_TAG
+  ];
+  return p >= 2 ? (p >= 3 ? 4 : 2) : 1;
+};
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isPlain = (v) => {
@@ -237,7 +244,7 @@ function arCore(job, options = {}) {
       const base = typeof every === "function" ? op.untrack(() => every(ctx)) : every;
       if (typeof base !== "number" || !(base > 0)) return false;
       const mult = errCount <= 0 ? 1 : Math.min(Math.max(1, backoff), 2 ** (errCount - 1));
-      let wait = base * mult;
+      let wait = base * mult * pressureScale();
       if (jitter > 0) wait *= 1 + (Math.random() * 2 - 1) * Math.min(1, jitter);
       return Math.max(1, Math.round(wait));
     };

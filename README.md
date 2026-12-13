@@ -4,7 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop/releases)](https://github.com/gunawanwijaya/lmnop/releases)
 [![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D16.35KB%20lmnop%20%7C%20%3C%3D13.2KB%20layar%20%7C%20%3C%3D114KB%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
-[![Coverage](https://img.shields.io/badge/V8%20coverage-97.7%25%20Node%20%7C%2097.4%25%20CDP-brightgreen)](./QUALITY.md)
+[![Coverage](https://img.shields.io/badge/V8%20coverage-97.7%25%20Node%20%7C%2097.6%25%20CDP-brightgreen)](./QUALITY.md)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#why-lmnop-philosophy)
@@ -17,7 +17,7 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 | Suite & Manual                                    | Subpaths                    | Kernel Imports (`X01`)                    | Brotli Q11 (Actual / Budget)                            | V8 Coverage Gate (Actual)                               |
 | :------------------------------------------------ | :-------------------------- | :---------------------------------------- | :------------------------------------------------------ | :------------------------------------------------------ |
 | **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr` | `0` external (`dom`/`ssr` -> `./lmn.js`)  | **`8.28 KB`** / `<= 16.35 KB` (`dom 4.10`, `op 2.26`)   | `>= 95%` (**`98.7–100%`** lines Node + CDP)             |
-| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`        | `lay` -> `dom` + `op` · `ar` -> `op` only | **`5.23 KB`** / `<= 13.20 KB` (`lay 3.66`, `ar 1.94`)   | `>= 95%` (**`97.0%`** `lay` CDP · `>= 95%` `ar` Node)   |
+| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`        | `lay` -> `dom` + `op` · `ar` -> `op` only | **`5.76 KB`** / `<= 13.20 KB` (`lay 4.14`, `ar 1.97`)   | `>= 95%` (**`99.0%`** `lay` CDP · `>= 95%` `ar` Node)   |
 | **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`        | `da` -> `op` only · `vis` -> `dom` + `op` | **`20.58 KB`** / `<= 114.0 KB` (`da 8.61`, `vis 12.80`) | `>= 95%` (**`98.8–100%`** `da` · **`95.0–100%`** `vis`) |
 
 - **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
@@ -438,9 +438,9 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/op` (`src/op.js`)             |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
 | a11y (src/a11y.js)                   |  `7,814 B` |  `3,108 B` |  **`2,826 B`** |  `31,677 B` |   `<= 4,500 B` |
 | `lmnop` (`src/lmnop.js`)             | `25,221 B` |  `9,186 B` |  **`8,283 B`** | `117,085 B` |  `<= 16,350 B` |
-| `lmnop/lay` (`layar/src/lay.js`)     | `10,159 B` |  `4,041 B` |  **`3,657 B`** |  `58,062 B` |   `<= 7,800 B` |
-| `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` |  `2,126 B` |  **`1,937 B`** |  `23,464 B` |   `<= 6,900 B` |
-| `lmnop/layar` (`layar/src/layar.js`) | `14,840 B` |  `5,794 B` |  **`5,232 B`** |  `81,427 B` |  `<= 13,200 B` |
+| `lmnop/lay` (`layar/src/lay.js`)     | `11,372 B` |  `4,525 B` |  **`4,138 B`** |  `60,630 B` |   `<= 7,800 B` |
+| `lmnop/ar` (`layar/src/ar.js`)       |  `4,711 B` |  `2,163 B` |  **`1,971 B`** |  `23,895 B` |   `<= 6,900 B` |
+| `lmnop/layar` (`layar/src/layar.js`) | `16,160 B` |  `6,302 B` |  **`5,761 B`** |  `84,431 B` |  `<= 13,200 B` |
 | `lmnop/da` (`davis/src/da.js`)       | `34,515 B` | `12,146 B` | **`10,913 B`** | `154,228 B` |  `<= 54,000 B` |
 | `lmnop/vis` (`davis/src/vis.js`)     | `49,013 B` | `17,638 B` | **`15,858 B`** | `213,732 B` |  `<= 66,000 B` |
 | `lmnop/davis` (`davis/src/davis.js`) | `83,605 B` | `29,085 B` | **`25,832 B`** | `367,826 B` | `<= 114,000 B` |

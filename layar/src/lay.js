@@ -1,5 +1,5 @@
 // @ts-check
-import { defineElement, watch } from "../../src/a11y.js";
+import { pressure as a11yPressure, defineElement, watch } from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
 import { op } from "../../src/op.js";
 
@@ -384,7 +384,7 @@ export function lay(sources, wiring = {}, options = {}) {
         }
         entry.host.dataset.visible = String(nextVis);
         if (entry.visState) entry.visState.v = nextVis;
-        setPaneAnimations(entry.host, !nextVis);
+        setPaneAnimations(entry.host, !nextVis || a11yPressure() >= 2);
         if (entry.wakeListeners) {
           for (const fn of entry.wakeListeners) fn(nextVis);
         }
@@ -538,6 +538,7 @@ export function lay(sources, wiring = {}, options = {}) {
         resize: ro !== null,
         intersection: ioActive,
       },
+      pressure: a11yPressure(),
       panes,
     };
   };
@@ -639,6 +640,7 @@ export function lay(sources, wiring = {}, options = {}) {
         entry.wakeListeners?.clear();
       },
     },
+    [ON_INSPECT]: { value: () => buildSnapshot() },
     inspect: {
       value: (/** @type {import("./layar.d.ts").InspectOptions | undefined} */ opts) => {
         if (!opts) return buildSnapshot();

@@ -187,6 +187,7 @@ export interface StageSnapshot {
     readonly resize: boolean;
     readonly intersection: boolean;
   };
+  readonly pressure: 0 | 1 | 2 | 3;
   readonly panes: readonly PaneSnapshot[];
 }
 
