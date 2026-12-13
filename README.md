@@ -4,7 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop/releases)](https://github.com/gunawanwijaya/lmnop/releases)
 [![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D16.35KB%20lmnop%20%7C%20%3C%3D13.2KB%20layar%20%7C%20%3C%3D114KB%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
-[![Coverage](https://img.shields.io/badge/V8%20coverage-97.7%25%20Node%20%7C%2097.8%25%20CDP-brightgreen)](./QUALITY.md)
+[![Coverage](https://img.shields.io/badge/V8%20coverage-97.7%25%20Node%20%7C%2097.4%25%20CDP-brightgreen)](./QUALITY.md)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#why-lmnop-philosophy)
@@ -442,8 +442,8 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` |  `2,126 B` |  **`1,937 B`** |  `23,464 B` |   `<= 6,900 B` |
 | `lmnop/layar` (`layar/src/layar.js`) | `14,840 B` |  `5,794 B` |  **`5,232 B`** |  `81,427 B` |  `<= 13,200 B` |
 | `lmnop/da` (`davis/src/da.js`)       | `34,515 B` | `12,146 B` | **`10,913 B`** | `154,228 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)     | `39,784 B` | `14,242 B` | **`12,796 B`** | `160,133 B` |  `<= 66,000 B` |
-| `lmnop/davis` (`davis/src/davis.js`) | `74,365 B` | `25,767 B` | **`22,897 B`** | `314,163 B` | `<= 114,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)     | `47,883 B` | `17,288 B` | **`15,519 B`** | `210,400 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`) | `82,472 B` | `28,744 B` | **`25,566 B`** | `364,417 B` | `<= 114,000 B` |
 <!-- /bench-size.md -->
 
 ### 2. Standalone `op` Reactivity & Concurrency (`bench-lmnop-op.md`)

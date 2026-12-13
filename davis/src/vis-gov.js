@@ -1,4 +1,5 @@
 // @ts-check
+import { inspect as a11yInspect, pressure as a11yPressure } from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
@@ -466,3 +467,42 @@ export const telemetry = Object.assign(telemetryBus, {
     return lmn("span", { class: "davis-vis-telemetry-badge" }, text);
   },
 });
+
+/** Return a JSON-safe camelCase snapshot of global visual governor and frame telemetry. */
+export function inspect() {
+  const raw = readTelemetrySnapshot();
+  const a = a11yInspect();
+  let hibernated = 0;
+  for (const inst of registry.values()) {
+    if (inst.visible === false) hibernated += 1;
+  }
+  return Object.freeze({
+    ts: Date.now(),
+    mounted: Number(raw.vis_charts_mounted ?? registry.size),
+    interactive: Number(raw.vis_charts_interactive ?? 0),
+    passive: Math.max(
+      0,
+      Number(raw.vis_charts_mounted ?? registry.size) - Number(raw.vis_charts_interactive ?? 0),
+    ),
+    hibernated,
+    retainedPoints: Number(raw.vis_points_retained ?? 0),
+    inflightPoints: Number(raw.da_points_inflight ?? 0),
+    livePoints: Number(raw.total_points_live ?? 0),
+    memoryBytes: Number(raw.vis_memory_bytes ?? 0),
+    compactions: Number(raw.gov_compactions_total ?? 0),
+    stalls: Number(raw.gov_backpressure_stalls_total ?? 0),
+    promotions: Number(raw.gov_promotions_total ?? 0),
+    demotions: Number(raw.gov_demotions_total ?? 0),
+    frameLastMs: a.frameLastMs || Number(raw.frame_last_ms ?? 0),
+    frameP95Ms: a.frameP95Ms || Number(raw.frame_p95_ms ?? 0),
+    frameDeferred: a.frameDeferred,
+    pressure: a11yPressure(),
+    sharedMemory: Boolean(raw.sharedMemory),
+    budget: readBudget(),
+  });
+}
+
+/** Stream live governor telemetry frames for self-hosted HUD visualization. */
+export function stream(opts) {
+  return telemetry.stream(opts);
+}

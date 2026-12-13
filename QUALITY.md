@@ -32,17 +32,18 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 ## 3. Browser V8 Coverage (CDP)
 
 <!-- unit-cover-cdp.md -->
-| File                     |     Line % |   Branch % |    Funcs % | Uncovered Lines                                                |
-| :----------------------- | ---------: | ---------: | ---------: | :------------------------------------------------------------- |
-| `davis/src/vis-gov.js`   |     96.90% |     72.04% |     90.00% | 202-203 230-232 313 432-434                                    |
-| `davis/src/vis-part.js`  |     95.00% |     79.26% |    100.00% | 327-328 330-333 335-345 368                                    |
-| `davis/src/vis-store.js` |     95.34% |     75.62% |    100.00% | 64 106-107 232-234 281-282 299 301-302 304-305 318-319 331-332 |
-| `davis/src/vis-xy.js`    |    100.00% |     95.51% |    100.00% | —                                                              |
-| `davis/src/vis.js`       |     98.94% |     76.02% |     86.00% | 257 702-705 847 867-868                                        |
-| `layar/src/lay.js`       |     97.03% |     92.23% |    100.00% | 180-187 287                                                    |
-| `src/a11y.js`            |     98.61% |     76.64% |     88.89% | 19 99-101 139-140                                              |
-| `src/dom.js`             |     98.70% |     90.75% |    100.00% | 360 490 777-779 782-783                                        |
-| **all cdp files**        | **97.82%** | **82.68%** | **93.56%** | —                                                              |
+| File                     |     Line % |   Branch % |    Funcs % | Uncovered Lines                                             |
+| :----------------------- | ---------: | ---------: | ---------: | :---------------------------------------------------------- |
+| `davis/src/vis-geo.js`   |     92.00% |     64.10% |     87.50% | 34 76-79 83-84 87-88 93-94 96 182-183                       |
+| `davis/src/vis-gov.js`   |     95.98% |     67.29% |     90.91% | 203-204 231-233 314 413-416 433-435                         |
+| `davis/src/vis-part.js`  |     95.00% |     79.26% |    100.00% | 327-328 330-333 335-345 368                                 |
+| `davis/src/vis-store.js` |     95.62% |     78.26% |    100.00% | 106-107 232-234 281-282 299 301-302 304-305 318-319 331-332 |
+| `davis/src/vis-xy.js`    |    100.00% |     95.51% |    100.00% | —                                                           |
+| `davis/src/vis.js`       |     98.49% |     76.41% |     87.04% | 218-219 308 755-758 900 920-921 978-979                     |
+| `layar/src/lay.js`       |     97.03% |     92.23% |    100.00% | 180-187 287                                                 |
+| `src/a11y.js`            |     98.38% |     75.91% |     88.89% | 19 99-101 139-140 400                                       |
+| `src/dom.js`             |     98.70% |     90.75% |    100.00% | 360 490 777-779 782-783                                     |
+| **all cdp files**        | **97.37%** | **81.42%** | **93.52%** | —                                                           |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -58,8 +59,8 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `lmnop/ar` (`layar/src/ar.js`)       |  `4,621 B` |  `2,126 B` |  **`1,937 B`** |  `23,464 B` |   `<= 6,900 B` |
 | `lmnop/layar` (`layar/src/layar.js`) | `14,840 B` |  `5,794 B` |  **`5,232 B`** |  `81,427 B` |  `<= 13,200 B` |
 | `lmnop/da` (`davis/src/da.js`)       | `34,515 B` | `12,146 B` | **`10,913 B`** | `154,228 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)     | `39,784 B` | `14,242 B` | **`12,796 B`** | `160,133 B` |  `<= 66,000 B` |
-| `lmnop/davis` (`davis/src/davis.js`) | `74,365 B` | `25,767 B` | **`22,897 B`** | `314,163 B` | `<= 114,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)     | `47,883 B` | `17,288 B` | **`15,519 B`** | `210,400 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`) | `82,472 B` | `28,744 B` | **`25,566 B`** | `364,417 B` | `<= 114,000 B` |
 <!-- /bench-size.md -->
 
 ## 5. Benchmarks & Leak Gates
@@ -249,9 +250,10 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /unit-davis-da.md -->
 
 <!-- unit-davis-vis.md -->
-| Runtime | Category                              | Verified Case                                                                     |
-| :------ | :------------------------------------ | :-------------------------------------------------------------------------------- |
-| CDP     | Positive                              | positive: SVG chart suite, pointer/wheel/keyboard scrub & minimap                 |
-| CDP     | Positive                              | positive: Canvas chart suite, windowed pan/zoom, scrub & grid                     |
-| CDP     | Negative / Guard, Edge / Race / Scale | negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort |
+| Runtime | Category                              | Verified Case                                                                       |
+| :------ | :------------------------------------ | :---------------------------------------------------------------------------------- |
+| CDP     | Positive                              | positive: SVG chart suite, pointer/wheel/keyboard scrub & minimap                   |
+| CDP     | Positive                              | positive: Canvas chart suite, windowed pan/zoom, scrub & grid                       |
+| CDP     | Negative / Guard, Edge / Race / Scale | negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort   |
+| CDP     | Negative / Guard                      | positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect() |
 <!-- /unit-davis-vis.md -->

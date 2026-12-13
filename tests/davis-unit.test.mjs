@@ -391,6 +391,129 @@ function visBrowserUnit({ da, vis, lmn }) {
       lmn(grid, null, []);
       await wait(20);
     },
+    async geoUnderlayAndInspect() {
+      const root = document.getElementById("root") ?? document.body;
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+
+      // 1. Strict projection guard
+      let threw = false;
+      try {
+        vis.geo(da.geo({ type: "Point", coordinates: [0, 0] }), /** @type {any} */ ({}));
+      } catch {
+        threw = true;
+      }
+      if (!threw) throw new Error("vis.geo() must require explicit projection");
+
+      // 2. GeoJSON with Point, LineString (antimeridian), and Polygon with interior hole
+      const geoFrame = da.geo(
+        {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { v: 10, name: "pt" },
+              geometry: { type: "Point", coordinates: [106.8, -6.2] },
+            },
+            {
+              type: "Feature",
+              properties: { v: 20, name: "ls" },
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [179, 0],
+                  [-179, 1],
+                ],
+              },
+            },
+            {
+              type: "Feature",
+              properties: { v: 50, name: "poly" },
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  [
+                    [106.7, -6.1],
+                    [106.9, -6.1],
+                    [106.9, -6.3],
+                    [106.7, -6.3],
+                    [106.7, -6.1],
+                  ],
+                  [
+                    [106.75, -6.15],
+                    [106.85, -6.15],
+                    [106.85, -6.25],
+                    [106.75, -6.25],
+                    [106.75, -6.15],
+                  ],
+                ],
+              },
+            },
+          ],
+        },
+        { prop: "v", labelProp: "name" },
+      );
+
+      // 3. Declarative <da-vis> underlay adoption (chrome: false, interactive: false)
+      const host = document.createElement("da-vis");
+      const underlay = document.createElement("div");
+      underlay.className = "user-underlay";
+      host.append(underlay);
+      root.append(host);
+
+      const gVis = vis.geo(geoFrame, {
+        projection: "mercator",
+        host,
+        chrome: false,
+        interactive: false,
+      });
+      await raf();
+      if (!host.contains(underlay)) throw new Error("Underlay element was not preserved");
+
+      // 4. viewport(), push(), set(), reset(), visual.inspect() & [Symbol.for("lmnop.inspect")]
+      const vp = gVis.viewport({ domainX: [106.5, 107.1], domainY: [-6.5, -5.9] });
+      if (vp.domainX[0] !== 106.5) throw new Error("viewport() domainX mismatch");
+      gVis.push(geoFrame);
+      gVis.set(geoFrame);
+      await raf();
+
+      const vSnap = gVis.inspect();
+      const symSnap = /** @type {any} */ (gVis)[Symbol.for("lmnop.inspect")]();
+      JSON.stringify(vSnap);
+      if (vSnap.mode !== "geo" || vSnap.renderer !== "canvas" || symSnap.id !== vSnap.id) {
+        throw new Error("Invalid visual.inspect() snapshot");
+      }
+
+      gVis.reset(geoFrame);
+      gVis.reset();
+      await raf();
+
+      // 5. Planar projection + single-point degenerate bounds
+      const ptVis = vis.geo(da.geo({ type: "Point", coordinates: [5, 5] }), {
+        projection: "planar",
+      });
+      root.append(ptVis);
+      await raf();
+
+      // 6. vis.inspect() & vis.stream()
+      const gSnap = vis.inspect();
+      JSON.stringify(gSnap);
+      if (gSnap.mounted < 2) throw new Error("Expected >= 2 mounted visuals");
+
+      const ac = new AbortController();
+      const st = vis.stream({ sampleMs: 10, signal: ac.signal });
+      const first = await st.next();
+      ac.abort();
+      if (!first.value) throw new Error("vis.stream() did not emit frame");
+
+      // 7. Post-destroy guards
+      gVis.destroy();
+      gVis.push(geoFrame);
+      gVis.set(geoFrame);
+      gVis.reset();
+      ptVis.destroy();
+      host.remove();
+      ptVis.remove();
+    },
   };
 }
 
@@ -1358,6 +1481,10 @@ test("davis (unit)", async (t) => {
         [
           "negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort",
           "storeGovernorAndInputEdgeCases",
+        ],
+        [
+          "positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect()",
+          "geoUnderlayAndInspect",
         ],
       ]);
 

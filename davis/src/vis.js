@@ -1,5 +1,7 @@
 // @ts-check
+import { pressure as a11yPressure, defineElement } from "../../src/a11y.js";
 import { lmn } from "../../src/dom.js";
+import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./vis-geo.js";
 import {
   allocChartId,
   backfillInteractiveSlots,
@@ -19,6 +21,8 @@ import {
   schedulePaint,
   telemetry,
   unschedulePaint,
+  inspect as visInspect,
+  stream as visStream,
 } from "./vis-gov.js";
 import { buildPartSvg, hitTestPart, paintPartCanvas } from "./vis-part.js";
 import { bisectNearest, createChartStore, fmtNum, infer, isVisFrame } from "./vis-store.js";
@@ -26,29 +30,12 @@ import { buildXySvg, computeXyViewport, paintXyCanvas } from "./vis-xy.js";
 
 export { FRAME_TAG, infer, OPEN_TAG, QUOTA_TAG };
 
+const ON_INSPECT = Symbol.for("lmnop.inspect");
 const syncCursorHub = new EventTarget();
 const sharedSyncCursor = Object.assign(syncCursorHub, { /** @type {number | null} */ x: null });
 
 function ensureCustomElement() {
-  if (!globalThis.customElements || globalThis.customElements.get("da-vis")) return;
-  class DaVisElement extends HTMLElement {
-    /** @type {(() => void) | null} */
-    _teardown = null;
-    _detaching = false;
-    connectedCallback() {
-      this._detaching = false;
-    }
-    connectedMoveCallback() {
-      this._detaching = false;
-    }
-    disconnectedCallback() {
-      this._detaching = true;
-      queueMicrotask(() => {
-        if (this._detaching && !this.isConnected) this._teardown?.();
-      });
-    }
-  }
-  globalThis.customElements.define("da-vis", DaVisElement);
+  defineElement("da-vis");
 }
 
 /** @param {unknown} v */
@@ -112,23 +99,50 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   });
   if (modeLocked) resolveMode(mode);
 
+  const hostEl =
+    options.host && options.host.nodeType === 1 ? /** @type {HTMLElement} */ (options.host) : null;
+  const chrome = options.chrome !== false && hostEl?.dataset?.chrome !== "false";
+  const interactiveOpt = options.interactive !== false;
+  const geoProjection = /** @type {import("./davis.d.ts").GeoProjection | undefined} */ (
+    options.projection ?? hostEl?.dataset?.projection
+  );
+  if (requestedMode === "geo") assertGeoProjection(geoProjection);
+
+  /** @type {import("./vis-gov.js").VisFrame | null} */
+  let lastGeoFrame = null;
+  let geoHoverFeatId = -1;
+  /** @type {readonly [number, number] | null} */
+  let customDomainX = options.domainX ?? null;
+  /** @type {readonly [number, number] | null} */
+  let customDomainY = options.domainY ?? null;
+  /** @type {readonly [number, number]} */
+  let lastDomainX = customDomainX ?? [0, 1];
+  /** @type {readonly [number, number]} */
+  let lastDomainY = customDomainY ?? [0, 1];
+  let lastRenderer = /** @type {"svg" | "canvas"} */ (
+    mode === "geo" || mode === "grid" ? "canvas" : "svg"
+  );
+
   const captionEl = lmn("figcaption", { class: "davis-vis-meta" }, "waiting for VisFrame...");
+  if (!chrome) captionEl.style.display = "none";
   const stageBox = lmn("div", { class: "davis-vis-stage" });
   const figEl = lmn("figure", { class: "davis-vis-fig" }, [captionEl, stageBox]);
+  if (!interactiveOpt) figEl.style.pointerEvents = "none";
 
   const root = /** @type {HTMLElement & { _teardown?: () => void }} */ (
-    lmn(
-      "da-vis",
-      {
-        "data-vis-id": id,
-        "data-vis-tier": tier,
-        "data-vis-mode": mode,
-        role: "img",
-        tabindex: tier === "interactive" ? 0 : -1,
-        "aria-label": options.label ?? `Chart ${id}`,
-      },
-      [figEl],
-    )
+    hostEl ??
+      lmn(
+        "da-vis",
+        {
+          "data-vis-id": id,
+          "data-vis-tier": tier,
+          "data-vis-mode": mode,
+          role: "img",
+          tabindex: tier === "interactive" ? 0 : -1,
+          "aria-label": options.label ?? `Chart ${id}`,
+        },
+        [figEl],
+      )
   );
 
   /** @type {HTMLCanvasElement | null} */
@@ -194,6 +208,43 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
   const paint = () => {
     if (destroyed) return;
+    if (mode === "geo" && lastGeoFrame) {
+      const gw = stageBox.clientWidth || 520;
+      const gh = stageBox.clientHeight || 210;
+      svgEl = null;
+      lastRenderer = "canvas";
+      const dpr = a11yPressure() >= 1 ? 1 : Math.min(2, globalThis.devicePixelRatio || 1);
+      if (!canvasEl) {
+        canvasEl = /** @type {HTMLCanvasElement} */ (lmn("canvas", { class: "davis-vis-surface" }));
+        lmn(stageBox, null, [canvasEl]);
+      }
+      const tw = Math.round(gw * dpr);
+      const th = Math.round(gh * dpr);
+      if (canvasEl.width !== tw || canvasEl.height !== th) {
+        lmn(canvasEl, { width: tw, height: th });
+      }
+      const c = canvasEl.getContext("2d");
+      if (c) {
+        c.save();
+        c.scale(dpr, dpr);
+        c.clearRect(0, 0, gw, gh);
+        const res = renderGeoCanvas(c, lastGeoFrame, {
+          projection: /** @type {import("./davis.d.ts").GeoProjection} */ (geoProjection),
+          width: gw,
+          height: gh,
+          pad: chrome ? 8 : 0,
+          domainX: customDomainX,
+          domainY: customDomainY,
+          hoverFeatId: geoHoverFeatId,
+        });
+        lastDomainX = res.domainX;
+        lastDomainY = res.domainY;
+        c.restore();
+      }
+      if (chrome) captionEl.textContent = `geo (${geoProjection}) · ${lastGeoFrame.shape[1]} pts`;
+      return;
+    }
+
     const p0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const cw = Math.max(200, Math.round(cachedW || figEl.clientWidth || 520));
     const ch = Math.max(130, Math.round((cachedH || figEl.clientHeight || 210) - 24));
@@ -296,6 +347,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       const nodes =
         mode === "pie" || mode === "bins" || mode === "spans" ? buildPartSvg(geo) : buildXySvg(geo);
 
+      lastRenderer = "svg";
       if (!svgEl) {
         svgEl = lmn("svg", { class: "davis-vis-surface", viewBox: `0 0 ${cw} ${ch}` }, nodes);
         lmn(stageBox, null, [svgEl]);
@@ -304,7 +356,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       }
     } else {
       svgEl = null;
-      const dpr = globalThis.devicePixelRatio || 1;
+      lastRenderer = "canvas";
+      const dpr = a11yPressure() >= 1 ? 1 : Math.min(2, globalThis.devicePixelRatio || 1);
       if (!canvasEl) {
         canvasEl = /** @type {HTMLCanvasElement} */ (lmn("canvas", { class: "davis-vis-surface" }));
         lmn(stageBox, null, [canvasEl]);
@@ -879,6 +932,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     throw new TypeError("vis: input must be a VisFrame or Iterable/AsyncIterable of VisFrames.");
   })();
 
+  void hitTestGeo;
   return Object.defineProperties(root, {
     mode: { get: () => modePromise, enumerable: true },
     tier: { get: () => tier, enumerable: true },
@@ -889,9 +943,87 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           frame?.release?.();
           return;
         }
+        if (mode === "geo" && isVisFrame(frame)) {
+          lastGeoFrame = {
+            ...frame,
+            data: frame.data.slice(),
+            origins: frame.origins ? frame.origins.slice() : new Float64Array(frame.shape[0]),
+            release() {},
+          };
+          frame.release?.();
+          schedulePaint(managed);
+          return;
+        }
         store.ingest(frame);
         schedulePaint(managed);
       },
+    },
+    set: {
+      value: (/** @type {import("./vis-gov.js").VisFrame} */ frame) => {
+        if (destroyed) {
+          frame?.release?.();
+          return;
+        }
+        if (mode === "geo" && isVisFrame(frame)) {
+          lastGeoFrame = {
+            ...frame,
+            data: frame.data.slice(),
+            origins: frame.origins ? frame.origins.slice() : new Float64Array(frame.shape[0]),
+            release() {},
+          };
+          frame.release?.();
+          schedulePaint(managed);
+          return;
+        }
+        store.ingest(frame);
+        schedulePaint(managed);
+      },
+    },
+    reset: {
+      value: (/** @type {any} */ nextSource) => {
+        if (destroyed) return;
+        customDomainX = options.domainX ?? null;
+        customDomainY = options.domainY ?? null;
+        geoHoverFeatId = -1;
+        if (isVisFrame(nextSource)) {
+          /** @type {any} */ (root).set(nextSource);
+        } else {
+          schedulePaint(managed);
+        }
+      },
+    },
+    viewport: {
+      value: (/** @type {import("./davis.d.ts").ViewportPatch | undefined} */ patch) => {
+        if (patch?.domainX) {
+          customDomainX = patch.domainX;
+          lastDomainX = patch.domainX;
+        }
+        if (patch?.domainY) {
+          customDomainY = patch.domainY;
+          lastDomainY = patch.domainY;
+        }
+        if (patch && !destroyed) schedulePaint(managed);
+        return Object.freeze({ domainX: lastDomainX, domainY: lastDomainY });
+      },
+    },
+    inspect: {
+      value: () =>
+        Object.freeze({
+          id,
+          mode,
+          renderer: lastRenderer,
+          tier,
+          visible: managed.visible !== false,
+          points: mode === "geo" ? (lastGeoFrame?.shape[1] ?? 0) : store.len(),
+          ingested: mode === "geo" ? (lastGeoFrame?.shape[1] ?? 0) : store.len(),
+          bytes: mode === "geo" ? (lastGeoFrame?.data.byteLength ?? 0) : store.bytes(),
+          estPaintMs: 0,
+          domainX: lastDomainX,
+          domainY: lastDomainY,
+        }),
+    },
+    [ON_INSPECT]: {
+      value: () => /** @type {any} */ (root).inspect(),
     },
     activate: {
       value: () => {
@@ -908,6 +1040,8 @@ export const vis = Object.assign(
   {
     infer,
     budget,
+    inspect: visInspect,
+    stream: visStream,
     telemetry,
     syncCursor: () => sharedSyncCursor,
     FRAME_TAG,
@@ -929,5 +1063,9 @@ export const vis = Object.assign(
       mountVis("candle", s, o),
     grid: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
       mountVis("grid", s, o),
+    geo: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) => {
+      assertGeoProjection(o?.projection);
+      return mountVis("geo", s, o);
+    },
   },
 );

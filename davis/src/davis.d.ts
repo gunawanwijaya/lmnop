@@ -281,13 +281,64 @@ export interface VisOptions {
   host?: HTMLElement;
 }
 
-/** Custom `<da-vis>` visual element with streaming `push()`, tier `activate()`, and `destroy()`. */
+/** 2D axis domain patch accepted by `visual.viewport()`. */
+export interface ViewportPatch {
+  readonly domainX?: readonly [number, number];
+  readonly domainY?: readonly [number, number];
+}
+
+/** JSON-safe per-visual telemetry snapshot returned by `visual.inspect()`. */
+export interface VisualSnapshot {
+  readonly id: number;
+  readonly mode: Exclude<VisMode, "auto">;
+  readonly renderer: "svg" | "canvas";
+  readonly tier: "interactive" | "passive";
+  readonly visible: boolean;
+  readonly points: number;
+  readonly ingested: number;
+  readonly bytes: number;
+  readonly estPaintMs: number;
+  readonly domainX: readonly [number, number];
+  readonly domainY: readonly [number, number];
+}
+
+/** JSON-safe global visual governor telemetry snapshot returned by `vis.inspect()`. */
+export interface VisSnapshot {
+  readonly ts: number;
+  readonly mounted: number;
+  readonly interactive: number;
+  readonly passive: number;
+  readonly hibernated: number;
+  readonly retainedPoints: number;
+  readonly inflightPoints: number;
+  readonly livePoints: number;
+  readonly memoryBytes: number;
+  readonly compactions: number;
+  readonly stalls: number;
+  readonly promotions: number;
+  readonly demotions: number;
+  readonly frameLastMs: number;
+  readonly frameP95Ms: number;
+  readonly frameDeferred: number;
+  readonly pressure: 0 | 1 | 2 | 3;
+  readonly sharedMemory: boolean;
+  readonly budget: Readonly<VisBudget>;
+}
+
+/** Custom `<da-vis>` visual element with streaming `push()`, `set()`, `reset()`, `viewport()`, `activate()`, `inspect()`, and `destroy()`. */
 export interface Visual extends HTMLElement {
   readonly mode: Promise<Exclude<VisMode, "auto">>;
   readonly tier: "interactive" | "passive";
   readonly done: Promise<void>;
   push(frame: Frame): void;
+  set(frame: Frame): void;
+  reset(source?: unknown): void;
+  viewport(patch?: ViewportPatch): {
+    readonly domainX: readonly [number, number];
+    readonly domainY: readonly [number, number];
+  };
   activate(): void;
+  inspect(): VisualSnapshot;
   destroy(): void;
 }
 
@@ -298,6 +349,15 @@ export interface VisNamespace {
   infer(frame: Frame, optLabels?: readonly string[]): Exclude<VisMode, "auto">;
   /** Read or patch global `VisBudget` caps for all mounted `<da-vis>` visuals. */
   budget(patch?: Partial<VisBudget>): Readonly<VisBudget>;
+  /** Return a JSON-safe camelCase snapshot of global visual governor and frame telemetry. */
+  inspect(): VisSnapshot;
+  /** Stream live governor telemetry frames for self-hosted HUD visualization. */
+  stream(opts?: {
+    metric?: "points" | "inflight" | "frameMs";
+    sampleMs?: number;
+    heartbeatMs?: number;
+    signal?: AbortSignal;
+  }): AsyncGenerator<Frame, void, undefined>;
   telemetry: EventTarget & {
     snapshot(): Readonly<Record<string, unknown>>;
     stream(opts?: {
@@ -329,6 +389,8 @@ export interface VisNamespace {
   candle(source: unknown, opts?: VisOptions): Visual;
   /** Create a `<da-vis>` 2D heatmap / matrix grid visual. */
   grid(source: unknown, opts?: VisOptions): Visual;
+  /** Create a Canvas-only `<da-vis>` geospatial visual (requires explicit `projection`). */
+  geo(source: unknown, opts: VisOptions & { projection: GeoProjection }): Visual;
 }
 
 /** Streaming columnar DAG data engine (`lmnop/da`). */
