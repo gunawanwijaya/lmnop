@@ -139,6 +139,11 @@ Live interactive demos: [`examples/layar-lay.html`](../examples/layar-lay.html) 
 
 ---
 
+### Pressure Backoff, Animation Shedding & Stage Inspection
+
+- **Pressure scaling & animation shedding:** `ar` scales polling intervals via `Symbol.for("lmnop.pressure")` (`2x` at tier 2, `4x` at tier 3), and `lay` sheds/pauses pane animations when `pressure() >= 2` alongside visibility hibernation.
+- **Unified inspection:** Stage snapshots include `pressure` and expose `[Symbol.for("lmnop.inspect")]` alongside `stage.inspect()` and `ar.inspect()`.
+
 ## Exported API Contract (`1:1` with `layar/src/layar.d.ts`)
 
 <!-- doc-definitions-layar.md -->

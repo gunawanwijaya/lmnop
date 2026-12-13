@@ -108,6 +108,11 @@ Live interactive demos: [`examples/davis-da.html`](../examples/davis-da.html) ·
 
 ---
 
+### Geospatial (`da.geo` / `vis.geo`), Underlay Adoption & Data Semantics
+
+- **Geo unpacking & hover hit-testing:** `da.geo()` unpacks GeoJSON geometries and `FeatureCollection`s into planar origin-anchored `Frame` slabs, while `vis.geo()` renders projected Canvas visuals with pointer hover hit-testing (`hitTestGeo`) and caption updates.
+- **Underlay adoption & buffer semantics:** `<da-vis>` visuals adopt existing underlay/host containers cleanly, `visual.set(frame)` replaces existing store data rather than appending, and line/area paths break across `NaN` gaps while `da.inspect()` / `vis.inspect()` report camelCase telemetry.
+
 ## Exported API Contract (`1:1` with `davis/src/davis.d.ts`)
 
 <!-- doc-definitions-davis.md -->

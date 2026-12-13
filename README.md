@@ -227,6 +227,10 @@ lmn("#card-42", {
 
 ---
 
+### Accessibility, Frame Budget & Cross-Module Protocol (`src/a11y.js`)
+
+`lmnop/a11y` (`./src/a11y.js`) provides shared `frame()`, `watch()`, `gesture()`, `defineElement()`, `announce()`, `pressure()`, and `inspect()` primitives backed by `Symbol.for("lmnop.pressure")` and `[Symbol.for("lmnop.inspect")]` for frame scheduling, visibility/media watching, pointer/wheel/keyboard/pinch interactions, rate-limited live announcements, and unified snapshots across modules.
+
 ## Exported Kernel API Contract (`1:1` with `src/lmnop.d.ts`)
 
 _(Layer-2 API contracts live in [`layar/README.md`](./layar/README.md) and [`davis/README.md`](./davis/README.md).)_
