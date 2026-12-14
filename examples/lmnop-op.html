@@ -39,7 +39,8 @@
     </template>
 
     <script type="module">
-    import { lmn, op } from "../src/lmnop.js";
+    import { lmn } from "../src/dom.js";
+    import { op } from "../src/op.js";
 
     const HISTORY = {
       general: [
@@ -53,7 +54,7 @@
         {
           role: "bot",
           author: "lmnop",
-          text: "Krausest geo mean: 1.04x vs vanillajs. Ask anything to test streaming + abort.",
+          text: "Krausest geo mean: 1.02x vs vanillajs. Ask anything to test streaming + abort.",
         },
       ],
       random: [{ role: "bot", author: "lmnop", text: "Welcome to #random." }],
@@ -77,15 +78,19 @@
       lmn("#chat-shell", {
         do(_shell, slots) {
           return op(
-            { key: "chat-shell", state: { room: "general", status: "Idle", streaming: false } },
-            ({ state, signal, bind }) => {
+            {
+              key: "chat-shell",
+              state: { room: "general", status: "Idle", streaming: false, totalMsgs: 3 },
+            },
+            ({ state, signal, bind, computed }) => {
+              const summaryText = computed(() => `${state.status} · ${state.totalMsgs} msgs`);
               const feed = slots.feed[0];
               const composer = slots.composer[0];
               const input = /** @type {HTMLInputElement} */ (slots.input[0]);
               const stopBtn = slots.stopBtn[0];
 
               bind(
-                () => state.status,
+                () => summaryText(),
                 (text) => lmn(slots.status, null, String(text)),
               );
 
@@ -139,6 +144,7 @@
               async function sendPrompt(prompt) {
                 const roomName = state.room;
                 HISTORY[roomName].push({ role: "user", author: "you", text: prompt });
+                state.totalMsgs += 1;
                 appendMessage("user", "you", prompt);
 
                 await op({ key: "reply", signal }, async ({ signal: replySignal }) => {
@@ -159,6 +165,7 @@
                       feed.scrollTop = feed.scrollHeight;
                     }
                     HISTORY[roomName].push({ role: "bot", author: "lmnop", text: acc });
+                    state.totalMsgs += 1;
                     state.status = `#${roomName} ready`;
                   } finally {
                     state.streaming = false;

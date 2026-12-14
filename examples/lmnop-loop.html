@@ -14,7 +14,10 @@
     </main>
 
     <script type="module">
-    import { hints, lmn, loop, op } from "../src/lmnop.js";
+    import { lmn } from "../src/dom.js";
+    import { hints } from "../src/hints.js";
+    import { loop } from "../src/loop.js";
+    import { op } from "../src/op.js";
 
     const hud = document.getElementById("hud");
     const st = op.state({
@@ -31,10 +34,15 @@
         `watched=${s.watchedElements} | tabVisible=${s.tabVisible}`;
     };
 
-    const scheduleBurst = () => {
+    const burnMs = (ms) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {}
+    };
+    const scheduleBurst = (workMs = 0) => {
       for (let i = 0; i < 6; i += 1) {
         loop.frame(
           () => {
+            if (workMs > 0) burnMs(workMs);
             st.highRuns += 1;
             refreshHud();
           },
@@ -42,6 +50,7 @@
         );
         loop.frame(
           () => {
+            if (workMs > 0) burnMs(workMs);
             st.lowRuns += 1;
             refreshHud();
           },
@@ -83,9 +92,17 @@
               {
                 type: "button",
                 class: "primary",
-                do: (b) => b.addEventListener("click", scheduleBurst),
+                do: (b) => b.addEventListener("click", () => scheduleBurst(0)),
               },
               "Queue 6 High + 6 Low",
+            ),
+            lmn(
+              "button",
+              {
+                type: "button",
+                do: (b) => b.addEventListener("click", () => scheduleBurst(2.2)),
+              },
+              "Heavy Slice (2.2ms x 12 -> Defer)",
             ),
           ]),
           lmn("div", {
@@ -104,7 +121,24 @@
         ]),
 
         lmn("section", { class: "panel" }, [
-          lmn("strong", null, "2. Platform & Sensory Capabilities (hints.features)"),
+          lmn("strong", null, "2. Platform Capabilities (hints.features & hints.supports)"),
+          lmn("div", { class: "bar" }, [
+            ...[
+              ["css", "selector(:has(*))"],
+              ["media", "(prefers-color-scheme: dark)"],
+              ["js", "SharedArrayBuffer"],
+              ["js", "OffscreenCanvas"],
+            ].map(([kind, q]) =>
+              lmn(
+                "span",
+                {
+                  class: "feat-pill",
+                  "data-on": String(hints.supports(/** @type {any} */ (kind), q)),
+                },
+                `supports(${kind}, "${q}") = ${hints.supports(/** @type {any} */ (kind), q)}`,
+              ),
+            ),
+          ]),
           lmn(
             "div",
             { class: "feat-grid" },

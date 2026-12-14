@@ -35,7 +35,7 @@ jobs:
       - name: Headless Chromium CDP Benchmark & Leak Gate
         run: npm run bench
 
-      - name: Lint, Typecheck, Coverage (>=95%), Build & Size Budget
+      - name: Lint, Typecheck, Coverage (100% Lines/Funcs, >=95% Node Branches), Build & Size Budget
         run: npm run check
 
       - name: Upload bundle size & CDP benchmark artifacts

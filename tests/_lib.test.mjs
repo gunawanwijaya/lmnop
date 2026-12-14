@@ -868,6 +868,40 @@ export async function withBrowser(pages, fn) {
           const src = await readFile(resolve(process.cwd(), relPath), "utf8");
           const stats = computeV8Coverage(src, entry);
           out[relPath] = stats;
+          if (process.env.CDP_COV_DUMP === "1") {
+            const lineAt = (/** @type {number} */ off) => {
+              let ln = 1;
+              for (let i = 0; i < off && i < src.length; i += 1) {
+                if (src.charCodeAt(i) === 10) ln += 1;
+              }
+              return ln;
+            };
+            const lines = src.split("\n");
+            /** @type {string[]} */
+            const zFns = [];
+            /** @type {string[]} */
+            const zBrs = [];
+            for (const fn of entry.functions ?? []) {
+              const r0 = fn.ranges?.[0];
+              if (fn.functionName && r0 && r0.count === 0) {
+                const ln = lineAt(r0.startOffset);
+                zFns.push(`L${ln} ${fn.functionName}: ${(lines[ln - 1] ?? "").trim()}`);
+              }
+              for (let i = 1; i < (fn.ranges?.length ?? 0); i += 1) {
+                const rg = fn.ranges[i];
+                if (rg.count === 0) {
+                  const ln = lineAt(rg.startOffset);
+                  const snip = src
+                    .slice(rg.startOffset, Math.min(rg.endOffset, rg.startOffset + 65))
+                    .replace(/\s+/g, " ");
+                  zBrs.push(`L${ln}: ${snip}`);
+                }
+              }
+            }
+            console.log(`\n=== CDP ${relPath} (0-fn=${zFns.length}, 0-br=${zBrs.length}) ===`);
+            for (const f of zFns) console.log("  [FN]", f);
+            for (const b of zBrs) console.log("  [BR]", b);
+          }
           mkdirSync(CDP_COV_DIR, { recursive: true });
           writeFileSync(
             join(CDP_COV_DIR, `${relPath.replaceAll("/", "__")}.json`),

@@ -14,6 +14,12 @@
       <div id="ce-mount"></div>
     </main>
 
+    <svg hidden aria-hidden="true">
+      <symbol id="icon-spark" viewBox="0 0 16 16">
+        <path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="currentColor" />
+      </symbol>
+    </svg>
+
     <template id="item-tpl">
       <li class="todo-item">
         <input type="checkbox" data-lmn="chk">
@@ -80,7 +86,7 @@
                   paintSvg();
                 }),
             },
-            "Push Sample",
+            [lmn("#icon-spark", { width: 13, height: 13 }), "Push Sample"],
           ),
         ]),
         lmn("svg", { class: "chart", viewBox: `0 0 ${W} ${H}` }, [
@@ -105,31 +111,78 @@
     );
     paintSvg();
 
-    // 2. <template> Cloning & Host-Preserving [data-lmn] Slots
+    // 2. <template> Cloning, [data-lmn] Slots & Keyed LIS Reconciler (lmn.list)
+    let nextId = 1;
+    let items = [
+      { id: nextId++, text: "Clone <template> via lmn('#item-tpl')", done: true },
+      { id: nextId++, text: "Mutate single TextNode in place (0 allocations)", done: false },
+      { id: nextId++, text: "Reorder keyed rows via lmn.list() LIS moves", done: false },
+    ];
     const list = lmn("ul", { class: "todo-list" });
     const input = /** @type {HTMLInputElement} */ (
-      lmn("input", { class: "todo-input", type: "text", placeholder: "Add item via #item-tpl..." })
+      lmn("input", {
+        class: "todo-input",
+        type: "text",
+        placeholder: "Add keyed item via #item-tpl...",
+      })
     );
-    const addRow = (text, done = false) => {
-      list.append(
-        lmn("#item-tpl", {
-          "data-done": done,
-          do(row, { chk, text: lbl, del }) {
-            const box = /** @type {HTMLInputElement} */ (chk[0]);
-            box.checked = done;
-            box.addEventListener("change", () => lmn(row, { "data-done": box.checked }));
-            lmn(lbl, null, text);
-            del[0].addEventListener("click", () => row.remove());
-          },
-        }),
+    const renderItems = () => {
+      lmn.list(
+        list,
+        items,
+        (it) => it.id,
+        (it) =>
+          lmn("#item-tpl", {
+            "data-done": it.done,
+            do(row, { chk, text: lbl, del }) {
+              const box = /** @type {HTMLInputElement} */ (chk[0]);
+              box.checked = it.done;
+              box.addEventListener("change", () => {
+                it.done = box.checked;
+                lmn(row, { "data-done": it.done });
+              });
+              lmn(lbl, null, it.text);
+              del[0].addEventListener("click", () => {
+                items = items.filter((x) => x.id !== it.id);
+                renderItems();
+              });
+            },
+          }),
+        (row, it) => lmn(row, { "data-done": it.done }),
       );
     };
-    addRow("Clone <template> via lmn('#item-tpl')", true);
-    addRow("Mutate single TextNode in place (0 allocations)", false);
+    renderItems();
 
     document.getElementById("tpl-mount").replaceWith(
       lmn("section", { class: "panel" }, [
-        lmn("strong", null, "2. <template> Cloning & [data-lmn] Slot Mounting"),
+        lmn("div", { class: "bar" }, [
+          lmn("strong", null, "2. <template> Slots & Keyed LIS Reconciler (lmn.list)"),
+          lmn(
+            "button",
+            {
+              type: "button",
+              class: "push-end",
+              do: (b) =>
+                b.addEventListener("click", () => {
+                  items = [...items].reverse();
+                  renderItems();
+                }),
+            },
+            "Reverse Order",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: (b) =>
+                b.addEventListener("click", () => {
+                  items = [...items].sort((a, b2) => a.text.localeCompare(b2.text));
+                  renderItems();
+                }),
+            },
+            "Sort A–Z",
+          ),
+        ]),
         lmn(
           "form",
           {
@@ -138,8 +191,9 @@
               f.addEventListener("submit", (e) => {
                 e.preventDefault();
                 if (!input.value.trim()) return;
-                addRow(input.value.trim());
+                items = [...items, { id: nextId++, text: input.value.trim(), done: false }];
                 input.value = "";
+                renderItems();
               }),
           },
           [input, lmn("button", { type: "submit" }, "Add")],
@@ -188,6 +242,23 @@
                 }),
             },
             "Reparent <x-lmn-probe>",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: (b) =>
+                b.addEventListener("click", () => {
+                  if (probe.isConnected) {
+                    probe.remove();
+                    b.textContent = "Re-mount <x-lmn-probe>";
+                  } else {
+                    slotA.append(probe);
+                    b.textContent = "Remove (Triggers _teardown)";
+                  }
+                }),
+            },
+            "Remove (Triggers _teardown)",
           ),
           lmn(
             "button",

@@ -28,14 +28,17 @@ body {
   line-height: 1.45;
 }
 
+:root[data-theme="light"],
 body[data-theme="light"] {
   color-scheme: light;
 }
 
+:root[data-theme="dark"],
 body[data-theme="dark"] {
   color-scheme: dark;
 }
 
+:root[data-theme="system"],
 body[data-theme="system"] {
   color-scheme: light dark;
 }
@@ -294,9 +297,6 @@ section[data-pane] da-vis {
     11px ui-monospace,
     monospace;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .davis-vis-stage {

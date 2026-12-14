@@ -1,5 +1,7 @@
 @layer lmnop {
-  :root {
+  :root,
+  body,
+  da-vis {
     color-scheme: light dark;
     --vis-bg: light-dark(#ffffff, #0b0f19);
     --vis-fg: light-dark(#111827, #f3f4f6);

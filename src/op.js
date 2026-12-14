@@ -693,7 +693,8 @@ export const op = /** @type {any} */ (
         return undefined;
       }
 
-      let onAbortWake = () => {};
+      /** @type {(() => void) | undefined} */
+      let onAbortWake;
       const abortWake = new Promise((resolve) => {
         onAbortWake = () => resolve({ aborted: true, val: undefined });
         signal.addEventListener("abort", onAbortWake, { once: true });
@@ -722,7 +723,7 @@ export const op = /** @type {any} */ (
       } finally {
         settled = true;
         activeScopes.delete(controller);
-        signal.removeEventListener("abort", onAbortWake);
+        if (onAbortWake) signal.removeEventListener("abort", onAbortWake);
       }
     },
     {

@@ -23,6 +23,12 @@
         </label>
         <button id="btn-storm" type="button">⚡ Preempt Storm</button>
         <button id="btn-refresh" type="button">↻ Reload All</button>
+        <select id="sel-pressure" aria-label="Loop Pressure">
+          <option value="0">Pressure: 0 (nominal)</option>
+          <option value="1">Pressure: 1 (elevated)</option>
+          <option value="2">Pressure: 2 (2x backoff + pause anim)</option>
+          <option value="3">Pressure: 3 (4x critical)</option>
+        </select>
         <button id="btn-view" type="button">View: Fleet / Triage</button>
       </div>
       <div id="app"></div>
@@ -34,6 +40,7 @@
     import urlSync from "../extensions/layar/url.js";
     import { ar, lay } from "../layar/src/layar.js";
     import { lmn } from "../src/dom.js";
+    import { loop } from "../src/loop.js";
     import { op } from "../src/op.js";
     import { compose, on } from "./index.js";
 
@@ -289,6 +296,15 @@
       }),
     });
 
+    lmn("#sel-pressure", {
+      do: on("change", (e) => {
+        const lvl = /** @type {0 | 1 | 2 | 3} */ (
+          Number(/** @type {HTMLSelectElement} */ (e.target).value)
+        );
+        loop.pressure(lvl);
+      }),
+    });
+
     lmn("#btn-view", {
       do: on("click", () => {
         stage.view = stage.view === "fleet" ? "triage" : "fleet";
@@ -304,7 +320,7 @@
         "#hud",
         null,
         `[ar.inspect] pool=${pool.active}/${pool.limit} active · queued=${pool.queued} | ` +
-          `[stage.inspect] view=${snap.view} · mounted=${c.mounted} (visible=${c.visible}, hibernated=${c.hibernated}, errors=${errs}) · ` +
+          `[stage.inspect] view=${snap.view} · pressure=${snap.pressure} · mounted=${c.mounted} (visible=${c.visible}, hibernated=${c.hibernated}, errors=${errs}) · ` +
           `scroll down to watch off-screen tiles auto-hibernate`,
       );
     });

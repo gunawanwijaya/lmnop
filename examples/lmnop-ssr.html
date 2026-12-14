@@ -17,7 +17,7 @@
 
         <section class="panel">
           <div class="bar">
-            <strong>2. Live DOM Mount</strong>
+            <strong>2. Live DOM Mount &amp; 0-JSON Hydration</strong>
             <button id="btn-hydrate" class="primary push-end" type="button">
               Hydrate via lmn()
             </button>
@@ -26,10 +26,23 @@
           <pre id="post-html" class="ssr-raw"></pre>
         </section>
       </div>
+      <section class="panel">
+        <div class="bar">
+          <strong>3. Progressive Streaming (<code>ssr.stream()</code>)</strong>
+          <span id="stream-meta" class="meta">TTFB=— · total=—</span>
+          <button id="btn-stream" class="push-end" type="button">Stream Async Chunks</button>
+        </div>
+        <pre
+          id="stream-out"
+          class="ssr-raw"
+        >// Click 'Stream Async Chunks' to stream progressive HTML shell + async rows</pre>
+      </section>
     </main>
 
     <script type="module">
-    import { lmn, op, ssr } from "../src/lmnop.js";
+    import { lmn } from "../src/dom.js";
+    import { op } from "../src/op.js";
+    import { ssr } from "../src/ssr.js";
 
     // Step 1: Simulate server-side rendering (zero DOM usage — runs identically in Node/Workers)
     ssr.tpl(
@@ -84,6 +97,38 @@
       });
       document.getElementById("post-html").textContent =
         `// Hydrated in-place (data-lmn consumed):\n${mount.innerHTML}`;
+    });
+    // Step 3: Progressive async HTML streaming via ssr.stream()
+    document.getElementById("btn-stream").addEventListener("click", async () => {
+      await op({ key: "ssr-stream-demo" }, async ({ signal }) => {
+        const outEl = document.getElementById("stream-out");
+        const metaEl = document.getElementById("stream-meta");
+        outEl.textContent = "";
+        const t0 = performance.now();
+        let ttfb = -1;
+        let chunks = 0;
+
+        async function* pageGenerator() {
+          yield ssr("header", { class: "shell" }, "<!-- chunk 1: instant shell -->");
+          for (let i = 1; i <= 4; i += 1) {
+            await new Promise((r) => setTimeout(r, 90));
+            if (signal.aborted) return;
+            yield ssr(
+              "div",
+              { "data-row": i },
+              `Row #${i} (streamed at +${Math.round(performance.now() - t0)}ms)`,
+            );
+          }
+        }
+
+        for await (const htmlChunk of ssr.stream(pageGenerator())) {
+          if (signal.aborted) return;
+          if (ttfb < 0) ttfb = performance.now() - t0;
+          chunks += 1;
+          outEl.textContent += `${htmlChunk}\n`;
+          metaEl.textContent = `TTFB=${ttfb.toFixed(2)}ms · chunks=${chunks} · elapsed=${(performance.now() - t0).toFixed(1)}ms`;
+        }
+      });
     });
     </script>
   </body>

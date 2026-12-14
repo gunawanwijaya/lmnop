@@ -1114,10 +1114,13 @@ function layBrowserUnit({ ar, lay }) {
           },
           panes: {
             nav: {
-              mount: () => {
+              mount: (ctx) => {
                 const btn = document.createElement("button");
                 btn.id = "nav-btn";
                 btn.textContent = "Nav";
+                ctx.gesture({})();
+                ctx.pin("180px");
+                ctx.dock(new PointerEvent("pointerdown", { button: 2 }));
                 return btn;
               },
             },
@@ -1164,6 +1167,7 @@ function layBrowserUnit({ ar, lay }) {
 
       if (stage.hitTest(50000, 50000) !== null)
         throw new Error("Expected null hitTest outside stage");
+      if (stage.hitTest(Number.NaN, 0) !== null) throw new Error("Expected null hitTest on NaN");
       stage.equalize();
       stage.undo();
       stage.redo();
@@ -1176,6 +1180,15 @@ function layBrowserUnit({ ar, lay }) {
         }),
       );
       await raf();
+
+      // Cover undoStack.shift() (>50 swaps), serialize minimized pane & restore clearing zoom
+      for (let i = 0; i < 54; i += 1) stage.swap("nav", "main");
+      const navHost = /** @type {HTMLElement | null} */ (stage.querySelector('[data-pane="nav"]'));
+      if (navHost) navHost.dataset.minimized = "true";
+      stage.zoom("main");
+      const minSnap = stage.serialize();
+      stage.restore({ v: 1, view: "fixedView", trees: minSnap.trees });
+      if (navHost) delete navHost.dataset.minimized;
 
       stage.view = "plainView";
       await raf();
@@ -1782,31 +1795,17 @@ test("layar (unit)", async (t) => {
 
         // 1. scheduleNext() while hidden sets hibernated = true (ar.js 256-258)
         const hAc = new AbortController();
-        const hScope = op.state({ v: 0 });
-        const hState = op.state({ n: 0 });
-        const hStatus = op.state({ phase: "idle", busy: false, tick: 0, retries: 0, error: null });
-        const hCtx = /** @type {any} */ ({
-          id: "h1",
-          host: {},
-          state: hState,
-          scope: hScope,
-          view: op.state({}),
-          status: hStatus,
-          visible: false,
-          lmn: () => ({}),
-          bind: op.bind,
-          computed: op.computed,
-          signal: hAc.signal,
-          refresh: async () => {},
-        });
+        const hHar = arHarness(hAc.signal);
         ar(
           async () => {
-            await sleep(10);
-            return { n: 1 };
+            await sleep(15);
+            return { plain: 1 };
           },
-          { every: 35, background: true },
-        )(hCtx);
-        await sleep(25);
+          { every: 35, background: false },
+        )(hHar.ctx);
+        hHar.setVisible(false);
+        await sleep(30);
+        assert.equal(/** @type {any} */ (hHar.inspectEngines().ar).hibernated, true);
         hAc.abort();
 
         // 2. AsyncIterable aborted mid-stream hits post-finally runSig.aborted return (ar.js 386)
@@ -1832,10 +1831,10 @@ test("layar (unit)", async (t) => {
               async next() {
                 n += 1;
                 if (n === 1) return { done: false, value: { v: 1 } };
-                sAc.abort();
-                return { done: false, value: { v: 2 } };
+                return { done: true, value: undefined };
               },
               async return() {
+                sAc.abort();
                 return { done: true, value: undefined };
               },
             };
@@ -1895,6 +1894,39 @@ test("layar (unit)", async (t) => {
         acA.abort();
         acB.abort();
         ar.limit(prevLimit);
+        // Deterministic queuedRun abort elision (ar.js L430-433) via arHarness
+        ar.limit(1);
+        const qAc1 = new AbortController();
+        const qAc2 = new AbortController();
+        const qH1 = arHarness(qAc1.signal);
+        const qH2 = arHarness(qAc2.signal);
+        /** @type {(() => void) | null} */
+        let doneQ1 = null;
+        ar(
+          () =>
+            new Promise((resolve) => {
+              doneQ1 = () => resolve({ plain: 1 });
+            }),
+        )(qH1.ctx);
+        ar(() => ({ plain: 2 }))(qH2.ctx);
+        await sleep(5);
+        qAc2.abort();
+        /** @type {(() => void) | null} */ (doneQ1)?.();
+        await sleep(15);
+        qAc1.abort();
+        ar.limit(prevLimit);
+        // Cover pressureScale under loop.pressure(2) & loop.pressure(3) + refresh after abort (L13, L410)
+        const { loop } = await import("../src/loop.js");
+        for (const lv of /** @type {const} */ ([2, 3])) {
+          loop.pressure(lv);
+          const pAc = new AbortController();
+          const pH = arHarness(pAc.signal);
+          ar(() => ({ plain: lv }), { every: 20 })(pH.ctx);
+          await sleep(10);
+          pAc.abort();
+          await pH.ctx.refresh();
+        }
+        loop.pressure(0);
         assert.equal(ar.inspect().active, 0);
         assert.equal(ar.inspect().queued, 0);
       },
@@ -1941,8 +1973,8 @@ test("layar (unit)", async (t) => {
       const stats = cov["layar/src/lay.js"];
       assert.ok(stats, "Expected V8 coverage entry for layar/src/lay.js");
       assert.ok(
-        stats.linePct >= 99.9 && stats.funcPct >= 96.5 && stats.branchPct >= 90,
-        `layar/src/lay.js coverage below gate: lines=${stats.linePct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
+        stats.linePct >= 100 && stats.funcPct >= 100 && stats.branchPct >= 91,
+        `layar/src/lay.js coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
       );
     });
   });

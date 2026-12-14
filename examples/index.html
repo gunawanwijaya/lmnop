@@ -44,6 +44,9 @@
       ]),
     );
 
+    /** @type {import("../layar/src/layar.d.ts").Stage<any> | null} */
+    let stageRef = null;
+
     const stage = lay(
       {
         views: {
@@ -64,9 +67,7 @@
           // 2. ssr -> lmn hydration + op reactive bind
           ssrPane: {
             mount: ({ lmn, scope, bind }) => {
-              const wrap = lmn("div");
-              wrap.innerHTML = ssrBadgeHtml;
-              const badge = wrap.firstElementChild;
+              const badge = lmn(ssrBadgeHtml);
               lmn(badge, {
                 "data-hydrated": true,
                 do(_el, { label, region }) {
@@ -118,8 +119,8 @@
           // 4. davis: vis self-telemetry stream
           telemetry: {
             mount: ({ signal }) =>
-              vis.line(vis.telemetry.stream({ metric: "points", signal }), {
-                label: "vis.telemetry (points retained)",
+              vis.line(vis.stream({ metric: "points", signal }), {
+                label: "vis.stream (points retained)",
                 windowX: 25,
               }),
           },
@@ -128,9 +129,15 @@
             mount: ({ lmn }) => {
               const readout = lmn("pre");
               const syncReadout = () => {
-                readout.textContent = JSON.stringify(loop.inspect(), null, 2);
+                const stSnap = stageRef?.inspect?.();
+                readout.textContent = JSON.stringify(
+                  { loop: loop.inspect(), stageCounts: stSnap?.counts ?? null },
+                  null,
+                  2,
+                );
               };
               syncReadout();
+              queueMicrotask(syncReadout);
               return lmn("div", null, [
                 lmn("div", { class: "bar" }, [
                   lmn("strong", null, "loop.pressure()"),
@@ -170,11 +177,16 @@
       { view: "suite", scope: { region: "id-jkt" }, lanes: true },
     );
 
+    stageRef = stage;
     document.getElementById("stage-mount").replaceChildren(stage);
-    const regionSel = /** @type {HTMLSelectElement} */ (document.getElementById("region"));
-    regionSel.value = stage.scope.region || "id-jkt";
-    regionSel.addEventListener("change", () => {
-      stage.scope.region = regionSel.value;
+    import("../src/op.js").then(({ op }) => {
+      const regionSel = /** @type {HTMLSelectElement} */ (lmn("#region"));
+      op.bind(() => {
+        regionSel.value = String(stage.scope.region || "id-jkt");
+      });
+      regionSel.addEventListener("change", () => {
+        stage.scope.region = regionSel.value;
+      });
     });
     document.getElementById("refresh").addEventListener("click", () => void stage.refresh("pill"));
     </script>

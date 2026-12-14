@@ -28,12 +28,12 @@
 
     const hudEl = lmn("div", { class: "hud" });
     const updateHud = () => {
-      const s = vis.telemetry.snapshot();
+      const s = vis.inspect();
       hudEl.textContent =
-        `[davis.governor] mounted=${s.vis_charts_mounted} (interactive=${s.vis_charts_interactive}/${s.budget.maxInteractiveCharts}, passive=${s.vis_charts_passive}) | ` +
-        `retained=${s.vis_points_retained.toLocaleString()}/${s.budget.maxTotalPoints.toLocaleString()} pts (${(s.vis_memory_bytes / 1024).toFixed(1)} KiB) | ` +
-        `da_inflight=${s.da_points_inflight} | compactions=${s.gov_compactions_total} | ` +
-        `LRU_swaps=${s.vis_governor_promotions_total}/${s.vis_governor_demotions_total} | frame=${s.vis_frame_last_ms}ms (p95=${s.vis_frame_p95_ms}ms)`;
+        `[vis.inspect] mounted=${s.mounted} (interactive=${s.interactive}/${s.budget.maxInteractiveCharts}, passive=${s.passive}, hibernated=${s.hibernated}) | ` +
+        `retained=${s.retainedPoints.toLocaleString()}/${s.budget.maxTotalPoints.toLocaleString()} pts (${(s.memoryBytes / 1024).toFixed(1)} KiB) | ` +
+        `inflight=${s.inflightPoints} | compactions=${s.compactions} | ` +
+        `LRU=${s.promotions}/${s.demotions} | frame=${s.frameLastMs}ms (p95=${s.frameP95Ms}ms, pressure=${s.pressure})`;
     };
     vis.telemetry.addEventListener("sample", updateHud);
 
@@ -41,20 +41,14 @@
     // 1. Self-Instrumentation Meta-Panes (`vis` visualizing `vis.telemetry`)
     // -------------------------------------------------------------------------
     const metaCtrl = new AbortController();
-    const metaPointsChart = vis.line(
-      vis.telemetry.stream({ metric: "points", signal: metaCtrl.signal }),
-      {
-        label: "OTel Self-Gauge: vis_points_retained",
-        windowX: 30,
-      },
-    );
-    const metaFrameChart = vis.line(
-      vis.telemetry.stream({ metric: "frameMs", signal: metaCtrl.signal }),
-      {
-        label: "OTel Self-Gauge: vis_frame_last_ms",
-        windowX: 30,
-      },
-    );
+    const metaPointsChart = vis.line(vis.stream({ metric: "points", signal: metaCtrl.signal }), {
+      label: "OTel Self-Gauge: vis_points_retained",
+      windowX: 30,
+    });
+    const metaFrameChart = vis.line(vis.stream({ metric: "frameMs", signal: metaCtrl.signal }), {
+      label: "OTel Self-Gauge: vis_frame_last_ms",
+      windowX: 30,
+    });
 
     // -------------------------------------------------------------------------
     // 2. All 8 Matrix Ranks Built via `da` (`<= 512` SVG vs `> 512` HiDPI Canvas)
@@ -454,22 +448,62 @@
         2,
       ),
     );
+    let liveGov = null;
+    const rumPre = lmn(
+      "pre",
+      null,
+      "// Click 'Stream Live RUM' to sample browser & governor metrics",
+    );
     const extSection = lmn("section", null, [
-      lmn("h3", null, "4. Davis Extensions (geo, lgtm, media, rum)"),
+      lmn("div", { class: "bar" }, [
+        lmn("h3", null, "4. Davis Extensions (geo, lgtm, media, rum)"),
+        lmn(
+          "button",
+          {
+            type: "button",
+            class: "push-end",
+            do: (b) =>
+              b.addEventListener("click", async () => {
+                if (liveGov) {
+                  liveGov.stop();
+                  liveGov = null;
+                  b.textContent = "Start Closed-Loop RUM Governor";
+                  return;
+                }
+                const ctrl = new AbortController();
+                liveGov = governPressure({
+                  inspectTargets: [vis],
+                  sampleMs: 400,
+                  signal: ctrl.signal,
+                });
+                const origStop = liveGov.stop;
+                liveGov.stop = () => {
+                  ctrl.abort();
+                  origStop();
+                };
+                b.textContent = "Stop Closed-Loop RUM Governor";
+                for await (const row of streamRum({
+                  sampleMs: 500,
+                  inspectTargets: { vis },
+                  signal: ctrl.signal,
+                })) {
+                  rumPre.textContent = JSON.stringify(row, null, 2);
+                }
+              }),
+          },
+          "Start Closed-Loop RUM Governor",
+        ),
+      ]),
       extPre,
+      rumPre,
     ]);
-    void streamRum;
 
     document.getElementById("app").replaceWith(
       lmn("main", null, [
         hudEl,
 
         lmn("section", null, [
-          lmn(
-            "h3",
-            null,
-            "1. Live OTel Self-Observability (`vis` plotting `vis.telemetry.stream`)",
-          ),
+          lmn("h3", null, "1. Live Self-Observability (`vis.line` plotting `vis.stream`)"),
           lmn("div", { class: "grid-meta" }, [metaPointsChart, metaFrameChart]),
         ]),
 

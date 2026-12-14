@@ -124,7 +124,10 @@
             <span class="meta"
               >Docked dynamically on Role Uplift without remounting surviving panes.</span
             >
-            <button type="button" class="danger" data-lmn="kill">Kill Sync-Diff Pane</button>
+            <div class="bar">
+              <button type="button" class="danger" data-lmn="kill">Kill Sync-Diff Pane</button>
+              <button type="button" data-lmn="revive">Revive via stage.morph()</button>
+            </div>
           </div>
         </div>
       </template>
@@ -659,10 +662,13 @@
     ) => {
       bindSpatialHost(host, "audit", bind);
       return lmn("#tpl-audit", {
-        do(_el, { actions, kill }) {
+        do(_el, { actions, kill, revive }) {
           actions[0].append(...makeWindowActions("audit", signal, bind));
           lmn(kill, {
             do: on("click", () => stageRef?.kill("diff", "supervisor-halt"), { signal }),
+          });
+          lmn(revive, {
+            do: on("click", () => stageRef?.morph(buildSpec()), { signal }),
           });
         },
       });

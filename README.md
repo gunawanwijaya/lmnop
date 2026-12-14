@@ -4,7 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop/releases)](https://github.com/gunawanwijaya/lmnop/releases)
 [![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D16.35KB%20lmnop%20%7C%20%3C%3D13.2KB%20layar%20%7C%20%3C%3D114KB%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
-[![Coverage](https://img.shields.io/badge/V8%20coverage-99.0%25%20Node%20%7C%2099.8%25%20CDP-brightgreen)](./QUALITY.md)
+[![Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20Node%20%7C%20100.0%25%20CDP-brightgreen)](./QUALITY.md)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#why-lmnop-philosophy)
@@ -14,11 +14,11 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 
 ### Suite At-a-Glance (Brotli, Coverage & Kernel Dependencies)
 
-| Suite & Manual                                    | Subpaths                            | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                                                                      | V8 Coverage Gate (Actual)                                 |
-| :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :-------------------------------------------------------- |
-| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.07 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.26`, `hints 0.65`, `loop 1.27`, `gesture 2.36`) | `>= 95%` (**`97.1–100.0%`** Node · **`98.8–100.0%`** CDP) |
-| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.84 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.97`)                                            | `>= 95%` (**`99.9%`** `lay` CDP · **`97.7%`** `ar` Node)  |
-| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`29.02 KB`** / `<= 114.00 KB` (`da 11.45`, `vis 18.45`)                                         | `>= 95%` (**`99.5–100.0%`** `da` · **`100.0%`** `vis`)    |
+| Suite & Manual                                    | Subpaths                            | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                                                                      | V8 Coverage Gate (Actual)                                  |
+| :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
+| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.05 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.25`, `hints 0.65`, `loop 1.27`, `gesture 2.36`) | `>= 95%` (**`100.0%`** Node · **`100.0%`** CDP)            |
+| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.82 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.94`)                                            | `>= 95%` (**`100.0%`** `lay` CDP · **`100.0%`** `ar` Node) |
+| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.99 KB`** / `<= 114.00 KB` (`da 11.43`, `vis 18.44`)                                         | `>= 95%` (**`100.0%`** `da` · **`100.0%`** `vis`)          |
 
 - **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
 - **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`).
@@ -427,13 +427,14 @@ gesture(el, handlers, opts?) => () => void
 
 ## API Design Rationale & Trade-Offs (Pros & Cons)
 
-| Design Choice & Signature                                                | Why                                                                                                                    | Pros                                                                                                                                         | Cons / Trade-Offs                                                                                                                    |
-| :----------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Two-Layer Zero-Cross-Import DAG** (`src/` -> `layar/`, `davis/`)    | Keeps DOM, signals/concurrency, SSR, spatial layout, and data/vis independently consumable.                            | Tree-shakes to exact subpaths (`2.26–4.10 KB` Brotli for kernel); `op`, `ssr`, `ar`, and `da` run in Workers/Node with zero DOM mocks.       | Cross-module handshakes use shared `Symbol.for(...)` protocols rather than direct imports.                                           |
-| **2. 3-Arg `lmn(source, attrs?, content?)` & `ssr(...)` Parity**         | Unifies element creation, `<template>` cloning, SSR serialization, and live DOM mutation without JSX or a compiler.    | Zero build tooling; identical mental model on server and client; in-place `TextNode.nodeValue` updates allocate 0 nodes.                     | Deeply nested programmatic DOM trees are more verbose than JSX unless factored into `<template>` blueprints with `[data-lmn]` slots. |
-| **3. Strict `1:1` Child Array Parity (`TextNode("")` + `console.warn`)** | Frameworks silently strip `false`/`null`/`undefined` children, shifting `el.childNodes[i]` indices at runtime.         | Deterministic `childNodes` indexing; surfaces accidental `undefined` variables immediately during development.                               | Conditional children require array spread (`...(cond ? [node] : [])`) instead of `cond && node` short-circuits.                      |
-| **4. Host-Preserving `[data-lmn]` Slots (SSR-Kept, Client-Consumed)**    | Replaces a slot element's _children_ rather than replacing the element itself, and strips `data-lmn` on live clones.   | CSS classes, ARIA attributes, and semantic tags stay intact; prevents nested slot collisions; zero-JSON SSR hydration.                       | Callers keep `slots.title` references from `do(el, slots)` rather than re-querying `[data-lmn]` later.                               |
-| **5. `Proxy(new EventTarget())` + `queueMicrotask` + `.mute()`**         | Combines ergonomic property writes (`state.x = 1`) with Web `EventTarget` interoperability and self-write suppression. | No `.value` wrappers; diamond updates coalesce into 1 microtask; `.mute()` lets reducers write state without wiping their own subscriptions. | Shallow top-level property interception only (`state.arr.push(x)` does not trigger; reassign immutably).                             |
+| Design Choice & Signature                                                | Why                                                                                                                    | Pros                                                                                                                                                                  | Cons / Trade-Offs                                                                                                                                      |
+| :----------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Two-Layer Zero-Cross-Import DAG** (`src/` -> `layar/`, `davis/`)    | Keeps DOM, signals/concurrency, SSR, spatial layout, and data/vis independently consumable.                            | Tree-shakes to exact subpaths (`0.30–4.59 KB` Brotli per kernel module; `12.05 KB` full barrel); `op`, `ssr`, `ar`, and `da` run in Workers/Node with zero DOM mocks. | Cross-module handshakes use shared `Symbol.for(...)` protocols rather than direct imports.                                                             |
+| **2. 3-Arg `lmn(source, attrs?, content?)` & `ssr(...)` Parity**         | Unifies element creation, `<template>` cloning, SSR serialization, and live DOM mutation without JSX or a compiler.    | Zero build tooling; identical mental model on server and client; in-place `TextNode.nodeValue` updates allocate 0 nodes.                                              | Deeply nested programmatic DOM trees are more verbose than JSX unless factored into `<template>` blueprints with `[data-lmn]` slots.                   |
+| **3. Strict `1:1` Child Array Parity (`TextNode("")` + `console.warn`)** | Frameworks silently strip `false`/`null`/`undefined` children, shifting `el.childNodes[i]` indices at runtime.         | Deterministic `childNodes` indexing; surfaces accidental `undefined` variables immediately during development.                                                        | Conditional children require array spread (`...(cond ? [node] : [])`) instead of `cond && node` short-circuits.                                        |
+| **4. Host-Preserving `[data-lmn]` Slots (SSR-Kept, Client-Consumed)**    | Replaces a slot element's _children_ rather than replacing the element itself, and strips `data-lmn` on live clones.   | CSS classes, ARIA attributes, and semantic tags stay intact; prevents nested slot collisions; zero-JSON SSR hydration.                                                | Callers keep `slots.title` references from `do(el, slots)` rather than re-querying `[data-lmn]` later.                                                 |
+| **5. `Proxy(new EventTarget())` + `queueMicrotask` + `.mute()`**         | Combines ergonomic property writes (`state.x = 1`) with Web `EventTarget` interoperability and self-write suppression. | No `.value` wrappers; diamond updates coalesce into 1 microtask; `.mute()` lets reducers write state without wiping their own subscriptions.                          | Shallow top-level property interception only (`state.arr.push(x)` does not trigger; reassign immutably).                                               |
+| **6. Split `hints` + `loop` + `gesture` Runtime Primitives**             | Separates passive capability probes, `8 ms` frame-budget/visibility scheduling, and 2D pointer/pinch/wheel coalescing. | Zero idle `rAF` ticks; shared `IntersectionObserver`; unified `loop.pressure(0..3)` load-shedding across `lay`, `ar`, and `vis`.                                      | Frame-coalesced `gesture` callbacks fire on the next `high"` `rAF` slice rather than synchronously inside raw `pointermove` (except `preventDefault`). |
 
 ---
 
@@ -458,9 +459,9 @@ gesture(el, handlers, opts?) => () => void
 
 ## Roadmap
 
-- **Frozen `1.0` Kernel Contract:** Lock `src/lmnop.d.ts` (`lmn`, `op`, `ssr`, `hints`, `loop`, `gesture`) runtime semantics under the `<= 16.35 KB` Brotli ceiling (`X03`).
-- **Multi-Engine Browser CI Matrix:** Expand automated CDP coverage and DOM leak gates across Chromium, Firefox, and WebKit.
-- **Unified `Symbol.for("lmnop.inspect")` Ecosystem Bridge:** Connect `davis` (`da` + `vis`) telemetry directly into `layar`'s `stage.inspect()` process table (see Layer-2 roadmaps in [`layar/README.md`](./layar/README.md) and [`davis/README.md`](./davis/README.md)).
+- **Frozen `1.0` Kernel Contract:** Lock `src/lmnop.d.ts` (`lmn`, `op`, `ssr`, `hints`, `loop`, `gesture`) runtime semantics at `100%` line & function coverage under the `<= 16.35 KB` Brotli ceiling (`X03`, `X04`).
+- **Multi-Engine Browser CI Matrix:** Expand automated real-browser coverage and post-GC DOM/listener leak gates across Chromium, Firefox, and WebKit (alongside the existing Node 24/26, Deno 2, and Bun/JSC release matrix).
+- **DevTools & Inspector HUD Overlay:** Build a dangling zero-import inspector overlay consuming the shipped `Symbol.for("lmnop.inspect")` and `Symbol.for("lmnop.pressure")` protocols across `loop`, `lay`, `ar`, `da`, and `vis`.
 
 ---
 
@@ -473,22 +474,22 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 <!-- bench-size.md -->
 | Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `36,772 B` | `13,390 B` | **`12,075 B`** | `163,331 B` |  `<= 16,350 B` |
+| `lmnop` (`src/lmnop.js`)               | `36,768 B` | `13,392 B` | **`12,054 B`** | `163,375 B` |  `<= 16,350 B` |
 | `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
 | `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op.js`)               |  `5,566 B` |  `2,454 B` |  **`2,257 B`** |  `33,238 B` |   `<= 5,700 B` |
+| `lmnop/op` (`src/op.js`)               |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,282 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
 | `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
 | `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,388 B` |  **`1,267 B`** |  `13,560 B` |   `<= 2,500 B` |
 | `lmnop/gesture` (`src/gesture.js`)     |  `6,658 B` |  `2,584 B` |  **`2,359 B`** |  `34,266 B` |   `<= 3,000 B` |
-| `lmnop/layar` (`layar/src/layar.js`)   | `31,646 B` | `12,083 B` | **`10,841 B`** | `139,228 B` |  `<= 13,200 B` |
+| `lmnop/layar` (`layar/src/layar.js`)   | `31,559 B` | `12,059 B` | **`10,823 B`** | `138,818 B` |  `<= 13,200 B` |
 | `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
-| `lmnop/ar` (`layar/src/ar.js`)         |  `4,714 B` |  `2,166 B` |  **`1,968 B`** |  `23,770 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`davis/src/davis.js`)   | `94,899 B` | `32,890 B` | **`29,018 B`** | `400,070 B` | `<= 114,000 B` |
-| `lmnop/da` (`davis/src/da.js`)         | `36,658 B` | `12,738 B` | **`11,446 B`** | `163,332 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)       | `58,099 B` | `20,830 B` | **`18,446 B`** | `236,866 B` |  `<= 66,000 B` |
-| `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,162 B`** |   `9,738 B` |   `<= 2,000 B` |
-| `davis.css` (`davis/styles/davis.css`) |  `2,576 B` |  `1,057 B` |    **`898 B`** |   `5,520 B` |   `<= 2,000 B` |
+| `lmnop/ar` (`layar/src/ar.js`)         |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,361 B` |   `<= 6,900 B` |
+| `lmnop/davis` (`davis/src/davis.js`)   | `94,790 B` | `32,880 B` | **`28,986 B`** | `399,752 B` | `<= 114,000 B` |
+| `lmnop/da` (`davis/src/da.js`)         | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,106 B` |  `<= 54,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)       | `58,041 B` | `20,831 B` | **`18,438 B`** | `236,774 B` |  `<= 66,000 B` |
+| `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,172 B`** |   `9,800 B` |   `<= 2,000 B` |
+| `davis.css` (`davis/styles/davis.css`) |  `2,588 B` |  `1,060 B` |    **`900 B`** |   `5,550 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
 
 ### 2. Standalone `op` Reactivity & Concurrency (`bench-lmnop-op.md`)
@@ -496,27 +497,27 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 <!-- bench-lmnop-op.md -->
 | Workload                                         |          Throughput |    Elapsed | Detail                        |
 | :----------------------------------------------- | ------------------: | ---------: | :---------------------------- |
-| 1. Wide fan-out (1->1000 x 50)                   |   `4,261,433 upd/s` | `11.73 ms` | `sink=1275000`                |
-| 2. Diamond coalescing (4->1 x 2000)              |   `820,208 ticks/s` |  `2.44 ms` | `evals=2000/2000, last=20000` |
-| 3. Dynamic branch switch (5000 ticks)            | `1,388,080 ticks/s` |  `3.60 ms` | `last=5000`                   |
-| 4. Scope create/bind/abort (5000)                |     `284,485 ops/s` | `17.58 ms` | `heapDelta=-31.50 MiB`        |
-| 5. Keyed race storm (5000 ops, 4 lanes)          |     `334,236 ops/s` | `14.96 ms` | `stale=0`                     |
-| 6. Derived memo skip (1000 x 100)                |   `5,198,099 chk/s` | `19.24 ms` | `applies=199/199`             |
-| 7. Standalone state/bind/dispose (10000)         |   `2,796,331 ops/s` |  `3.58 ms` | `heapDelta=16.85 MiB`         |
-| 8. op.computed deep chain (100-deep x 1000)      |    `51,702 ticks/s` | `19.34 ms` | `last=1100`                   |
-| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `55,350 ticks/s` | `18.07 ms` | `applies=4000`                |
+| 1. Wide fan-out (1->1000 x 50)                   |   `4,970,296 upd/s` | `10.06 ms` | `sink=1275000`                |
+| 2. Diamond coalescing (4->1 x 2000)              |   `826,264 ticks/s` |  `2.42 ms` | `evals=2000/2000, last=20000` |
+| 3. Dynamic branch switch (5000 ticks)            | `1,430,815 ticks/s` |  `3.49 ms` | `last=5000`                   |
+| 4. Scope create/bind/abort (5000)                |     `209,073 ops/s` | `23.92 ms` | `heapDelta=15.24 MiB`         |
+| 5. Keyed race storm (5000 ops, 4 lanes)          |     `283,407 ops/s` | `17.64 ms` | `stale=0`                     |
+| 6. Derived memo skip (1000 x 100)                |   `4,846,932 chk/s` | `20.63 ms` | `applies=199/199`             |
+| 7. Standalone state/bind/dispose (10000)         |   `2,576,055 ops/s` |  `3.88 ms` | `heapDelta=-8.83 MiB`         |
+| 8. op.computed deep chain (100-deep x 1000)      |    `51,925 ticks/s` | `19.26 ms` | `last=1100`                   |
+| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `50,575 ticks/s` | `19.77 ms` | `applies=4000`                |
 <!-- /bench-lmnop-op.md -->
 
 ### 3. Standalone `ssr` Serialization & Async Hydration (`bench-lmnop-ssr.md`)
 
 <!-- bench-lmnop-ssr.md -->
-| Workload                                     |          Throughput |   Elapsed | Detail                      |
-| :------------------------------------------- | ------------------: | --------: | :-------------------------- |
-| 1. Template table render (1000 rows x 10)    |  `1,607,098 rows/s` | `6.22 ms` | `bytes=135,703`             |
-| 2. Clean text tree (10,000 nodes)            | `2,399,142 nodes/s` | `4.17 ms` | `bytes=648,899`             |
-| 3. XSS-escaped tree (10,000 nodes)           | `1,487,692 nodes/s` | `6.72 ms` | `bytes=1,238,899`           |
-| 4. Async op + ssr track() (2,000 reqs)       |     `271,992 req/s` | `7.35 ms` | `bytes=105`                 |
-| 5. ssr.stream() progressive TTFB (1000 rows) |  `1,066,835 rows/s` | `0.94 ms` | `ttfb=0.00ms, bytes=67,810` |
+| Workload                                     |          Throughput |    Elapsed | Detail                      |
+| :------------------------------------------- | ------------------: | ---------: | :-------------------------- |
+| 1. Template table render (1000 rows x 10)    |  `1,240,715 rows/s` |  `8.06 ms` | `bytes=135,703`             |
+| 2. Clean text tree (10,000 nodes)            | `2,467,300 nodes/s` |  `4.05 ms` | `bytes=648,899`             |
+| 3. XSS-escaped tree (10,000 nodes)           |   `795,060 nodes/s` | `12.58 ms` | `bytes=1,238,899`           |
+| 4. Async op + ssr track() (2,000 reqs)       |     `283,616 req/s` |  `7.05 ms` | `bytes=105`                 |
+| 5. ssr.stream() progressive TTFB (1000 rows) |  `1,037,211 rows/s` |  `0.96 ms` | `ttfb=0.00ms, bytes=67,810` |
 <!-- /bench-lmnop-ssr.md -->
 
 ### 4. Headless Chromium CDP: Kernel `lmn` + `op` (`bench-lmnop-lmn.md`)
@@ -527,11 +528,11 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | Phase                                 |       Throughput |     Elapsed |  Nodes | Listeners |     Heap | Layouts |
 | :------------------------------------ | ---------------: | ----------: | -----: | --------: | -------: | ------: |
 | 0. Baseline (idle)                    |                — |           — |      7 |         0 | 0.54 MiB |       0 |
-| 1. Burst prepend (25,000 rows)        |  `28,827 rows/s` | `867.25 ms` | 175008 |         0 | 1.64 MiB |       1 |
-| 2. async do(el) stream (100,000 rows) | `767,813 rows/s` | `130.24 ms` |  35008 |         1 | 1.11 MiB |       2 |
-| 3. State + do() click (10,000x10)     |  `718,236 upd/s` | `139.23 ms` |  20007 |     10001 | 6.58 MiB |       1 |
-| 4. Async race storm (2,500 ops)       |   `35,268 ops/s` |  `70.88 ms` |      8 |         3 | 0.82 MiB |       2 |
-| 5. Post-teardown + GC                 |                — |           — |      7 |         0 | 0.81 MiB |       1 |
+| 1. Burst prepend (25,000 rows)        |  `26,675 rows/s` | `937.21 ms` | 175008 |         0 | 1.65 MiB |       1 |
+| 2. async do(el) stream (100,000 rows) | `671,479 rows/s` | `148.93 ms` |  35008 |         1 | 1.12 MiB |       2 |
+| 3. State + do() click (10,000x10)     |  `583,805 upd/s` | `171.29 ms` |  20007 |     10001 | 6.59 MiB |       1 |
+| 4. Async race storm (2,500 ops)       |   `39,299 ops/s` |  `63.62 ms` |      8 |         3 | 0.83 MiB |       2 |
+| 5. Post-teardown + GC                 |                — |           — |      7 |         0 | 0.82 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
@@ -539,28 +540,28 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
 | Operation        |       lmnop |     Vanilla |   Ratio |
 | :--------------- | ----------: | ----------: | ------: |
-| `create1k`       |  `16.00 ms` |  `15.13 ms` | `1.06x` |
-| `replace1k`      |  `16.82 ms` |  `19.19 ms` | `0.88x` |
-| `partialUpdate`  |   `1.83 ms` |   `2.03 ms` | `1.00x` |
+| `create1k`       |  `16.03 ms` |  `15.21 ms` | `1.05x` |
+| `replace1k`      |  `17.74 ms` |  `18.54 ms` | `0.96x` |
+| `partialUpdate`  |   `1.98 ms` |   `2.13 ms` | `1.00x` |
 | `selectRow`      |   `0.09 ms` |   `0.04 ms` | `1.00x` |
-| `swapRows`       |   `1.41 ms` |   `1.58 ms` | `1.00x` |
-| `removeRow`      |   `1.09 ms` |   `1.27 ms` | `1.00x` |
-| `append1k`       |  `18.08 ms` |  `17.09 ms` | `1.06x` |
-| `clear`          |   `3.27 ms` |   `3.31 ms` | `1.00x` |
-| `create10k`      | `221.54 ms` | `178.68 ms` | `1.24x` |
-| `Geometric mean` |           — |           — | `1.02x` |
+| `swapRows`       |   `1.29 ms` |   `1.88 ms` | `0.69x` |
+| `removeRow`      |   `1.00 ms` |   `1.08 ms` | `1.00x` |
+| `append1k`       |  `17.47 ms` |  `16.01 ms` | `1.09x` |
+| `clear`          |   `3.39 ms` |   `3.30 ms` | `1.00x` |
+| `create10k`      | `185.55 ms` | `175.68 ms` | `1.06x` |
+| `Geometric mean` |           — |           — | `0.98x` |
 
 #### Keyed List & SSR Hydration
 
 | Workload                         |            lmnop |    Vanilla |   Ratio | Detail                                |
 | :------------------------------- | ---------------: | ---------: | ------: | :------------------------------------ |
-| lmn.list: mount1k                |       `14.12 ms` | `14.14 ms` | `1.00x` | `1,000 keyed rows (DocumentFragment)` |
-| lmn.list: swapEnds (1k)          |        `0.90 ms` |  `0.58 ms` | `1.55x` | `2-node outer swap fast-path`         |
-| lmn.list: reverse1k              |       `12.80 ms` | `13.01 ms` | `0.98x` | `worst-case LIS reorder`              |
-| lmn.list: shuffle1k (seeded)     |       `11.75 ms` | `13.64 ms` | `0.86x` | `LIS minimal insertBefore moves`      |
-| lmn.list: filter20% (1k -> 200)  |        `3.72 ms` |  `4.21 ms` | `0.88x` | `keyed node reuse verified`           |
-| lmn.list: clear                  |        `0.33 ms` |  `0.33 ms` | `0.98x` | `textContent fast-clear`              |
-| ssr -> lmn hydrate (2,000 cards) | `93,502 cards/s` |          — |       — | <code>21.39 ms &#124; Nodes=+0</code> |
+| lmn.list: mount1k                |       `13.84 ms` | `13.79 ms` | `1.00x` | `1,000 keyed rows (DocumentFragment)` |
+| lmn.list: swapEnds (1k)          |        `0.57 ms` |  `0.63 ms` | `0.90x` | `2-node outer swap fast-path`         |
+| lmn.list: reverse1k              |       `12.43 ms` | `15.34 ms` | `0.81x` | `worst-case LIS reorder`              |
+| lmn.list: shuffle1k (seeded)     |       `12.11 ms` | `17.06 ms` | `0.71x` | `LIS minimal insertBefore moves`      |
+| lmn.list: filter20% (1k -> 200)  |        `3.80 ms` |  `4.86 ms` | `0.78x` | `keyed node reuse verified`           |
+| lmn.list: clear                  |        `0.36 ms` |  `0.34 ms` | `1.09x` | `textContent fast-clear`              |
+| ssr -> lmn hydrate (2,000 cards) | `78,416 cards/s` |          — |       — | <code>25.50 ms &#124; Nodes=+0</code> |
 <!-- /bench-lmnop-lmn.md -->
 
 ---
@@ -581,7 +582,7 @@ Repository invariants enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI
 - **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `src/{lmn,op,hints,loop}.js` zero-import; `src/{dom,ssr}.js` import `./lmn.js` only; `src/gesture.js` imports `./loop.js` only; decoupled `layar/src/{lay,ar}.js` and `davis/src/{da,vis}*.js`; zero-DOM `ar.js` and `da*.js`; dangling zero-import `extensions/*/*.js`.
 - **`X02` Browser-Safe Sources:** `src/*.js`, `layar/src/*.js`, and `davis/src/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
 - **`X03` Brotli Budgets & External Maps:** `lmnop <= 16,350 B`, `dom <= 6,600 B`, `op <= 5,700 B`, `hints <= 1,500 B`, `loop <= 2,500 B`, `gesture <= 3,000 B`, `layar <= 13,200 B`, `lay <= 20,000 B`, `ar <= 6,900 B`, `davis <= 114,000 B`, `da <= 54,000 B`, `vis <= 66,000 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
-- **`X04` Dual-Runtime V8 Coverage:** `>= 95%` lines, `>= 95%` functions, and `>= 90%` branches across Node V8 and headless Chromium CDP V8.
+- **`X04` V8 Coverage Gates:** `100%` lines and `100%` functions across all `19` runtime modules (`8` Node V8 + `11` Chromium CDP V8), `>= 95%` Node branches (per-file & aggregate), and `>= 93%` aggregate CDP branches (`>= 90%` per-file floor; `>= 95%` on `loop`, `gesture`, `vis`, `vis-store`, `vis-part`, `vis-geo`).
 - **`X05` Formatting, LF & Single-Config TS 7:** LF-only line endings, Biome clean, and strict `tsc -p tsconfig.json`.
 - **`X06` SHA-Pinned Workflows:** External GitHub Actions pinned to 40-char commit SHAs (`npm run actions:check`).
 - **`X07` Clean Workspace Root:** Ephemeral artifacts stay under `node_modules/.cache/lmnop/`.

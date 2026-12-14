@@ -1,8 +1,8 @@
 # davis (`da` + `vis`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Data%20%26%20Vis-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-11.45KB%20da%20%7C%2018.45KB%20vis%20%7C%2029.02KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
-[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-99.8%25%20da%20%7C%20100.0%25%20vis-brightgreen)](../QUALITY.md)
+[![Brotli](https://img.shields.io/badge/brotli-11.43KB%20da%20%7C%2018.44KB%20vis%20%7C%2028.99KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20da%20%7C%20100.0%25%20vis-brightgreen)](../QUALITY.md)
 [![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20%2B%20hints%20%2B%20loop%20%2B%20gesture%20(0%20external)-blue)](#why-davis-philosophy--kernel-dependencies)
 
 Streaming columnar DAG data engine (`lmnop/da`) and multi-tier SVG/Canvas visual governor (`lmnop/vis`), exported together from `lmnop/davis`.
@@ -39,9 +39,9 @@ High-frequency analytical UIs fail when raw JSON rows allocate millions of short
 
 | Module                   | Runtime Realm                           | Kernel Imports (`src/`)     | Peer Imports (`da` <-> `vis`) | Brotli Q11 (Budget)             | V8 Coverage (Lines)               |
 | :----------------------- | :-------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------ | :-------------------------------- |
-| **`lmnop/da`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM)   | **`0`**                       | **`11,446 B`** (`<= 54,000 B`)  | **`99.49–100.00%`** (Node V8)     |
-| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/a11y.js` | **`0`**                       | **`18,446 B`** (`<= 66,000 B`)  | **`100.00%`** (CDP V8)            |
-| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`          | Barrel only                   | **`29,018 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
+| **`lmnop/da`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM)   | **`0`**                       | **`11,431 B`** (`<= 54,000 B`)  | **`100.00%`** (Node V8)           |
+| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/a11y.js` | **`0`**                       | **`18,438 B`** (`<= 66,000 B`)  | **`100.00%`** (CDP V8)            |
+| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`          | Barrel only                   | **`28,986 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
 | **`extensions/davis/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `via`)    | **`0`**                       | ~`0.5–1.5 KB` each              | Verified in `davis-unit.test.mjs` |
 
 `da` and `vis` exchange typed `Frame` slabs and global backpressure quotas through shared protocol symbols (`FRAME_TAG`, `QUOTA_TAG`, `OPEN_TAG`) without importing one another.
@@ -50,13 +50,13 @@ High-frequency analytical UIs fail when raw JSON rows allocate millions of short
 
 ## Subpath Exports & Import Map
 
-| Specifier                     | Entry                      | Type Declarations        | Role                                                                                                                                             |
-| :---------------------------- | :------------------------- | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lmnop/davis`                 | `./davis/src/davis.js`     | `./davis/src/davis.d.ts` | Combined `da` + `vis` + shared `FRAME_TAG` / `QUOTA_TAG` / `OPEN_TAG`                                                                            |
-| `lmnop/da`                    | `./davis/src/da.js`        | `./davis/src/davis.d.ts` | Zero-DOM `PlanSpec` validation & execution, `fixed:0..18` math, `window`/`groupBy`/`mux`, `da.quota()`, `da.frame()`, `da.geo()`, `da.inspect()` |
-| `lmnop/vis`                   | `./davis/src/vis.js`       | `./davis/src/davis.d.ts` | `<da-vis>` 9-mode renderer (`bins`, `pie`, `line`, `scatter`, `area`, `spans`, `candle`, `grid`, `geo`), LRU & `8 ms` frame budget               |
-| `lmnop/davis.css`             | `./davis/styles/davis.css` | `—`                      | Scoped `@layer lmnop` + `@scope (da-vis)` base layout, `light-dark()` `--vis-*` palette tokens & focus ring                                      |
-| `lmnop/schemas/davis.v1.json` | `./schemas/davis.v1.json`  | `—`                      | JSON Schema for declarative `PlanSpec` streaming pipelines                                                                                       |
+| Specifier                     | Entry                      | Type Declarations        | Role                                                                                                                                                             |
+| :---------------------------- | :------------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lmnop/davis`                 | `./davis/src/davis.js`     | `./davis/src/davis.d.ts` | Combined `da` + `vis` + shared `FRAME_TAG` / `QUOTA_TAG` / `OPEN_TAG`                                                                                            |
+| `lmnop/da`                    | `./davis/src/da.js`        | `./davis/src/davis.d.ts` | Zero-DOM `PlanSpec` validation & execution, `fixed:0..18` math, `window`/`groupBy`/`join`/`sortBy`/`mux`, `da.quota()`, `da.frame()`, `da.geo()`, `da.inspect()` |
+| `lmnop/vis`                   | `./davis/src/vis.js`       | `./davis/src/davis.d.ts` | `<da-vis>` 9-mode renderer (`bins`, `pie`, `line`, `scatter`, `area`, `spans`, `candle`, `grid`, `geo`), LRU & `8 ms` frame budget                               |
+| `lmnop/davis.css`             | `./davis/styles/davis.css` | `—`                      | Scoped `@layer lmnop` + `@scope (da-vis)` base layout, `light-dark()` `--vis-*` palette tokens & focus ring                                                      |
+| `lmnop/schemas/davis.v1.json` | `./schemas/davis.v1.json`  | `—`                      | JSON Schema for declarative `PlanSpec` streaming pipelines                                                                                                       |
 
 ```html
 <script type="importmap">
@@ -112,7 +112,7 @@ Live interactive demos: [`examples/davis-da.html`](../examples/davis-da.html) ·
 
 ### Geospatial (`da.geo` / `vis.geo`), Underlay Adoption & Data Semantics
 
-- **Geo unpacking & hover hit-testing:** `da.geo()` unpacks GeoJSON geometries and `FeatureCollection`s into planar origin-anchored `Frame` slabs, while `vis.geo()` renders projected Canvas visuals with pointer hover hit-testing (`hitTestGeo`) and caption updates.
+- **Geo unpacking, `360°` world-wrap & tile underlays:** `da.geo()` unpacks GeoJSON geometries and `FeatureCollection`s into origin-anchored 5-column `Frame` slabs (`lon`, `lat`, `val`, `kind`, `featId`), while `vis.geo()` renders `mercator" | "equirect" | "planar"` Canvas maps with seamless `360°` antimeridian world-copy stamping, cursor-anchored zoom/pan, `underlay` raster/tile hooks, and `hitTestGeo` hover captions.
 - **Underlay adoption & buffer semantics:** `<da-vis>` visuals adopt existing underlay/host containers cleanly, `visual.set(frame)` replaces existing store data rather than appending, and line/area paths break across `NaN` gaps while `da.inspect()` / `vis.inspect()` report camelCase telemetry.
 
 ---
@@ -205,7 +205,7 @@ vis.syncCursor() => EventTarget & { x: number | null }
 
 - **9 Concrete Modes + Shape Auto-Inference (`vis.infer`):** Renders `bins`, `pie`, `line`, `scatter`, `area`, `spans`, `candle`, 2D `grid` heatmaps, and projected `geo` Canvas maps from `Frame` slabs or `AsyncIterable<Frame>` streams (`vis(source)` auto-infers the mode from frame shape and column labels).
 - **SVG -> Canvas Promotion & LRU Interactive Governor (`vis.budget`):** Small cardinalities below `svgCeiling` render crisp accessible SVG; high-density streams promote automatically to HiDPI Canvas with `gesture` pan/pinch/wheel/keyboard scrub and minimap navigation. Up to `maxInteractiveCharts` (default `12`) stay interactive via LRU eviction while background charts compact to `passivePoints` under a global `maxTotalPoints` (`10M`) and `frameBudgetMs` (`8 ms`) cap.
-- **Scoped Theme Tokens (`lmnop/davis.css`) & Cross-Chart Scrub (`vis.syncCursor`):** `davis.css` wraps `--vis-*` `light-dark()` palette tokens, `data-theme="light|dark|system"` overrides, passive-tier dimming, and `:focus-visible` outlines inside `@layer lmnop` + `@scope (da-vis)`. `vis.syncCursor()` aligns hover/scrub crosshairs across co-mounted charts.
+- **Touch-Safe `LIVE` Streaming, Self-Telemetry (`vis.stream`) & Theme Tokens (`lmnop/davis.css`):** On touch screens, 1-finger drag scrubs tooltips without detaching `● LIVE` follow mode while 2-finger pinch pans/zooms the window (`⏭ GO LIVE` pill snaps back). `vis.stream()` emits self-observer `Frame` slabs excluded from point-quota/LRU feedback loops. `davis.css` wraps `--vis-*` `light-dark()` tokens inside `@layer lmnop` + `@scope (da-vis)`, and `vis.syncCursor()` links cross-chart hover.
 
 ---
 
@@ -223,12 +223,13 @@ Dangling adapters live outside the npm tarball (shipped as standalone `.min.js` 
 
 ## API Design Rationale & Trade-Offs (Pros & Cons)
 
-| Design Choice                                                    | Why                                                                                                            | Pros                                                                                                                | Cons / Trade-Offs                                                                                            |
-| :--------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------- |
-| **1. JSON-Serializable `PlanSpec` AST (Zero `eval`)**            | Allows plans to be stored, diffed, validated, and shipped from servers or LLM tools safely under strict `CSP`. | Deterministic `da.validate()` diagnostics; safe multi-tenant query plans; zero `new Function` / `eval`.             | Expressions use prefix tuple AST (`["gte", "$latency", 10]`) rather than arbitrary inline JS closures.       |
-| **2. Shared `Frame` Typed-Array Slabs + `release()`**            | Eliminates per-row JS object allocation and GC pauses between data ingestion and chart rendering.              | Zero-copy handoff from `da` `pack` to `<da-vis>`; predictable memory under `10M`-point global quota caps.           | Consumers mutating raw `frame.data` buffers in place must respect slab ownership before calling `release()`. |
-| **3. Automatic SVG/Canvas Tiering + LRU Interactive Cap**        | DOM SVG excels at small interactive charts (`< 1k` pts) while Canvas handles `100k+` points at `60fps`.        | Crisp vector accessibility at low counts; automatic `8 ms` frame-budget protection on dense telemetry walls.        | Custom CSS styling of internal SVG paths does not apply once a chart promotes above `svgCeiling` to Canvas.  |
-| **4. Zero Cross-Import Protocol Symbols (`FRAME_TAG`, `QUOTA`)** | Keeps `lmnop/da` usable in Node.js/Workers without pulling `<da-vis>` DOM/Canvas rendering code.               | `11.45 KB` standalone `da` in Workers/Node; `18.45 KB` standalone `vis` fed by `da.frame()` or custom typed arrays. | Cross-bundle pairing relies on matching symbol protocol shapes defined in `davis.d.ts`.                      |
+| Design Choice                                                    | Why                                                                                                            | Pros                                                                                                                                                 | Cons / Trade-Offs                                                                                            |
+| :--------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| **1. JSON-Serializable `PlanSpec` AST (Zero `eval`)**            | Allows plans to be stored, diffed, validated, and shipped from servers or LLM tools safely under strict `CSP`. | Deterministic `da.validate()` diagnostics; safe multi-tenant query plans; zero `new Function` / `eval`.                                              | Expressions use prefix tuple AST (`["gte", "$latency", 10]`) rather than arbitrary inline JS closures.       |
+| **2. Shared `Frame` Typed-Array Slabs + `release()`**            | Eliminates per-row JS object allocation and GC pauses between data ingestion and chart rendering.              | Zero-copy handoff from `da` `pack` to `<da-vis>`; predictable memory under `10M`-point global quota caps.                                            | Consumers mutating raw `frame.data` buffers in place must respect slab ownership before calling `release()`. |
+| **3. Automatic SVG/Canvas Tiering + LRU Interactive Cap**        | DOM SVG excels at small interactive charts (`< 1k` pts) while Canvas handles `100k+` points at `60fps`.        | Crisp vector accessibility at low counts; automatic `8 ms` frame-budget protection on dense telemetry walls.                                         | Custom CSS styling of internal SVG paths does not apply once a chart promotes above `svgCeiling` to Canvas.  |
+| **4. Zero Cross-Import Protocol Symbols (`FRAME_TAG`, `QUOTA`)** | Keeps `lmnop/da` usable in Node.js/Workers without pulling `<da-vis>` DOM/Canvas rendering code.               | `11.43 KB` standalone `da` in Workers/Node; `18.44 KB` standalone `vis` fed by `da.frame()` or custom typed arrays.                                  | Cross-bundle pairing relies on matching symbol protocol shapes defined in `davis.d.ts`.                      |
+| **5. Origin-Anchored `Float32Array` Slabs (`origins + f32`)**    | Raw `f32` loses sub-second precision on Unix millisecond timestamps (`~1.77e12`) and micro-degree GPS coords.  | Subtracting `Float64Array` `origins[col]` stores deltas in `f32` at **half the RAM** of `f64` with full local precision (`precision: "f64"` opt-in). | Direct consumers of `frame.data` must add `frame.origins[c]` when reconstructing absolute domain values.     |
 
 ---
 
@@ -245,25 +246,25 @@ Dangling adapters live outside the npm tarball (shipped as standalone `.min.js` 
 
 1. **Prefix Expression Grammar (`Expr`):** `filter` and `assign` intentionally restrict expressions to pure deterministic operators (arithmetic, comparisons, conditionals, string ops, casts) with no userland JS callbacks inside `PlanSpec`; custom imperative transforms belong in `via` extensions (`PlanBindings.exts`).
 2. **Module-Scoped Global Governor (`vis.budget` & `da.quota`):** Point quotas and LRU interactive slots coordinate across the page via `QUOTA_TAG` so co-mounted `<da-vis>` instances respect a single browser memory ceiling.
-3. **Blocking Operators (`sortBy` & Unordered `groupBy`):** Streaming operators (`filter`, `assign`, `window`) emit incrementally, whereas full `sortBy` and `groupBy` (when `ordered: false`) buffer up to their configured safety caps before emitting.
+3. **Bounded Blocking Operators (`sortBy`, `join` Build-Side & Unordered `groupBy`):** Streaming operators (`filter`, `assign`, `window`, `groupBy` with `ordered: true`) emit incrementally in $O(1)$ state, whereas `sortBy`, `join` (right-side hash index), and unordered `groupBy` materialize up to `maxRamBytes` / `maxGroups` safety caps and throw a deterministic `RangeError` if exceeded.
 
 ---
 
 ## Roadmap
 
-- **`Symbol.for("lmnop.inspect")` Stage Integration:** Report per-pane `da` inflight/stalled point counts and `<da-vis>` tier (`svg`/`canvas`/`passive`) + frame P95 directly into `layar`'s `stage.inspect()` snapshot.
-- **Web Worker OffscreenCanvas Bridge:** Optional zero-copy `OffscreenCanvas` worker delegate for `vis.grid` and `1M+`-point scatter plots.
-- **Additional Zero-Import `extensions/davis/*` Adapters:** Compact binary framing adapters (Arrow IPC subset / columnar binary chunks).
+- **Web Worker `OffscreenCanvas` & `SharedArrayBuffer` Bridge:** Optional zero-copy worker rendering delegate for `vis.grid` and `1M+`-point scatter/geo layers using the existing atomic `QUOTA_TAG` ledger.
+- **Streaming Windowed / ASOF Joins (`da`):** Ordered time-series range/ASOF join mode in `O(window)` memory alongside bounded hash `join`.
+- **Binary Columnar `extensions/davis/*` Adapters:** Zero-import Arrow IPC subset and Parquet/CBOR stream framing adapters for `{ op: "via" }`.
 
 ---
 
 ## Benchmarks, Coverage & Bundle Budgets
 
-| Entry                                |   Minified |  Gzip (L9) |   Brotli (Q11) |         Budget | V8 Coverage (Lines)             |
-| :----------------------------------- | ---------: | ---------: | -------------: | -------------: | :------------------------------ |
-| `lmnop/da` (`davis/src/da.js`)       | `36,658 B` | `12,738 B` | **`11,446 B`** |  `<= 54,000 B` | `99.49–100.00%` (`da*.js` Node) |
-| `lmnop/vis` (`davis/src/vis.js`)     | `58,099 B` | `20,830 B` | **`18,446 B`** |  `<= 66,000 B` | `100.00%` (`vis*.js` CDP)       |
-| `lmnop/davis` (`davis/src/davis.js`) | `94,899 B` | `32,890 B` | **`29,018 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`)  |
+| Entry                                |   Minified |  Gzip (L9) |   Brotli (Q11) |         Budget | V8 Coverage (Lines)            |
+| :----------------------------------- | ---------: | ---------: | -------------: | -------------: | :----------------------------- |
+| `lmnop/da` (`davis/src/da.js`)       | `36,603 B` | `12,723 B` | **`11,431 B`** |  `<= 54,000 B` | `100.00%` (`da*.js` Node)      |
+| `lmnop/vis` (`davis/src/vis.js`)     | `58,041 B` | `20,831 B` | **`18,438 B`** |  `<= 66,000 B` | `100.00%` (`vis*.js` CDP)      |
+| `lmnop/davis` (`davis/src/davis.js`) | `94,790 B` | `32,880 B` | **`28,986 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`) |
 
 Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QUALITY.md).
 
@@ -272,17 +273,17 @@ Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QU
 <!-- bench-davis-da.md -->
 | Gate                               | Status | Detail                                          |
 | :--------------------------------- | :----- | :---------------------------------------------- |
-| 1. Node 500k fixed:4 + Slab Stream | PASS   | 370ms \| sum=5000000.0000 \| heapDelta=5.28 MiB |
-| 2. Node Backpressure + 100x Abort  | PASS   | 38ms \| stalls=4 \| leaked=0                    |
+| 1. Node 500k fixed:4 + Slab Stream | PASS   | 382ms \| sum=5000000.0000 \| heapDelta=2.58 MiB |
+| 2. Node Backpressure + 100x Abort  | PASS   | 37ms \| stalls=4 \| leaked=0                    |
 <!-- /bench-davis-da.md -->
 
 ### Chromium CDP Governor, Leak & Frame-P95 Gates (`bench-davis-vis.md`)
 
 <!-- bench-davis-vis.md -->
-| Gate                                  | Status | Detail                                        |
-| :------------------------------------ | :----- | :-------------------------------------------- |
-| 1. CDP 60x16 Compaction Teardown Race | PASS   | 733ms \| compactions=876 \| leaked=0          |
-| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1688ms \| peak=9,369,138/10M \| tiers=12/6    |
-| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 502ms \| listeners=+0 \| heapDelta=0.07 MiB   |
-| 4. CDP Sliding Idle + Frame P95       | PASS   | 1023ms \| idleRetained=300->300 \| p95=6.59ms |
+| Gate                                  | Status | Detail                                       |
+| :------------------------------------ | :----- | :------------------------------------------- |
+| 1. CDP 60x16 Compaction Teardown Race | PASS   | 720ms \| compactions=876 \| leaked=0         |
+| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1754ms \| peak=9,369,138/10M \| tiers=12/6   |
+| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 534ms \| listeners=+0 \| heapDelta=0.06 MiB  |
+| 4. CDP Sliding Idle + Frame P95       | PASS   | 954ms \| idleRetained=300->300 \| p95=6.91ms |
 <!-- /bench-davis-vis.md -->

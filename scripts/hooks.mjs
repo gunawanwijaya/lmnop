@@ -190,6 +190,47 @@ export function verifyExertRules(stagedOnly = false) {
     }
   }
 
+  // [X04] Enforce package.json CLI gate flags + cached V8 coverage fragment thresholds
+  const testCovCmd = String(pkg.scripts?.["test:cov"] ?? "");
+  if (
+    !testCovCmd.includes("--test-coverage-lines=100") ||
+    !testCovCmd.includes("--test-coverage-functions=100") ||
+    !testCovCmd.includes("--test-coverage-branches=95")
+  ) {
+    throw new Error(
+      "[X04] package.json test:cov must enforce --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95.",
+    );
+  }
+  const fragRoot = resolve(ROOT, "node_modules/.cache/lmnop/fragments");
+  for (const [fragName, isNode] of /** @type {const} */ ([
+    ["unit-cover-node.md", true],
+    ["unit-cover-cdp.md", false],
+  ])) {
+    const fp = resolve(fragRoot, fragName);
+    if (!existsSync(fp)) continue;
+    for (const line of readFileSync(fp, "utf8").split("\n")) {
+      if (!line.startsWith("|") || line.includes("---")) continue;
+      const cells = line.split("|").map((c) => c.trim());
+      if (cells.length < 5) continue;
+      const fileKey = cells[1].replace(/[`*]/g, "").trim();
+      const lPct = Number.parseFloat(cells[2].replace(/[*%]/g, ""));
+      const bPct = Number.parseFloat(cells[3].replace(/[*%]/g, ""));
+      const fPct = Number.parseFloat(cells[4].replace(/[*%]/g, ""));
+      if (Number.isNaN(lPct) || Number.isNaN(bPct) || Number.isNaN(fPct)) continue;
+      if (lPct < 100 || fPct < 100) {
+        throw new Error(
+          `[X04] ${fragName} "${fileKey}" must maintain 100% lines & 100% functions (got lines=${lPct}%, funcs=${fPct}%).`,
+        );
+      }
+      const minB = isNode ? 95 : fileKey.startsWith("all ") ? 93 : 90;
+      if (bPct < minB) {
+        throw new Error(
+          `[X04] ${fragName} "${fileKey}" branch coverage ${bPct}% is below gate ${minB}%.`,
+        );
+      }
+    }
+  }
+
   if (!stagedOnly) {
     syncReadme({ write: false, requireAllBenchmarks: false });
   }

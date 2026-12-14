@@ -284,8 +284,9 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     }
 
     const p0 = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const cw = Math.max(200, Math.round(cachedW || figEl.clientWidth || 520));
-    const ch = Math.max(130, Math.round((cachedH || figEl.clientHeight || 210) - 24));
+    managed.measure();
+    const cw = Math.max(200, Math.round(cachedW));
+    const ch = Math.max(130, Math.round(cachedH - 24));
     const x0 = mode === "pie" ? 12 : 48;
     const x1 = cw - 12;
     const y0 = 12;
@@ -562,10 +563,11 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 
     const { minX, maxX, minY, maxY } = store.bounds();
     const len = store.len();
+    managed.measure();
     const pw = Math.max(1, plotBox.x1 - plotBox.x0);
     const ph = Math.max(1, plotBox.y1 - plotBox.y0);
-    const cw = Math.max(200, Math.round(cachedW || figEl.clientWidth || 520));
-    const ch = Math.max(130, Math.round((cachedH || figEl.clientHeight || 210) - 24));
+    const cw = Math.max(200, Math.round(cachedW));
+    const ch = Math.max(130, Math.round(cachedH - 24));
 
     const partHit = hitTestPart({
       mode,

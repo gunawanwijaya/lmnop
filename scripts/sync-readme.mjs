@@ -350,7 +350,11 @@ function generateUnitAuditFragments() {
       buckets[key].push({ Runtime: "Node", Category: categorize(name), "Verified Case": name });
     }
 
-    for (const m of content.matchAll(cdpUnitRe)) {
+    const cdpSlice =
+      domain === "lmnop" && content.includes('"/__cdp/runtime.mjs"')
+        ? content.slice(0, content.indexOf('"/__cdp/runtime.mjs"'))
+        : content;
+    for (const m of cdpSlice.matchAll(cdpUnitRe)) {
       const name = m[1].trim();
       buckets[`unit-${domain}-${cdpSub}.md`].push({
         Runtime: "CDP",

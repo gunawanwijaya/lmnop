@@ -409,11 +409,6 @@ function arCore(job, options = {}) {
     const enqueuePool = (action) => {
       if (paneSig.aborted) return Promise.resolve();
       if (holdsSlot || poolActive < poolMax) {
-        if (queuedRun) {
-          poolQueue.delete(queuedRun);
-          queuedRun = null;
-          queuedAction = null;
-        }
         if (!holdsSlot) {
           holdsSlot = true;
           poolActive += 1;
@@ -426,17 +421,11 @@ function arCore(job, options = {}) {
       if (!queuedRun) {
         queuedRun = () => {
           queuedRun = null;
-          if (paneSig.aborted) {
-            queuedAction = null;
-            flushWaiters();
-            return;
-          }
           holdsSlot = true;
           poolActive += 1;
-          const act = queuedAction;
+          const act = /** @type {() => Promise<void>} */ (queuedAction);
           queuedAction = null;
-          const p = act ? act() : Promise.resolve();
-          void p.finally(flushWaiters);
+          void act().finally(flushWaiters);
         };
         poolQueue.add(queuedRun);
       }

@@ -119,50 +119,63 @@ const ICONS = {
   dark: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
 };
 
-/** @param {string} s */
-const escHtml = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-
 const rawFile = location.pathname.split("/").pop() || "index.html";
 const current = PAGES.find((p) => p.file === rawFile) ?? PAGES[0];
+const applyTheme = (/** @type {string} */ mode) => {
+  document.documentElement.dataset.theme = mode;
+  document.body.dataset.theme = mode;
+};
 const saved = localStorage.getItem("lmnop-theme") || "system";
 
 document.body.dataset.page = current.slug;
-document.body.dataset.theme = saved;
+applyTheme(saved);
 document.title = current.title;
 
-const links = PAGES.map(
-  (p) =>
-    `<a href="./${p.file}"${p.file === current.file ? ' aria-current="page"' : ""}>${p.label}</a>`,
-).join("");
+const header = lmn("header", { class: "ex-chrome" }, [
+  lmn("nav", { class: "ex-nav" }, [
+    lmn("a", { class: "ex-brand", href: "./index.html" }, "lmnop v0.5.0"),
+    lmn(
+      "div",
+      { class: "ex-links" },
+      PAGES.map((p) =>
+        lmn(
+          "a",
+          {
+            href: `./${p.file}`,
+            "aria-current": p.file === current.file ? "page" : false,
+          },
+          p.label,
+        ),
+      ),
+    ),
+    lmn(
+      "fieldset",
+      {
+        id: "ex-theme",
+        class: "ex-theme",
+        "aria-label": "Theme",
+        do: on("change", (ev) => {
+          const input = /** @type {HTMLInputElement} */ (ev.target);
+          if (!input?.value) return;
+          applyTheme(input.value);
+          localStorage.setItem("lmnop-theme", input.value);
+          window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
+        }),
+      },
+      /** @type {const} */ (["light", "system", "dark"]).map((mode) =>
+        lmn("label", { title: `${mode} theme` }, [
+          lmn("input", {
+            type: "radio",
+            name: "ex-theme",
+            value: mode,
+            checked: saved === mode,
+          }),
+          lmn(ICONS[mode]),
+        ]),
+      ),
+    ),
+  ]),
+  lmn("div", { class: "ex-hero" }, [lmn("h1", null, current.title), lmn("p", null, current.sub)]),
+]);
 
-const radios = /** @type {const} */ (["light", "system", "dark"])
-  .map(
-    (mode) =>
-      `<label title="${mode} theme"><input type="radio" name="ex-theme" value="${mode}"${saved === mode ? " checked" : ""}>${ICONS[mode]}</label>`,
-  )
-  .join("");
-
-document.body.insertAdjacentHTML(
-  "afterbegin",
-  `<header class="ex-chrome">
-    <nav class="ex-nav">
-      <a class="ex-brand" href="./index.html">lmnop v0.5.0</a>
-      <div class="ex-links">${links}</div>
-      <fieldset id="ex-theme" class="ex-theme" aria-label="Theme">${radios}</fieldset>
-    </nav>
-    <div class="ex-hero">
-      <h1>${escHtml(current.title)}</h1>
-      <p>${escHtml(current.sub)}</p>
-    </div>
-  </header>`,
-);
-
-lmn("#ex-theme", {
-  do: on("change", (ev) => {
-    const input = /** @type {HTMLInputElement} */ (ev.target);
-    if (!input?.value) return;
-    document.body.dataset.theme = input.value;
-    localStorage.setItem("lmnop-theme", input.value);
-    window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
-  }),
-});
+document.body.prepend(header);

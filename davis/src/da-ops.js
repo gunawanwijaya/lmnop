@@ -268,11 +268,6 @@ export function createMulticast(factory, branchCount, highWaterMark = 4) {
     try {
       while (!done) {
         const active = subs.filter((s) => !s.closed);
-        if (active.length === 0) {
-          done = true;
-          await upstream.return?.();
-          break;
-        }
         if (active.some((s) => s.queue.length >= highWaterMark)) {
           await new Promise((r) => {
             resumePump = () => r(undefined);

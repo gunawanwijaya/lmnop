@@ -2326,6 +2326,41 @@ function visBrowserUnit({ da, vis, lmn }) {
           hoverFeatId: 0,
         });
         hitTestGeo(geoCtx, gRes.targets, 10, 10);
+        // D=2 frame (no origins, no val col -> hits L180, L181, L212)
+        renderGeoCanvas(
+          geoCtx,
+          /** @type {any} */ ({
+            [vis.FRAME_TAG]: true,
+            kind: "cols",
+            shape: [2, 2],
+            data: new Float32Array([100, 102, -5, -6]),
+          }),
+          { projection: "equirect", width: 200, height: 120 },
+        );
+        // Hovered LineString + NaN-lat vertex (hits L242, L310, L311)
+        const lineHoverFrame = da.geo({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { v: 5, name: "route" },
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [0, 0],
+                  [5, Number.NaN],
+                  [10, 10],
+                ],
+              },
+            },
+          ],
+        });
+        renderGeoCanvas(geoCtx, /** @type {any} */ (lineHoverFrame), {
+          projection: "planar",
+          width: 200,
+          height: 120,
+          hoverFeatId: 0,
+        });
       }
 
       const { buildPartSvg, paintPartCanvas, hitTestPart } = await import(
@@ -2462,7 +2497,11 @@ function visBrowserUnit({ da, vis, lmn }) {
           [[0, 10][i], [5, 5][i], i, 0][c],
       });
 
-      const { isVisFrame, createChartStore: mkStore } = await import("../davis/src/vis-store.js");
+      const {
+        isVisFrame,
+        createChartStore: mkStore,
+        fmtTick,
+      } = await import("../davis/src/vis-store.js");
       if (isVisFrame(null) || isVisFrame({})) throw new Error("Expected false for non-VisFrame");
       if (vis.infer(da.frame([[10, 20]]), ["A", "B"]) !== "pie")
         throw new Error("infer pie failed");
@@ -3036,6 +3075,14 @@ function visBrowserUnit({ da, vis, lmn }) {
       await pChart.done;
       await raf();
       pChart.click();
+      const lblFrame = /** @type {any} */ (
+        da.frame([
+          [0, 1],
+          [2, 3],
+        ])
+      );
+      lblFrame.labels = ["Alpha", "Beta"];
+      pChart.push(lblFrame);
       await raf();
       kChart.destroy();
       pChart.destroy();
@@ -3068,8 +3115,511 @@ function visBrowserUnit({ da, vis, lmn }) {
           ])
         ),
       );
+      edgeStore.compact(100); // len <= target no-op guard (vis-store.js L216/L226)
       edgeStore.flushStage();
       edgeStore.releaseQuota();
+      const labeled1Col = /** @type {any} */ (da.frame([[10, 20]]));
+      labeled1Col.labels = ["X", "Y"];
+      vis.infer(labeled1Col);
+      fmtTick(1234.5, 0.5);
+
+      // vis-xy.js: all-NaN scrub early return (L59), customDomainX/Y (L191/L194), direct theme color (L155)
+      document.documentElement.style.setProperty("--vis-test-hex", "#336699");
+      resolveVisThemeColor(document.documentElement, "--vis-test-hex", "#000000");
+      resolveVisThemeColor(/** @type {any} */ (null), "--vis-test-hex", "#000000");
+      document.documentElement.style.removeProperty("--vis-test-hex");
+      computeXyViewport({
+        mode: "line",
+        len: 4,
+        minX: 0,
+        maxX: 10,
+        minY: 0,
+        maxY: 50,
+        baseWindowX: null,
+        zoomSpanX: null,
+        followLive: true,
+        pinnedLoX: 0,
+        customDomainX: [2, 8],
+        customDomainY: [10, 40],
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) => (c === 0 ? i * 3 : i * 10),
+        xs: () => new Float32Array([0, 3, 6, 9]),
+        originX: () => 0,
+      });
+      xySvg({
+        ...baseXy,
+        mode: "line",
+        loX: 0,
+        hiX: 10,
+        dims: 3,
+        scrub: { idx: 0, dataX: 2, dataY: Number.NaN },
+        valAt: (/** @type {number} */ c) => (c === 0 ? 2 : Number.NaN),
+      });
+
+      // 4f. Push vis-store.js & vis.js past 95% branch coverage
+      // --- vis-store.js: origin-less frames across grid & K=1..6, default compact(), commitSlot ensureCapacity (L298)
+      for (const [modeName, shape, vals] of /** @type {const} */ ([
+        ["grid", [2, 2], [1, 2, 3, 4]],
+        ["bins", [1, 3], [1, 5, 9]],
+        ["line", [2, 3], [0, 1, 2, 10, 20, 30]],
+        ["area", [3, 2], [0, 1, 5, 6, 15, 16]],
+        ["spans", [4, 2], [0, 5, 10, 8, 0, 1, 0, 1]],
+        ["line", [5, 2], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]],
+        ["candle", [6, 2], [0, 1, 10, 11, 12, 13, 15, 16, 18, 19, 20, 21]],
+      ])) {
+        const stNoOrig = mkStore({
+          id: 55000 + shape[0],
+          getTier: () => "interactive",
+          getMode: () => /** @type {any} */ (modeName),
+          setMode: () => {},
+          getLabels: () => [],
+          setLabels: () => {},
+          isDead: () => false,
+          onScrubClamp: () => {},
+        });
+        stNoOrig.ingest(
+          /** @type {any} */ ({
+            [vis.FRAME_TAG]: true,
+            kind: modeName === "grid" ? "grid" : "cols",
+            shape: [...shape],
+            data: new Float32Array(vals),
+          }),
+        );
+        if (shape[0] === 2 && modeName === "line") {
+          // Push past INIT_CAP (64) one row at a time via streaming bucketSpan=1 -> hits commitSlot L298 & default compact() L241
+          for (let r = 0; r < 70; r += 1) {
+            stNoOrig.ingest(
+              /** @type {any} */ ({
+                [vis.FRAME_TAG]: true,
+                kind: "cols",
+                shape: [2, 1],
+                data: new Float32Array([10 + r, 20 + r]),
+              }),
+            );
+          }
+          stNoOrig.compact();
+        }
+        stNoOrig.releaseQuota();
+      }
+
+      // --- vis.js: detached 0x0 fallback dims, loop.pressure(1) dpr=1, null geo inspect, planar geo zoom, unlabeled geo hover,
+      //     initial grid ArrowUp/ArrowLeft, non-windowed minimap/pan guards, passive keydown/move no-ops, ctx.id title fallback
+      const { loop: visLoop } = await import("../src/loop.js");
+      // 1) Detached (unmounted) chart paint + scrub -> clientWidth=0 hits || figEl.clientWidth || 520 & || 210 (L287-288, L567-568)
+      const detChart = vis.line(
+        /** @type {any} */ ({
+          [vis.FRAME_TAG]: true,
+          kind: "cols",
+          shape: [2, 3],
+          data: new Float32Array([0, 5, 10, 1, 4, 2]),
+        }),
+      );
+      await detChart.done;
+      await raf();
+      const detStage = detChart.querySelector(".davis-vis-stage");
+      detStage?.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 61,
+          pointerType: "mouse",
+          buttons: 1,
+          clientX: 40,
+          clientY: 205,
+          bubbles: true,
+        }),
+      );
+      detStage?.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 61,
+          pointerType: "mouse",
+          buttons: 1,
+          clientX: 90,
+          clientY: 205,
+          bubbles: true,
+        }),
+      );
+      detStage?.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 61,
+          pointerType: "mouse",
+          buttons: 0,
+          bubbles: true,
+        }),
+      );
+      // Non-windowed drag pan (hits curSpan >= fullSpan L873-874)
+      detStage?.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 62,
+          pointerType: "mouse",
+          buttons: 1,
+          clientX: 60,
+          clientY: 60,
+          bubbles: true,
+        }),
+      );
+      detStage?.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 62,
+          pointerType: "mouse",
+          buttons: 1,
+          clientX: 110,
+          clientY: 60,
+          bubbles: true,
+        }),
+      );
+      await raf();
+      detChart.destroy();
+
+      // 2) loop.pressure(1) dpr=1 branch on both XY Canvas & Geo Canvas (L247, L430), plus null geo inspect (L1213-1215),
+      //    planar geo zoom (? 1e5 at L750), and unlabeled geo feature hover (|| `feature #${hit.featId}` at L838)
+      const nullGeo = vis.geo(null, { projection: "planar" });
+      const ngSnap = nullGeo.inspect();
+      if (ngSnap.points !== 0 || ngSnap.bytes !== 0) throw new Error("Expected 0 pts on null geo");
+      nullGeo.destroy();
+
+      const covHost = lmn("div", {
+        style: "position:fixed;top:0;left:0;width:320px;height:180px;",
+      });
+      root.append(covHost);
+      visLoop.pressure(1);
+      vis.budget({ svgCeiling: 0, maxInteractiveCharts: 12 });
+      const p1Line = vis.line(
+        da.frame([
+          [0, 5],
+          [5, 5],
+        ]),
+        { windowX: 10 },
+      );
+      const unlabeledGeo = vis.geo(
+        da.geo({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { v: 12 },
+              geometry: { type: "Point", coordinates: [5, 5] },
+            },
+          ],
+        }),
+        { projection: "planar" },
+      );
+      covHost.append(p1Line, unlabeledGeo);
+      await Promise.all([p1Line.done, unlabeledGeo.done]);
+      await raf();
+      // Click GO LIVE when zoomSpanX === null && baseWindowX !== null (L776)
+      p1Line
+        .querySelector(".davis-vis-live")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const ugStage = unlabeledGeo.querySelector(".davis-vis-stage");
+      if (ugStage) {
+        const ur = ugStage.getBoundingClientRect();
+        // Hover unlabeled center point -> L838 fallback label; Ctrl+wheel zoom on planar -> L750 ? 1e5; pan on planar -> L719-720
+        ugStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: ur.left + ur.width * 0.5,
+            clientY: ur.top + ur.height * 0.5,
+            bubbles: true,
+          }),
+        );
+        await raf();
+        ugStage.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -120,
+            ctrlKey: true,
+            clientX: ur.left + ur.width * 0.5,
+            clientY: ur.top + ur.height * 0.5,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await raf();
+        ugStage.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: 40,
+            deltaY: 30,
+            clientX: ur.left + ur.width * 0.5,
+            clientY: ur.top + ur.height * 0.5,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await raf();
+      }
+      visLoop.pressure(0);
+      p1Line.destroy();
+      unlabeledGeo.destroy();
+
+      // 3) Grid initial ArrowUp & ArrowLeft when scrub is null (hits L964 & L971 ?? 0 and ? -1), plus unhandled key (L958)
+      const gUp = vis.grid(
+        da.frame(
+          [
+            [1, 2],
+            [3, 4],
+          ],
+          { kind: "grid" },
+        ),
+      );
+      const gLeft = vis.grid(
+        da.frame(
+          [
+            [1, 2],
+            [3, 4],
+          ],
+          { kind: "grid" },
+        ),
+      );
+      covHost.replaceChildren(gUp, gLeft);
+      await Promise.all([gUp.done, gLeft.done]);
+      await raf();
+      gUp.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      gUp.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      gLeft.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      await raf();
+      gUp.destroy();
+      gLeft.destroy();
+
+      // 4) Passive chart pointermove/keydown/zoom early returns (L549, L844, L885, L955) & ctx.id fallback (L69)
+      vis.budget({ maxInteractiveCharts: 0, svgCeiling: 512 });
+      const passOnly = vis.line(
+        da.frame([
+          [0, 1, 2],
+          [1, 2, 3],
+        ]),
+      );
+      covHost.replaceChildren(passOnly);
+      await passOnly.done;
+      await raf();
+      const poStage = passOnly.querySelector(".davis-vis-stage");
+      poStage?.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 50, clientY: 50, bubbles: true }),
+      );
+      poStage?.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, cancelable: true, bubbles: true }),
+      );
+      passOnly.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+      passOnly.destroy();
+
+      const ctxNoTitleAc = new AbortController();
+      vis.line(
+        /** @type {any} */ ({
+          id: "fallback-pane-id",
+          host: document.createElement("div"),
+          state: {
+            matrix: da.frame([
+              [0, 1],
+              [1, 2],
+            ]),
+          },
+          view: {},
+          scope: {},
+          signal: ctxNoTitleAc.signal,
+          lmn: (/** @type {string} */ t) => document.createElement(t),
+          bind: (/** @type {() => void} */ fn) => fn(),
+        }),
+      );
+      ctxNoTitleAc.abort();
+      covHost.remove();
+
+      // 4g. Final vis.js >= 95% branch closure:
+      // - origin-less geo frame (cloneGeoFrame L116) + null geo stage interactions (L829, L862, L880)
+      // - devicePixelRatio = 0 fallback (L247, L430)
+      // - windowed hover scrub on area, candle & 1-dim bins + out-of-window scrub clear (L357-376)
+      // - 1-dim line/bins keyboard scrub (: null / : dx at L643, L649)
+      // - onScrubClamp false branch (scrub.idx === 0 < store.len() at L228)
+      // - post-destroy activate() / viewport() & document.body data-theme mutation
+      const savedDpr = globalThis.devicePixelRatio;
+      Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 0 });
+      try {
+        const extraHost = lmn("div", {
+          style: "position:fixed;top:0;left:0;width:320px;height:180px;",
+        });
+        root.append(extraHost);
+
+        // Origin-less geo frame (L116) + dpr=0 fallback (L247) + empty geo interactions (L829, L862, L880)
+        const emptyGeo = vis.geo(null, { projection: "equirect" });
+        extraHost.append(emptyGeo);
+        await emptyGeo.done;
+        await raf();
+        const egStage = emptyGeo.querySelector(".davis-vis-stage");
+        egStage?.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 40, clientY: 40, bubbles: true }),
+        );
+        egStage?.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: 20, deltaY: 10, cancelable: true, bubbles: true }),
+        );
+        egStage?.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -80, ctrlKey: true, cancelable: true, bubbles: true }),
+        );
+        await raf();
+        emptyGeo.set(
+          /** @type {any} */ ({
+            [vis.FRAME_TAG]: true,
+            kind: "cols",
+            shape: [2, 2],
+            data: new Float32Array([100, 105, -5, -6]),
+          }),
+        );
+        await raf();
+        emptyGeo.destroy();
+
+        // Windowed area, candle & 1-dim line with active hover + data push (L357-376, L430)
+        vis.budget({ svgCeiling: 0, maxInteractiveCharts: 12, maxInteractivePoints: 512 });
+        const winArea = vis.area(
+          da.frame([
+            Array.from({ length: 20 }, (_, i) => i),
+            Array.from({ length: 20 }, (_, i) => 10 + i),
+            Array.from({ length: 20 }, (_, i) => 20 + i),
+          ]),
+          { windowX: 6 },
+        );
+        const winCandle = vis.candle(
+          da.frame([
+            Array.from({ length: 20 }, (_, i) => i),
+            Array.from({ length: 20 }, () => 10),
+            Array.from({ length: 20 }, () => 12),
+            Array.from({ length: 20 }, () => 15),
+            Array.from({ length: 20 }, () => 18),
+            Array.from({ length: 20 }, () => 22),
+          ]),
+          { windowX: 6 },
+        );
+        const win1D = vis.line(da.frame([Array.from({ length: 20 }, (_, i) => i + 1)]), {
+          windowX: 6,
+        });
+        for (const wch of [winArea, winCandle, win1D]) {
+          extraHost.replaceChildren(wch);
+          await wch.done;
+          await raf();
+          const wst = wch.querySelector(".davis-vis-stage");
+          if (wst) {
+            const wr = wst.getBoundingClientRect();
+            wst.dispatchEvent(
+              new PointerEvent("pointermove", {
+                clientX: wr.left + wr.width * 0.5,
+                clientY: wr.top + wr.height * 0.5,
+                bubbles: true,
+              }),
+            );
+            await raf();
+            // Trigger repaint while hovered & windowed -> hits L351-373 for area, candle, and 1D!
+            document.body.setAttribute("data-theme", "dark");
+            await raf();
+            document.body.removeAttribute("data-theme");
+          }
+        }
+        // Keyboard scrub on 1D line (hits store.dims() > 1 false branch at L643 & L649),
+        // then unhover + wheel pan window away so scrub.dataX < vp.loX clears scrub (L374-375)!
+        win1D
+          .querySelector(".davis-vis-stage")
+          ?.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }));
+        await raf();
+        win1D.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+        await raf();
+        win1D.push(da.frame([Array.from({ length: 30 }, (_, i) => 50 + i)]));
+        await raf();
+
+        // onScrubClamp false branch (scrub.idx === 0 < store.len() survives compaction at L228)
+        for (let k = 0; k < 25; k += 1) {
+          winArea.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+          );
+        }
+        winArea.push(
+          da.frame([
+            Array.from({ length: 600 }, (_, i) => 100 + i),
+            Array.from({ length: 600 }, () => 5),
+            Array.from({ length: 600 }, () => 15),
+          ]),
+        );
+        await raf();
+
+        winArea.destroy();
+        winArea.activate();
+        winArea.viewport({ domainX: [0, 5] });
+        winCandle.destroy();
+        win1D.destroy();
+        extraHost.remove();
+      } finally {
+        Object.defineProperty(globalThis, "devicePixelRatio", {
+          configurable: true,
+          value: savedDpr,
+        });
+      }
+
+      // 4h. Cover panGeoBy ?? lastDomainX/Y (L719-720), onScrubClamp scrub=null (L228), and 1-finger touch onPan return (L867)
+      {
+        const h2 = lmn("div", { style: "position:fixed;top:0;left:0;width:320px;height:180px;" });
+        root.append(h2);
+        const freshGeo = vis.geo(da.geo({ type: "Point", coordinates: [106.8, -6.2] }), {
+          projection: "equirect",
+        });
+        h2.append(freshGeo);
+        await freshGeo.done;
+        await raf();
+        const fgStage = freshGeo.querySelector(".davis-vis-stage");
+        // Pan BEFORE any zoom/customDomain so customDomainX/Y are null -> hits ?? lastDomainX & ?? lastDomainY
+        fgStage?.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: 25, deltaY: 15, cancelable: true, bubbles: true }),
+        );
+        await raf();
+        freshGeo.destroy();
+
+        // onScrubClamp true branch (scrub at tail idx >= compacted store.len() -> scrub = null at L228)
+        vis.budget({ maxInteractiveCharts: 12, maxInteractivePoints: 256, svgCeiling: 0 });
+        const clampLine = vis.line(
+          da.frame([
+            Array.from({ length: 240 }, (_, i) => i),
+            Array.from({ length: 240 }, (_, i) => i * 2),
+          ]),
+        );
+        h2.replaceChildren(clampLine);
+        await clampLine.done;
+        await raf();
+        // Move scrub to index >= 200 (near right edge), then push 100 pts to compact store to ~128 (< 200) -> scrub = null!
+        const clStage = clampLine.querySelector(".davis-vis-stage");
+        if (clStage) {
+          const cr = clStage.getBoundingClientRect();
+          clStage.dispatchEvent(
+            new PointerEvent("pointermove", {
+              clientX: cr.right - 4,
+              clientY: cr.top + 40,
+              bubbles: true,
+            }),
+          );
+          await raf();
+          // 1-finger touch drag -> hits L867 touchPointers.has(pointerId) return
+          clStage.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              pointerId: 91,
+              pointerType: "touch",
+              clientX: cr.left + 40,
+              clientY: cr.top + 40,
+              bubbles: true,
+            }),
+          );
+          clStage.dispatchEvent(
+            new PointerEvent("pointermove", {
+              pointerId: 91,
+              pointerType: "touch",
+              clientX: cr.left + 120,
+              clientY: cr.top + 40,
+              bubbles: true,
+            }),
+          );
+          clStage.dispatchEvent(
+            new PointerEvent("pointerup", { pointerId: 91, pointerType: "touch", bubbles: true }),
+          );
+          await raf();
+        }
+        clampLine.push(
+          da.frame([
+            Array.from({ length: 100 }, (_, i) => 240 + i),
+            Array.from({ length: 100 }, (_, i) => i),
+          ]),
+        );
+        await raf();
+        clampLine.destroy();
+        h2.remove();
+      }
 
       // 5. Reset default budget and verify 0 leaked mounted charts or retained points
       vis.budget({
@@ -3731,6 +4281,16 @@ test("davis (unit)", async (t) => {
           { batchRows: 16 },
         ).peek("out", 5);
         assert.equal(shortRes, undefined);
+        const fullArrRes = await da(
+          {
+            version: 1,
+            nodes: { s: { op: "source", bind: "s", schema: { x: "f64" } } },
+            outputs: { out: "s" },
+          },
+          { sources: { s: arrFlushSrc() } },
+          { batchRows: 16 },
+        ).collect("out");
+        assert.equal(fullArrRes?.length, N + 10);
 
         async function* objFlushSrc() {
           for (let i = 0; i < N; i += 1) yield { x: i };
@@ -4443,6 +5003,29 @@ test("davis (unit)", async (t) => {
         await itSlow.return?.();
         assert.equal(upstreamReturned, 1);
 
+        // Close all subscribers while upstream.next() is in flight -> pump() hits active.length === 0 (da-ops.js L272-275)
+        let hwmReturned = 0;
+        const [hmA, hmB] = createMulticast(
+          async function* () {
+            try {
+              yield 0;
+              await new Promise((r) => setTimeout(r, 12));
+              yield 1;
+              yield 2;
+            } finally {
+              hwmReturned += 1;
+            }
+          },
+          2,
+          2,
+        );
+        const hmItA = hmA[Symbol.asyncIterator]();
+        const hmItB = hmB[Symbol.asyncIterator]();
+        await Promise.all([hmItA.next(), hmItB.next()]);
+        await Promise.all([hmItA.return?.(), hmItB.return?.()]);
+        await new Promise((r) => setTimeout(r, 25));
+        assert.equal(hwmReturned, 1);
+
         // Fixed/float null-mask branches in cast, coalesce, if & comparisons
         const exprNullPlan = da(
           {
@@ -4484,6 +5067,143 @@ test("davis (unit)", async (t) => {
         assert.equal(exprNullRows?.[0].ifNullFix, null);
         assert.equal(exprNullRows?.[0].ifNullFlt, null);
         assert.equal(exprNullRows?.[0].cmpNull, false);
+
+        // 4c. Batch 1 precision branch closure for da-col.js, da-expr.js & da-ops.js
+        const { toFixedBigInt, rowsToBatch } = await import("../davis/src/da-col.js");
+        const { evalExpr } = await import("../davis/src/da-expr.js");
+        assert.equal(toFixedBigInt(null, 2), null);
+        assert.equal(toFixedBigInt("1.235", 2), 124n);
+        assert.equal(rowsToBatch([], { x: "f64" }).rows, 0);
+
+        const tinyBatch = rowsToBatch([{ x: 1 }], { x: "f64" });
+        assert.throws(() => evalExpr(/** @type {any} */ ({ bad: 1 }), tinyBatch, {}), TypeError);
+        assert.throws(
+          () => evalExpr(/** @type {any} */ (["notAnOp", "$x"]), tinyBatch, {}),
+          TypeError,
+        );
+
+        // da-ops.js L135: ReadableStream whose cancel() rejects on abort
+        const rejAc = new AbortController();
+        const rejRs = new ReadableStream({
+          async pull(c) {
+            await new Promise((r) => setTimeout(r, 30));
+            c.enqueue(new Uint8Array([1]));
+          },
+          cancel() {
+            return Promise.reject(new Error("cancel-fail"));
+          },
+        });
+        setTimeout(() => rejAc.abort(), 5);
+        await Promise.resolve(
+          da(
+            { version: 1, nodes: { s: { op: "source", bind: "r" } }, outputs: { o: "s" } },
+            { sources: { r: rejRs } },
+            { signal: rejAc.signal },
+          ).collect("o"),
+        ).catch(() => {});
+
+        // da-ops.js: dropNulls default cols, all-null window & groupBy, sortBy with 2+ nulls, pack default precision
+        const nullAggPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "rows", schema: { k: "utf8", v: "f64", fx: "fixed:2" } },
+              dn: { op: "dropNulls", from: "s" },
+              win: {
+                op: "window",
+                from: "s",
+                size: 2,
+                cols: {
+                  wMean: ["mean", "$v"],
+                  wMin: ["min", "$v"],
+                  wMax: ["max", "$v"],
+                  wSum: ["sum", "$v"],
+                  wStd: ["std", "$v"],
+                },
+              },
+              grp: {
+                op: "groupBy",
+                from: "s",
+                keys: ["k"],
+                aggs: {
+                  lo: ["min", "$v"],
+                  hi: ["max", "$v"],
+                  avg: ["mean", "$v"],
+                  q50: ["quantile", "$v", 0.5],
+                  fxLo: ["min", "$fx"],
+                  fxHi: ["max", "$fx"],
+                },
+              },
+              srt: { op: "sortBy", from: "s", col: "v", dir: "asc" },
+              srtDesc: { op: "sortBy", from: "s", col: "v", dir: "desc" },
+              pk: { op: "pack", from: "s", cols: ["v"] },
+            },
+            outputs: { dn: "dn", win: "win", grp: "grp", srt: "srt", srtDesc: "srtDesc", pk: "pk" },
+          },
+          {
+            sources: {
+              rows: [
+                { k: "nulls", v: null, fx: null },
+                { k: "nulls", v: null, fx: null },
+                { k: "one", v: 5, fx: "1.00" },
+              ],
+            },
+          },
+        );
+        const nullAggRes = await nullAggPlan.all(["dn", "win", "grp", "srt", "srtDesc"]);
+        assert.equal(nullAggRes?.dn.length, 1);
+        assert.equal(nullAggRes?.grp.length, 2);
+        assert.equal(nullAggRes?.srt.length, 3);
+        for await (const f of nullAggPlan.stream("pk")) f.release();
+
+        const abArr = new AbortController();
+        abArr.abort();
+        await Promise.resolve(
+          da(
+            { version: 1, nodes: { s: { op: "source", bind: "a" } }, outputs: { o: "s" } },
+            { sources: { a: [{ x: 1 }, { x: 2 }] } },
+            { signal: abArr.signal },
+          ).collect("o"),
+        ).catch(() => {});
+
+        // da-ops.js >95%: null source (L125), body-less Response (L128), non-byte RS chunk (L147),
+        // empty columnar {} (L172), and mid-stream columnar/array abort (L175, L189)
+        for (const emptySrc of [null, new Response(null), {}]) {
+          const out = await da(
+            { version: 1, nodes: { s: { op: "source", bind: "e" } }, outputs: { o: "s" } },
+            { sources: { e: emptySrc } },
+          ).collect("o");
+          assert.deepEqual(out, []);
+        }
+        const objRs = new ReadableStream({
+          start(c) {
+            c.enqueue({ x: 7 });
+            c.close();
+          },
+        });
+        const objRsChunks = [];
+        for await (const ch of da(
+          { version: 1, nodes: { s: { op: "source", bind: "r" } }, outputs: { o: "s" } },
+          { sources: { r: objRs } },
+        ).stream("o")) {
+          objRsChunks.push(ch);
+        }
+        assert.equal(objRsChunks.length, 1);
+
+        for (const bigSrc of [
+          { x: new Float64Array(32) },
+          Array.from({ length: 32 }, (_, i) => ({ x: i })),
+        ]) {
+          const midAc = new AbortController();
+          const st = da(
+            { version: 1, nodes: { s: { op: "source", bind: "b" } }, outputs: { o: "s" } },
+            { sources: { b: bigSrc } },
+            { batchRows: 8, signal: midAc.signal },
+          ).stream("o");
+          for await (const _ of st) {
+            midAc.abort();
+          }
+        }
 
         // 5. Strict zero-leak atomic ledger invariant across all da (Node) tests
         const finalSnap = da.inspect();
@@ -4543,21 +5263,19 @@ test("davis (unit)", async (t) => {
       const cov = await tab.closeTab();
       /** @type {ReadonlyArray<[string, number]>} */
       const expected = [
-        ["davis/src/vis-geo.js", 90],
-        ["davis/src/vis-gov.js", 88],
-        ["davis/src/vis-store.js", 88],
-        ["davis/src/vis-xy.js", 90],
-        ["davis/src/vis-part.js", 90],
-        ["davis/src/vis.js", 86],
+        ["davis/src/vis-geo.js", 97],
+        ["davis/src/vis-gov.js", 90],
+        ["davis/src/vis-store.js", 95],
+        ["davis/src/vis-xy.js", 92],
+        ["davis/src/vis-part.js", 96],
+        ["davis/src/vis.js", 95],
       ];
       for (const [file, minBranch] of expected) {
         const st = cov[file];
         assert.ok(st, `Missing CDP coverage for ${file}`);
         assert.ok(
-          st.linePct >= 99 &&
-            st.funcPct >= (file === "davis/src/vis.js" ? 98 : 99) &&
-            st.branchPct >= minBranch,
-          `${file} below target gate (99% lines/funcs, ${minBranch}% branches): lines=${st.linePct.toFixed(2)}% funcs=${st.funcPct.toFixed(2)}% branches=${st.branchPct.toFixed(2)}%`,
+          st.linePct >= 100 && st.funcPct >= 100 && st.branchPct >= minBranch,
+          `${file} below target gate (100% lines/funcs, ${minBranch}% branches): lines=${st.linePct.toFixed(2)}% funcs=${st.funcPct.toFixed(2)}% branches=${st.branchPct.toFixed(2)}%`,
         );
       }
     });

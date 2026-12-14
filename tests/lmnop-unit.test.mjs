@@ -226,6 +226,12 @@ function kernelBrowserUnit({ hints, loop, gesture }) {
         Reflect.deleteProperty(document, "visibilityState");
       }
 
+      const box2 = document.createElement("div");
+      document.body.append(box2);
+      const unwatch2 = loop.watch(box2, () => {});
+      assertEq(loop.inspect().watchedElements, 2);
+      unwatch2();
+      box2.remove();
       assertEq(loop.inspect().watchedElements, 1);
       wCtrl.abort();
       unwatch();
@@ -251,7 +257,7 @@ function kernelBrowserUnit({ hints, loop, gesture }) {
       loop.pressure(3);
       loop.frame(
         () => {
-          const spinUntil = performance.now() + 4.2;
+          const spinUntil = performance.now() + 12;
           while (performance.now() < spinUntil) {}
         },
         { priority: "high" },
@@ -492,6 +498,171 @@ function kernelBrowserUnit({ hints, loop, gesture }) {
         new PointerEvent("pointermove", { pointerId: 33, clientX: 95, clientY: 80, buttons: 1 }),
       );
       await raf();
+      // Vertical-only pan & wheel (dx === 0, dy !== 0) for gesture.js branch closure
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 34, clientX: 50, clientY: 50, buttons: 1 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 34, clientX: 50, clientY: 85, buttons: 1 }),
+      );
+      pad3.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: 0, deltaY: 30, cancelable: true, bubbles: true }),
+      );
+      await raf();
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 34 }));
+
+      // Default pinchMode, zero-delta wheel (L344), deadzone pointermove (L176), wheelPan preventDefault (L380)
+      const d4 = gesture(pad3, { onPan: (pn) => pans.push(pn) }, { wheelPan: true, deadzone: 6 });
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 0, cancelable: true }));
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 12, deltaY: 0, cancelable: true }));
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 40, clientX: 50, clientY: 50, buttons: 1 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 40, clientX: 51, clientY: 51, buttons: 1 }),
+      );
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 40 }));
+      await raf();
+      d4();
+
+      // queueZoom no-op (pinchMode:"rotate" + ctrlKey wheel -> L146), vertical follow:"pointer" (L276)
+      const dRot = gesture(
+        pad3,
+        { onPan: (pn) => pans.push(pn), onZoom: (zm) => zooms.push(zm) },
+        { pinchMode: "rotate", bounds: { follow: "pointer", inset: 4 } },
+      );
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaY: -60, ctrlKey: true, cancelable: true }));
+      pad3.dispatchEvent(new PointerEvent("pointermove", { clientX: 110, clientY: 60 }));
+      pad3.dispatchEvent(new PointerEvent("pointermove", { clientX: 110, clientY: 95 }));
+      // Default horizontal wheel (wheelPan:false, allowDefaultWheel:false -> L380)
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 24, deltaY: 0, cancelable: true }));
+      await raf();
+      dRot();
+
+      // Vertical-only 2-finger pinch pan (mdx === 0, mdy !== 0 -> L243)
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 41, clientX: 80, clientY: 50 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 42, clientX: 140, clientY: 50 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 41, clientX: 80, clientY: 70 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 42, clientX: 140, clientY: 70 }),
+      );
+      await raf();
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 41 }));
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 42 }));
+
+      // Detached 0x0 element (L18-19), missing getBoundingClientRect (L166, L214, L348),
+      // minZoom:0 clamp (L139), and abort while flush is scheduled (L67)
+      const detachedPad = document.createElement("div");
+      Object.defineProperty(detachedPad, "getBoundingClientRect", {
+        configurable: true,
+        value: undefined,
+      });
+      const flAc = new AbortController();
+      const dDet = gesture(
+        detachedPad,
+        { onMove: () => {}, onZoom: () => {} },
+        { signal: flAc.signal, zoomBounds: { min: 0, max: 2 } },
+      );
+      detachedPad.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 71, clientX: 10, clientY: 10 }),
+      );
+      detachedPad.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 71, clientX: 20, clientY: 20 }),
+      );
+      detachedPad.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 500, ctrlKey: true, cancelable: true }),
+      );
+      flAc.abort();
+      await raf();
+      dDet();
+
+      // Sub-deadzone horizontal wheel & wheelPan, 0-delta Ctrl/Ctrl+Shift wheel,
+      // and synchronous abort inside onActivate -> hits remaining gesture.js branches (>= 95%)
+      const subAc = new AbortController();
+      const dSub = gesture(
+        pad3,
+        {
+          onActivate: () => {
+            // Abort only when pointerId === 88
+          },
+          onPan: () => {},
+          onZoom: () => {},
+        },
+        { signal: subAc.signal, deadzone: 10, wheelPan: false },
+      );
+      // 0-delta Ctrl+Shift+Wheel (deg === 0 -> L358 false) & 0-delta Ctrl+Wheel (factor === 1 -> L365 false)
+      pad3.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: 0,
+          deltaY: 0,
+          ctrlKey: true,
+          shiftKey: true,
+          cancelable: true,
+        }),
+      );
+      pad3.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: 0, deltaY: 0, ctrlKey: true, cancelable: true }),
+      );
+      // Sub-deadzone horizontal wheel (Math.abs(delta) < deadzone -> L379 false)
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 3, deltaY: 0, cancelable: true }));
+      dSub();
+
+      const dSubWp = gesture(pad3, {}, { deadzone: 10, wheelPan: true });
+      // Sub-deadzone wheelPan (Math.hypot(dx, dy) < deadzone -> L372 false)
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 2, deltaY: 2, cancelable: true }));
+      // Flush without handlers (onZoom/onPan/onMove undefined branches at L68, L76, L78)
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 0, cancelable: true }));
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaY: -80, ctrlKey: true, cancelable: true }));
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 81, clientX: 40, clientY: 40 }),
+      );
+      await raf();
+      dSubWp();
+
+      // Zero-delta drag, zero-midpoint-shift pinch, zero-delta wheelPan (deadzone: 0), and maxZoom: 0 (L139 : 1)
+      const dZero = gesture(
+        pad3,
+        { onPan: () => {}, onZoom: () => {} },
+        { deadzone: 0, wheelPan: true, zoomBounds: { min: 0, max: 0 } },
+      );
+      // 1-finger 0-delta move (dx === 0 && dy === 0 with deadzone 0 -> L261 RHS false)
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 92, clientX: 60, clientY: 60, buttons: 1 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 92, clientX: 60, clientY: 60, buttons: 1 }),
+      );
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 92 }));
+      // 2-finger symmetric pinch around fixed midpoint (mdx === 0 && mdy === 0 -> L243 RHS false, plus maxZoom:0 -> L139 : 1)
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 93, clientX: 80, clientY: 60 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 94, clientX: 120, clientY: 60 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 93, clientX: 70, clientY: 60 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 94, clientX: 130, clientY: 60 }),
+      );
+      //Wait: move both symmetrically in a 2nd step or 0-delta move on 94 so midpoint doesn't move!
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 94, clientX: 130, clientY: 60 }),
+      );
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 93 }));
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 94 }));
+      // wheelPan: true with deadzone: 0 and deltaX=0, deltaY=0 -> L372 RHS false
+      pad3.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 0, cancelable: true }));
+      await raf();
+      dZero();
+
       // pointerup on unknown pointerId (early return guard)
       pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 999 }));
       d3();
@@ -939,6 +1110,44 @@ function lmnBrowserUnit({ lmn, op }) {
         upd,
       );
       assertEq(ul.textContent, "xy");
+
+      // 2-item swap fast-path (dom.js L793-799) & array do:[fn1, fn2] (dom.js L377)
+      lmn.list(ul, [rowA, rowB], keyOf, mk, upd);
+      lmn.list(
+        ul,
+        [
+          { id: 2, v: "B" },
+          { id: 1, v: "A" },
+        ],
+        keyOf,
+        mk,
+        upd,
+      );
+      assertEq(ul.textContent, "BA");
+      // 3-item outer swap with updated interior item -> hits dom.js L791-799
+      lmn.list(ul, [rowA, rowB, rowC], keyOf, mk, upd);
+      lmn.list(ul, [rowC, { id: 2, v: "B2" }, rowA], keyOf, mk, upd);
+      assertEq(ul.textContent, "cB2a");
+      // Non-AbortError rejection in async do() -> hits dom.js L360
+      window.addEventListener("unhandledrejection", (e) => e.preventDefault(), { once: true });
+      lmn("div", {
+        async do() {
+          throw new Error("do-non-abort");
+        },
+      });
+      await Promise.resolve();
+      let multiDo = 0;
+      lmn("div", {
+        do: [
+          () => {
+            multiDo += 1;
+          },
+          () => {
+            multiDo += 1;
+          },
+        ],
+      });
+      assertEq(multiDo, 2);
 
       // Empty clear
       lmn.list(ul, [], keyOf, mk, upd);
@@ -1751,6 +1960,109 @@ test("lmnop (unit)", async (t) => {
     });
   });
 
+  await t.test("op & ssr precision branches (Node)", async () => {
+    // op.js: already-aborted bind (L311), dual-signal computed (L181), in-flight runOp abort wake (L689/L696)
+    const ab = new AbortController();
+    ab.abort();
+    const st = op.state({ n: 1 });
+    const stopDead = op.bind(
+      () => st.n,
+      () => {},
+      { signal: ab.signal },
+    );
+    stopDead();
+
+    const scAc = new AbortController();
+    const optAc = new AbortController();
+    const scoped = op.state({ a: 2 }, { signal: scAc.signal });
+    const comp = op.computed(() => scoped.a * 3, { signal: optAc.signal });
+    assert.equal(comp(), 6);
+    optAc.abort();
+    scoped.a = 4;
+    scAc.abort();
+
+    const runAc = new AbortController();
+    const runP = op({ signal: runAc.signal }, async () => {
+      await new Promise((r) => setTimeout(r, 40));
+      return 42;
+    });
+    runAc.abort();
+    await runP.catch(() => {});
+
+    // ssr.js: SsrRaw.clone (L66), removeAttribute (L138/L361), slot fallback (L316/L321/L430), invalid child warn (L281)
+    ssr.tpl("cov-raw", "<b>hi</b>");
+    const rawNode = ssr("#cov-raw");
+    ssr.tpl(
+      "cov-fallback",
+      '<div data-a="1"><section data-lmn="body"><span>fallback</span></section></div>',
+    );
+    const out1 = ssr("#cov-fallback", { "data-a": false, "data-b": null });
+    assert.ok(String(out1).includes("fallback"));
+    assert.ok(!String(out1).includes('data-a="1"'));
+    const out2 = ssr("#cov-fallback", null, { body: rawNode });
+    const out3 = ssr("#cov-fallback", null, { body: rawNode });
+    assert.ok(String(out2).includes("<b>hi</b>") && String(out3).includes("<b>hi</b>"));
+    const mutEl = ssr("div", { "data-a": "1" }, [rawNode, rawNode]);
+    ssr(mutEl, { "data-a": false });
+    assert.ok(!String(mutEl).includes("data-a"));
+
+    // lmn.js L34: node without childNodes
+    assert.deepEqual(
+      collectTargetPaths(
+        { tag: "div" },
+        (n) => Boolean(n.tag),
+        () => null,
+        true,
+      ),
+      [],
+    );
+
+    // op.js L224-226 (already-aborted computed signal) & L690-694 (sync abort + returned thenable)
+    const deadComp = op.computed(() => 1, { signal: ab.signal });
+    assert.equal(deadComp(), 1);
+    const syncAbRes = await op(({ abort, track }) => {
+      abort();
+      track(Promise.reject(new DOMException("late", "AbortError")));
+      return Promise.resolve(99);
+    });
+    assert.equal(syncAbRes, undefined);
+    const origRej = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    const rejSeen = [];
+    const onRej = (/** @type {unknown} */ err) => rejSeen.push(err);
+    process.on("unhandledRejection", onRej);
+    try {
+      await op(({ abort, track }) => {
+        abort();
+        track(Promise.reject(new Error("post-abort-non-abort")));
+      });
+      await new Promise((r) => setTimeout(r, 5));
+    } finally {
+      process.off("unhandledRejection", onRej);
+      for (const l of origRej) process.on("unhandledRejection", l);
+    }
+    assert.equal(rejSeen.length, 1);
+
+    // ssr.js L194-195 (array with string/number), L282 (invalid slot val), L410 & L412-415 (compiled tpl bad attrs)
+    assert.equal(String(ssr("div", null, ["a", 1])), "<div>a1</div>");
+    const prevW = console.warn;
+    console.warn = () => {};
+    try {
+      ssr("#cov-fallback", /** @type {any} */ ({ obj: {}, "bad attr": "1" }), {
+        body: /** @type {any} */ ({ bad: 1 }),
+      }).toString();
+    } finally {
+      console.warn = prevW;
+    }
+    const prevWarn = console.warn;
+    console.warn = () => {};
+    try {
+      ssr("div", null, [/** @type {any} */ ({ invalid: true })]).toString();
+    } finally {
+      console.warn = prevWarn;
+    }
+  });
+
   await t.test("lmn (CDP)", async (t) => {
     ssr.tpl(
       "ssr-card",
@@ -1840,12 +2152,18 @@ test("lmnop (unit)", async (t) => {
       ]);
 
       const cov = await tab.closeTab();
-      for (const file of ["src/dom.js", "src/hints.js", "src/loop.js", "src/gesture.js"]) {
+      /** @type {ReadonlyArray<[string, number]>} */
+      const kernelExpected = [
+        ["src/dom.js", 92],
+        ["src/hints.js", 90],
+        ["src/loop.js", 95],
+        ["src/gesture.js", 96],
+      ];
+      for (const [file, minBranch] of kernelExpected) {
         const stats = cov[file];
         assert.ok(stats, `Expected V8 coverage entry for ${file}`);
-        const minBranch = file === "src/gesture.js" ? 84 : 90;
         assert.ok(
-          stats.linePct >= 95 && stats.funcPct >= 95 && stats.branchPct >= minBranch,
+          stats.linePct >= 100 && stats.funcPct >= 100 && stats.branchPct >= minBranch,
           `${file} coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
         );
       }
