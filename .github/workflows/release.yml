@@ -137,6 +137,7 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           ASSETS=(dist/*.min.js dist/*.min.js.map dist/*.min.css dist/*.min.css.map dist/*.d.ts dist/SHA256SUMS.txt)
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
