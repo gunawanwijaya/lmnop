@@ -1,4 +1,4 @@
-# davis (`da` + `vis`)
+# <img src="../assets/davis-icon.svg" width="28" height="28" valign="middle" alt=""> davis (`da` + `vis`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Data%20%26%20Vis-3178C6)](../README.md)
 [![Brotli](https://img.shields.io/badge/brotli-11.43KB%20da%20%7C%2018.44KB%20vis%20%7C%2028.99KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)

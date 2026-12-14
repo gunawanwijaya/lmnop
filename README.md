@@ -1,4 +1,4 @@
-# lmnop
+# <img src="./assets/lmnop-icon.svg" width="28" height="28" valign="middle" alt=""> lmnop
 
 [![CI](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml/badge.svg)](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
@@ -489,7 +489,7 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/da` (`davis/src/da.js`)         | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,106 B` |  `<= 54,000 B` |
 | `lmnop/vis` (`davis/src/vis.js`)       | `58,041 B` | `20,831 B` | **`18,438 B`** | `236,774 B` |  `<= 66,000 B` |
 | `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,172 B`** |   `9,800 B` |   `<= 2,000 B` |
-| `davis.css` (`davis/styles/davis.css`) |  `2,588 B` |  `1,060 B` |    **`900 B`** |   `5,550 B` |   `<= 2,000 B` |
+| `davis.css` (`davis/styles/davis.css`) |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,621 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
 
 ### 2. Standalone `op` Reactivity & Concurrency (`bench-lmnop-op.md`)

@@ -335,10 +335,20 @@ section[data-pane] da-vis {
   }
 
   .ex-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
     font-weight: 700;
     color: var(--ink);
     text-decoration: none;
     margin-right: 0.4rem;
+  }
+
+  .ex-brand-icon {
+    width: 20px;
+    height: 20px;
+    display: block;
+    flex-shrink: 0;
   }
 
   .ex-links {
@@ -422,6 +432,115 @@ section[data-pane] da-vis {
 }
 
 /* Per-example scoped layouts */
+@scope ([data-page="index"]) {
+  .suite-toolbar {
+    padding: 0.65rem 0.85rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .suite-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+
+  .suite-ctrl input[type="range"] {
+    width: 78px;
+    padding: 0;
+    accent-color: var(--accent);
+  }
+
+  lay-ar {
+    --lay-lane-min: 340px;
+    --lay-gap: 0.9rem;
+  }
+
+  lay-ar[data-tiled="true"] {
+    min-height: 680px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+
+  lay-ar[data-tiled="true"] > section[data-pane] {
+    background: var(--panel);
+    padding: 0.85rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    overflow: auto;
+  }
+
+  .pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .pane-tools {
+    display: inline-flex;
+    gap: 0.25rem;
+  }
+
+  .pane-tools button {
+    padding: 0.14rem 0.42rem;
+    font-size: 0.72rem;
+    border-radius: 5px;
+  }
+
+  .duo-vis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 0.6rem;
+  }
+
+  .event-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.32rem;
+  }
+
+  .event-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.32rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font:
+      11.5px ui-monospace,
+      monospace;
+  }
+
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .chip {
+    padding: 0.16rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font:
+      11px ui-monospace,
+      monospace;
+  }
+
+  .chip[data-ok="true"] {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+}
 @scope ([data-page="lmnop-lmn"]) {
   .todo-input {
     flex: 1;

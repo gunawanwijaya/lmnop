@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>davis</title>
+  <style>
+  .bar {
+    fill: #bae6fd;
+  }
+  .bar-dn {
+    fill: #fecaca;
+  }
+  .up {
+    stroke: #059669;
+    fill: none;
+  }
+  .dn {
+    stroke: #dc2626;
+    fill: none;
+  }
+  .pt-up {
+    fill: #059669;
+  }
+  .pt-dn {
+    fill: #dc2626;
+  }
+  .pt-hi {
+    fill: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    .bar {
+      fill: #1e3a5f;
+    }
+    .bar-dn {
+      fill: #451a24;
+    }
+    .up {
+      stroke: #34d399;
+    }
+    .dn {
+      stroke: #f87171;
+    }
+    .pt-up {
+      fill: #34d399;
+    }
+    .pt-dn {
+      fill: #f87171;
+    }
+    .pt-hi {
+      fill: #fbbf24;
+    }
+  }
+  </style>
+  <rect class="bar" x="2" y="21" width="5" height="9" rx="1" />
+  <rect class="bar" x="9.6" y="13" width="5" height="17" rx="1" />
+  <rect class="bar-dn" x="17.3" y="18" width="5" height="12" rx="1" />
+  <rect class="bar" x="25" y="7" width="5" height="23" rx="1" />
+  <line class="up" x1="4.5" y1="21" x2="12.1" y2="12" stroke-width="2.8" stroke-linecap="butt" />
+  <line class="dn" x1="12.1" y1="12" x2="19.8" y2="18.5" stroke-width="2.8" stroke-linecap="butt" />
+  <line
+    class="up"
+    x1="19.8"
+    y1="18.5"
+    x2="27.5"
+    y2="6.5"
+    stroke-width="2.8"
+    stroke-linecap="butt"
+  />
+  <circle class="pt-up" cx="4.5" cy="21" r="2.6" />
+  <circle class="pt-up" cx="12.1" cy="12" r="2.6" />
+  <circle class="pt-dn" cx="19.8" cy="18.5" r="2.6" />
+  <circle class="pt-hi" cx="27.5" cy="6.5" r="3" />
+</svg>

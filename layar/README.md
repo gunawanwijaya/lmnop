@@ -1,4 +1,4 @@
-# layar (`lay` + `ar`)
+# <img src="../assets/layar-icon.svg" width="28" height="28" valign="middle" alt=""> layar (`lay` + `ar`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Spatial%20Stage-3178C6)](../README.md)
 [![Brotli](https://img.shields.io/badge/brotli-9.18KB%20lay%20%7C%201.94KB%20ar%20%7C%2010.82KB%20layar-brightgreen)](#benchmarks-coverage--bundle-budgets)

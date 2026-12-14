@@ -121,9 +121,44 @@ const ICONS = {
 
 const rawFile = location.pathname.split("/").pop() || "index.html";
 const current = PAGES.find((p) => p.file === rawFile) ?? PAGES[0];
+const suiteKey = current.slug.startsWith("layar-")
+  ? "layar"
+  : current.slug.startsWith("davis-")
+    ? "davis"
+    : "lmnop";
+const iconFile = `../assets/${suiteKey}-icon.svg`;
+/** @type {string | null} */
+let rawIconSvg = null;
+
+/**
+ * Morph the static tab favicon SVG colors when the user overrides Light / Dark theme in-page.
+ * @param {string} mode
+ */
+const syncFaviconTheme = async (mode) => {
+  const link = /** @type {HTMLLinkElement | null} */ (document.getElementById("ex-favicon"));
+  if (!link) return;
+  if (mode === "system") {
+    link.href = iconFile;
+    return;
+  }
+  try {
+    if (!rawIconSvg) {
+      const res = await fetch(iconFile);
+      if (!res.ok) return;
+      rawIconSvg = await res.text();
+    }
+    const themed =
+      mode === "dark"
+        ? rawIconSvg.replace("@media (prefers-color-scheme: dark)", "@media all")
+        : rawIconSvg.replace("@media (prefers-color-scheme: dark)", "@media not all");
+    link.href = `data:image/svg+xml;utf8,${encodeURIComponent(themed)}`;
+  } catch {}
+};
+
 const applyTheme = (/** @type {string} */ mode) => {
   document.documentElement.dataset.theme = mode;
   document.body.dataset.theme = mode;
+  void syncFaviconTheme(mode);
 };
 const saved = localStorage.getItem("lmnop-theme") || "system";
 
@@ -133,7 +168,10 @@ document.title = current.title;
 
 const header = lmn("header", { class: "ex-chrome" }, [
   lmn("nav", { class: "ex-nav" }, [
-    lmn("a", { class: "ex-brand", href: "./index.html" }, "lmnop v0.5.0"),
+    lmn("a", { class: "ex-brand", href: "./index.html" }, [
+      lmn("img", { class: "ex-brand-icon", src: iconFile, alt: "" }),
+      "lmnop v0.5.0",
+    ]),
     lmn(
       "div",
       { class: "ex-links" },

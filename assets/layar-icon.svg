@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>layar</title>
+  <style>
+  .pane {
+    fill: #cbd5e1;
+  }
+  .pane-hi {
+    fill: #e0f2fe;
+  }
+  .sash {
+    stroke: #0284c7;
+    fill: none;
+  }
+  .live {
+    fill: #059669;
+  }
+  @media (prefers-color-scheme: dark) {
+    .pane {
+      fill: #1e293b;
+    }
+    .pane-hi {
+      fill: #0f2942;
+    }
+    .sash {
+      stroke: #38bdf8;
+    }
+    .live {
+      fill: #34d399;
+    }
+  }
+  </style>
+  <rect class="pane" x="1" y="1" width="11" height="30" />
+  <rect class="pane-hi" x="14" y="1" width="17" height="14" />
+  <rect class="pane" x="14" y="17" width="17" height="14" />
+  <path class="sash" d="M13 1v30M13 16h18" stroke-width="2.5" stroke-linecap="butt" />
+  <rect class="live" x="24" y="5" width="4" height="4" />
+</svg>

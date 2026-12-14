@@ -4,191 +4,935 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>lmnop — Full Suite Showcase (lmnop + layar + davis)</title>
+    <link id="ex-favicon" rel="icon" type="image/svg+xml" href="../assets/lmnop-icon.svg">
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
   <body>
     <main>
-      <div class="bar">
-        <span class="meta"
-          >Live combined stage: <code>lmn</code> + <code>op</code> + <code>ssr</code> +
-          <code>hints</code> + <code>loop</code> + <code>gesture</code> +
-          <code>lay</code> + <code>ar</code> + <code>da</code> + <code>vis</code></span
-        >
-        <select id="region" class="push-end">
-          <option value="id-jkt">id-jkt</option>
-          <option value="sg-sin">sg-sin</option>
-          <option value="us-sjc">us-sjc</option>
+      <div id="suite-hud" class="hud"></div>
+
+      <div class="bar suite-toolbar">
+        <select id="sel-view" aria-label="Stage View">
+          <option value="lanes">View: lanes (CSS Grid-Lanes / Masonry)</option>
+          <option value="workbench">View: workbench (Flat-DOM Split Sashes)</option>
+          <option value="executive">View: executive (Geo + SLA Triage)</option>
         </select>
-        <button id="refresh" type="button">Refresh Stage</button>
+
+        <select id="sel-region" aria-label="Active Region">
+          <option value="id-jkt">Region: id-jkt (Jakarta)</option>
+          <option value="sg-sin">Region: sg-sin (Singapore)</option>
+          <option value="us-sjc">Region: us-sjc (San Jose)</option>
+        </select>
+
+        <label class="suite-ctrl">
+          ar.limit
+          <input id="rng-limit" type="range" min="1" max="8" value="4">
+          <strong id="lbl-limit">4</strong>
+        </label>
+
+        <select id="sel-pressure" aria-label="Adaptive Pressure Tier">
+          <option value="0">Pressure 0 (Nominal 8ms)</option>
+          <option value="1">Pressure 1 (DPR=1 Canvas)</option>
+          <option value="2">Pressure 2 (30fps + 2x ar)</option>
+          <option value="3">Pressure 3 (Defer low + 4x ar)</option>
+        </select>
+
+        <button id="btn-burst" class="primary" type="button">⚡ Burst Stream</button>
+        <button id="btn-undo" type="button" title="Undo split layout">↶</button>
+        <button id="btn-redo" type="button" title="Redo split layout">↷</button>
+        <button id="btn-reset" type="button" title="Reset split ratios">↺</button>
+        <button id="btn-refresh" class="push-end" type="button">↻ Refresh All</button>
       </div>
 
       <div id="stage-mount"></div>
     </main>
 
+    <svg hidden aria-hidden="true">
+      <symbol id="icon-pulse" viewBox="0 0 16 16">
+        <path
+          d="M1 8h3l2-5 4 10 2-5h3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+    </svg>
+
+    <template id="tpl-event-row">
+      <li class="event-row">
+        <span data-lmn="msg"></span>
+        <strong data-lmn="val"></strong>
+      </li>
+    </template>
+
     <script type="module">
-    import { da, vis } from "../davis/src/davis.js";
+    import { da } from "../davis/src/da.js";
+    import { vis } from "../davis/src/vis.js";
+    import { createTileUnderlay } from "../extensions/davis/geo.js";
+    import { governPressure } from "../extensions/davis/rum.js";
     import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
     import urlSync from "../extensions/layar/url.js";
-    import { ar, lay } from "../layar/src/layar.js";
-    import { lmn, loop, ssr } from "../src/lmnop.js";
+    import { ar } from "../layar/src/ar.js";
+    import { lay } from "../layar/src/lay.js";
+    import { lmn } from "../src/dom.js";
+    import { hints } from "../src/hints.js";
+    import { loop } from "../src/loop.js";
+    import { op } from "../src/op.js";
+    import { ssr } from "../src/ssr.js";
+    import { compose, on } from "./index.js";
 
-    ar.limit(4);
+    // Region metadata driving da() joins, vis.geo() camera fly-to, and ar() feeds
+    const REGIONS = {
+      "id-jkt": {
+        name: "Jakarta Edge",
+        lon: 106.8294,
+        lat: -6.1862,
+        domainX: [94, 120],
+        domainY: [-11, 7],
+        baseLat: 14.2,
+        slaFixed: "18.50",
+        shares: [62, 18, 11, 5, 4],
+      },
+      "sg-sin": {
+        name: "Singapore Core",
+        lon: 103.8198,
+        lat: 1.3521,
+        domainX: [95, 115],
+        domainY: [-7, 9],
+        baseLat: 9.6,
+        slaFixed: "12.00",
+        shares: [48, 26, 16, 6, 4],
+      },
+      "us-sjc": {
+        name: "San Jose West",
+        lon: -121.8863,
+        lat: 37.3382,
+        domainX: [-132, -110],
+        domainY: [30, 45],
+        baseLat: 21.4,
+        slaFixed: "25.00",
+        shares: [34, 38, 19, 5, 4],
+      },
+    };
 
-    // Pre-render an SSR summary badge (zero DOM) to hydrate inside the `ssrPane`
-    const ssrBadgeHtml = String(
-      ssr("div", { id: "suite-ssr-badge", "data-ssr": true }, [
-        ssr("strong", { "data-lmn": "label" }, "SSR Ready"),
-        " · ",
-        ssr("span", { "data-lmn": "region" }, "id-jkt"),
-      ]),
+    const GEO_FEATURES = da.geo(
+      {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: { name: "SE Asia Mesh Corridor", load: 91 },
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [98.5, 4.2],
+                  [114.2, -5.5],
+                  [113.8, -8.7],
+                  [98.2, 1.4],
+                  [98.5, 4.2],
+                ],
+              ],
+            },
+          },
+          {
+            type: "Feature",
+            properties: { name: "id-jkt · Jakarta POP", load: 96 },
+            geometry: { type: "Point", coordinates: [106.8294, -6.1862] },
+          },
+          {
+            type: "Feature",
+            properties: { name: "sg-sin · Singapore POP", load: 84 },
+            geometry: { type: "Point", coordinates: [103.8198, 1.3521] },
+          },
+          {
+            type: "Feature",
+            properties: { name: "us-sjc · San Jose POP", load: 78 },
+            geometry: { type: "Point", coordinates: [-121.8863, 37.3382] },
+          },
+        ],
+      },
+      { prop: "load", labelProp: "name" },
     );
+
+    // Zero-DOM SSR blueprint + progressive ssr.stream() summary hydrated in Pane 1
+    ssr.tpl(
+      "suite-ssr-banner",
+      '<template><div class="event-row"><span data-lmn="title"></span><strong data-lmn="region"></strong></div></template>',
+    );
+    const ssrBannerHtml = String(
+      ssr(
+        "#suite-ssr-banner",
+        { id: "suite-hydrated-banner", "data-ssr": true },
+        {
+          title: "0-JSON SSR Hydrated Banner <img src=x onerror=alert(1)>",
+          region: "id-jkt",
+        },
+      ),
+    );
+
+    // Shared cross-chart timeline cursor linking Pane 2 (vis.area) & Pane 3 (vis.candle)
+    const timelineCursor = vis.syncCursor();
+
+    vis.budget({
+      maxTotalPoints: 10_000_000,
+      maxInteractiveCharts: 12,
+      maxInteractivePoints: 512,
+      passivePoints: 256,
+      svgCeiling: 512,
+      frameBudgetMs: 8,
+    });
 
     /** @type {import("../layar/src/layar.d.ts").Stage<any> | null} */
     let stageRef = null;
+    /** @type {{ stop: () => void } | null} */
+    let rumGov = null;
+
+    /**
+     * Render window chrome buttons (dock grip, pin, zoom) using built-in lay.icon() SVGs.
+     * @param {import("../layar/src/layar.d.ts").PaneContext} ctx
+     * @param {string} title
+     */
+    const makePaneHeader = (ctx, title) =>
+      ctx.lmn("div", { class: "pane-head" }, [
+        ctx.lmn("strong", null, [ctx.lmn("#icon-pulse", { width: 13, height: 13 }), " ", title]),
+        ctx.lmn("div", { class: "pane-tools" }, [
+          ctx.lmn(
+            "button",
+            {
+              type: "button",
+              "data-lay-action": "dock",
+              title: "Drag onto another pane edge to split or center to swap (workbench view)",
+              do: on("pointerdown", (ev) => ctx.dock(/** @type {PointerEvent} */ (ev)), {
+                signal: ctx.signal,
+              }),
+            },
+            [lay.icon("dock")],
+          ),
+          ctx.lmn(
+            "button",
+            {
+              type: "button",
+              "data-lay-action": "pin",
+              title: "Pin / unpin fixed track size",
+              do: on("click", () => ctx.pin(), { signal: ctx.signal }),
+            },
+            [lay.icon("pin")],
+          ),
+          ctx.lmn(
+            "button",
+            {
+              type: "button",
+              title: "Toggle pane zoom",
+              do: on("click", () => ctx.zoom(), { signal: ctx.signal }),
+            },
+            [lay.icon("zoom")],
+          ),
+        ]),
+      ]);
+
+    // Declarative da() DAG for Pane 2: filter -> fixed:2 assign -> window + groupBy + left join -> pack
+    const CORRIDOR_PLAN = {
+      version: 1,
+      params: { floorMs: 2 },
+      nodes: {
+        raw: {
+          op: "source",
+          bind: "samples",
+          schema: { t: "f64", bucket: "utf8", ms: "fixed:2", fMs: "f64" },
+        },
+        targets: {
+          op: "source",
+          bind: "slaTargets",
+          schema: { bucket: "utf8", sla: "fixed:2", tier: "utf8" },
+        },
+        clean: { op: "filter", from: "raw", where: ["gte", "$fMs", { $param: "floorMs" }] },
+        rolling: {
+          op: "window",
+          from: "clean",
+          size: 10,
+          step: 1,
+          cols: { lo: ["min", "$fMs"], hi: ["max", "$fMs"] },
+        },
+        packed: { op: "pack", from: "rolling", cols: ["t", "lo", "hi"], precision: "f32" },
+        grouped: {
+          op: "groupBy",
+          from: "clean",
+          keys: ["bucket"],
+          ordered: true,
+          aggs: { n: ["count", "$ms"], pMax: ["max", "$ms"], pMean: ["mean", "$ms"] },
+        },
+        joined: {
+          op: "join",
+          from: "grouped",
+          right: "targets",
+          on: "bucket",
+          how: "left",
+        },
+      },
+      outputs: {
+        corridor: "packed",
+        summary: "joined",
+      },
+    };
 
     const stage = lay(
       {
         views: {
-          suite: {
-            pill: { index: 0, showTick: true },
-            ssrPane: { index: 1 },
-            chart: { index: 2 },
-            telemetry: { index: 3 },
-            loopPane: { index: 4 },
+          // 1. Progressive CSS Grid-Lanes / Masonry view (Safari 26.4 native / 4px RO polyfill)
+          lanes: {
+            gateway: { index: 0, showTick: true },
+            corridor: { index: 1 },
+            candles: { index: 2 },
+            geoRadar: { index: 3 },
+            mixAndGrid: { index: 4 },
+            governor: { index: 5 },
+          },
+          // 2. Flat-DOM interactive binary split workbench (drag sashes, dock, pin, zoom, undo/redo)
+          workbench: {
+            gateway: { index: 0, size: "290px", showTick: true },
+            corridor: { index: 1, split: "right", of: "gateway", ratio: 0.26, min: 220 },
+            candles: { index: 2, split: "right", of: "corridor", ratio: 0.5, min: 220 },
+            geoRadar: { index: 3, split: "down", of: "corridor", ratio: 0.5, min: 190 },
+            mixAndGrid: { index: 4, split: "down", of: "candles", ratio: 0.5, min: 190 },
+            governor: { index: 5, split: "down", of: "gateway", ratio: 0.52, min: 190 },
+          },
+          // 3. Executive triage view (surviving panes preserve state, DOM & active streams!)
+          executive: {
+            gateway: { index: 0, size: "300px", showTick: false },
+            geoRadar: { index: 1, split: "right", of: "gateway", ratio: 0.28, min: 260 },
+            corridor: { index: 2, split: "down", of: "geoRadar", ratio: 0.52, min: 190 },
           },
         },
         panes: {
-          // 1. layar remote dangling extension
-          pill: {
-            mount: heartbeatPill,
-            state: { service: "id-jkt", up: true, rps: 120 },
-          },
-          // 2. ssr -> lmn hydration + op reactive bind
-          ssrPane: {
-            mount: ({ lmn, scope, bind }) => {
-              const badge = lmn(ssrBadgeHtml);
-              lmn(badge, {
+          // PANE 1: Heartbeat extension + 0-JSON SSR hydration + keyed lmn.list() activity feed
+          gateway: {
+            state: {
+              service: "id-jkt",
+              up: true,
+              rps: 142.8,
+              events: [
+                { id: 3, msg: "id-jkt · TLS 1.3 edge handshake", val: "14.2 ms" },
+                { id: 2, msg: "id-jkt · QRIS settlement batch", val: "Rp 18.4M" },
+                { id: 1, msg: "id-jkt · cold boot hydrated", val: "0 leaks" },
+              ],
+            },
+            mount: (ctx) => {
+              const { lmn: h, state, scope, bind, signal } = ctx;
+              const pillEl = heartbeatPill(ctx);
+
+              // Hydrate SSR banner in-place without JSON payload (consumes data-lmn)
+              const hydratedBanner = h(ssrBannerHtml);
+              h(hydratedBanner, {
                 "data-hydrated": true,
-                do(_el, { label, region }) {
-                  lmn(label, null, "Hydrated via lmn()");
+                do(_el, { title, region }) {
+                  h(title, null, "SSR -> lmn() Hydrated Slot");
                   bind(
                     () => scope.region,
-                    (r) => lmn(region, null, String(r)),
+                    (r) => {
+                      const info =
+                        REGIONS[/** @type {keyof typeof REGIONS} */ (r)] ?? REGIONS["id-jkt"];
+                      h(region, null, `${r} (${info.name})`);
+                    },
                   );
                 },
               });
-              return lmn("div", null, [badge, lmn("pre", null, ssrBadgeHtml)]);
-            },
-          },
-          // 3. davis: da() streaming DAG -> vis.area()
-          chart: {
-            mount: ({ lmn, scope, bind }) => {
-              const host = lmn("div");
+
+              // Stream an async SSR snippet via ssr.stream() on demand
+              const streamPre = h("pre", null, `SSR source: ${ssrBannerHtml}`);
+              const eventList = h("ul", { class: "event-list" });
               bind(() => {
-                const seed = scope.region === "id-jkt" ? 1 : scope.region === "sg-sin" ? 2 : 3;
-                const rows = Array.from({ length: 180 }, (_, i) => ({
-                  t: i,
-                  v: 40 + seed * 15 + Math.sin(i * 0.1 + seed) * 18,
-                }));
-                const plan = da(
-                  {
-                    version: 1,
-                    nodes: {
-                      s: { op: "source", bind: "rows" },
-                      w: {
-                        op: "window",
-                        from: "s",
-                        size: 12,
-                        step: 1,
-                        cols: { lo: ["min", "$v"], hi: ["max", "$v"] },
+                h.list(
+                  eventList,
+                  state.events,
+                  (ev) => ev.id,
+                  (ev) =>
+                    h("#tpl-event-row", {
+                      do(_row, { msg, val }) {
+                        h(msg, null, ev.msg);
+                        h(val, null, ev.val);
                       },
-                      p: { op: "pack", from: "w", cols: ["t", "lo", "hi"] },
-                    },
-                    outputs: { out: "p" },
+                    }),
+                  (row, ev) => {
+                    const strong = row.querySelector("strong");
+                    if (strong) strong.textContent = ev.val;
                   },
-                  { sources: { rows } },
-                );
-                host.replaceChildren(
-                  vis.area(plan.stream("out"), { label: `da -> vis.area (${scope.region})` }),
                 );
               });
-              return host;
+
+              return h("div", null, [
+                makePaneHeader(ctx, "1. Edge Gateway (ar + ssr + lmn.list)"),
+                pillEl,
+                hydratedBanner,
+                eventList,
+                h("div", { class: "bar" }, [
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      do: on(
+                        "click",
+                        () => {
+                          state.events = [...state.events].reverse();
+                        },
+                        { signal },
+                      ),
+                    },
+                    "Reverse (LIS)",
+                  ),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      do: on(
+                        "click",
+                        async () => {
+                          await op({ key: "suite-ssr-stream", signal }, async () => {
+                            let buf = "";
+                            for await (const chunk of ssr.stream(
+                              (async function* () {
+                                yield ssr("span", { class: "tag" }, `[${scope.region}]`);
+                                await new Promise((r) => setTimeout(r, 40));
+                                yield ssr("em", null, ` tick #${ctx.status.tick} streamed`);
+                              })(),
+                            )) {
+                              buf += chunk;
+                            }
+                            streamPre.textContent = `ssr.stream() -> ${buf}`;
+                          });
+                        },
+                        { signal },
+                      ),
+                    },
+                    "Run ssr.stream()",
+                  ),
+                ]),
+                streamPre,
+              ]);
             },
           },
-          // 4. davis: vis self-telemetry stream
-          telemetry: {
-            mount: ({ signal }) =>
-              vis.line(vis.stream({ metric: "points", signal }), {
-                label: "vis.stream (points retained)",
-                windowX: 25,
-              }),
-          },
-          // 5. kernel: loop pressure broadcast + frame inspect + live announcer
-          loopPane: {
-            mount: ({ lmn }) => {
-              const readout = lmn("pre");
-              const syncReadout = () => {
-                const stSnap = stageRef?.inspect?.();
-                readout.textContent = JSON.stringify(
-                  { loop: loop.inspect(), stageCounts: stSnap?.counts ?? null },
-                  null,
-                  2,
-                );
+
+          // PANE 2: da() streaming DAG (fixed:2 + window + groupBy + left join) -> vis.area()
+          corridor: {
+            mount: (ctx) => {
+              const { lmn: h, scope, bind, signal } = ctx;
+              const chartHost = h("div");
+              const tableHost = h("div");
+              /** @type {any} */
+              let activeChart = null;
+
+              const rebuildCorridor = async (regKey, burstEpoch) => {
+                await op({ key: "corridor-dag", signal }, async ({ signal: runSig }) => {
+                  const cfg =
+                    REGIONS[/** @type {keyof typeof REGIONS} */ (regKey)] ?? REGIONS["id-jkt"];
+                  const count = 180 + (Number(burstEpoch) % 5) * 40;
+                  const samples = Array.from({ length: count }, (_, i) => {
+                    const wave =
+                      cfg.baseLat +
+                      Math.sin(i * 0.11 + Number(burstEpoch)) * 4.4 +
+                      ((i * 13) % 7) * 0.45;
+                    const fixedStr = wave.toFixed(2);
+                    return {
+                      t: i,
+                      bucket: i < count / 2 ? "ingress-a" : "ingress-b",
+                      ms: fixedStr,
+                      fMs: Number(fixedStr),
+                    };
+                  });
+                  const slaTargets = [
+                    { bucket: "ingress-a", sla: cfg.slaFixed, tier: "Tier-0" },
+                    { bucket: "ingress-b", sla: cfg.slaFixed, tier: "Tier-1" },
+                  ];
+
+                  const plan = da(
+                    CORRIDOR_PLAN,
+                    { sources: { samples, slaTargets } },
+                    { signal: runSig, batchRows: 64 },
+                  );
+
+                  const [rows] = await Promise.all([
+                    plan.collect("summary"),
+                    (async () => {
+                      activeChart?.destroy();
+                      activeChart = vis.area(plan.stream("corridor", { signal: runSig }), {
+                        sync: timelineCursor,
+                        label: `${regKey} Latency Corridor (ms · synced cursor)`,
+                      });
+                      chartHost.replaceChildren(activeChart);
+                      await activeChart.done;
+                    })(),
+                  ]);
+                  if (runSig.aborted) return;
+
+                  tableHost.replaceChildren(
+                    h("table", null, [
+                      h("thead", null, [
+                        h("tr", null, [
+                          h("th", null, "Shard"),
+                          h("th", null, "Tier (joined)"),
+                          h("th", null, "Mean (fixed:2)"),
+                          h("th", null, "Max / SLA"),
+                        ]),
+                      ]),
+                      h(
+                        "tbody",
+                        null,
+                        rows.map((r) =>
+                          h("tr", null, [
+                            h("td", null, String(r.bucket)),
+                            h("td", null, String(r.tier ?? "—")),
+                            h("td", null, `${r.pMean} ms`),
+                            h("td", null, `${r.pMax} / ${r.sla} ms`),
+                          ]),
+                        ),
+                      ),
+                    ]),
+                  );
+                });
               };
-              syncReadout();
-              queueMicrotask(syncReadout);
-              return lmn("div", null, [
-                lmn("div", { class: "bar" }, [
-                  lmn("strong", null, "loop.pressure()"),
-                  .../** @type {const} */ ([0, 1, 2, 3]).map((lvl) =>
-                    lmn(
+
+              bind(
+                () => `${scope.region}:${scope.burst}`,
+                () => {
+                  void rebuildCorridor(String(scope.region || "id-jkt"), Number(scope.burst || 0));
+                },
+              );
+              signal.addEventListener("abort", () => activeChart?.destroy(), { once: true });
+
+              return h("div", null, [
+                makePaneHeader(ctx, "2. Columnar DAG + Left Join (da -> vis.area)"),
+                chartHost,
+                tableHost,
+              ]);
+            },
+          },
+
+          // PANE 3: Live streaming OHLC candles synced with Pane 2 via vis.syncCursor()
+          candles: {
+            state: { t: 0, lastClose: 120 },
+            mount: (ctx) => {
+              const { lmn: h, state, scope, bind, signal } = ctx;
+              const seed = Array.from({ length: 36 }, (_, i) => {
+                const base = 115 + Math.sin(i * 0.25) * 14;
+                const d = Math.cos(i * 0.5) * 5;
+                const lo = base - 3;
+                const hi = base + Math.abs(d) + 3;
+                return [i, base - 7, d >= 0 ? lo : hi, base, d >= 0 ? hi : lo, base + 8];
+              });
+              const cols = [0, 1, 2, 3, 4, 5].map((c) => seed.map((r) => r[c]));
+              state.t = 36;
+
+              const candleVis = vis.candle(da.frame(cols, { kind: "cols" }), {
+                windowX: 28,
+                sync: timelineCursor,
+                label: "Edge RPS Quartile Candles (drag/wheel/pinch · ● LIVE)",
+              });
+              signal.addEventListener("abort", () => candleVis.destroy(), { once: true });
+
+              bind(
+                () => state.candleSlab,
+                (slab) => {
+                  if (slab) candleVis.push(slab);
+                },
+              );
+
+              const meta = h("div", { class: "meta" });
+              bind(() => {
+                h(
+                  meta,
+                  null,
+                  `Hover/scrub syncs with Pane 2 · region=${scope.region} · pan left to reveal ⏭ GO LIVE pill`,
+                );
+              });
+
+              return h("div", null, [
+                makePaneHeader(ctx, "3. Sliding OHLC Stream (ar -> vis.candle)"),
+                candleVis,
+                meta,
+              ]);
+            },
+          },
+
+          // PANE 4: Mercator vis.geo() with raster tile underlay + region fly-to + gesture shortcut
+          geoRadar: {
+            mount: (ctx) => {
+              const { lmn: h, scope, bind, signal } = ctx;
+              const cfg0 =
+                REGIONS[/** @type {keyof typeof REGIONS} */ (scope.region)] ?? REGIONS["id-jkt"];
+              const mapVis = vis.geo(GEO_FEATURES, {
+                projection: "mercator",
+                domainX: cfg0.domainX,
+                domainY: cfg0.domainY,
+                label: "Mercator Edge Mesh (360° pan · pinch / Ctrl+wheel zoom)",
+                underlay: createTileUnderlay(),
+              });
+              signal.addEventListener("abort", () => mapVis.destroy(), { once: true });
+
+              bind(
+                () => scope.region,
+                (r) => {
+                  const cfg = REGIONS[/** @type {keyof typeof REGIONS} */ (r)] ?? REGIONS["id-jkt"];
+                  mapVis.viewport({ domainX: cfg.domainX, domainY: cfg.domainY });
+                },
+              );
+
+              return h("div", null, [
+                makePaneHeader(ctx, "4. Geospatial Mesh (da.geo + vis.geo + tiles)"),
+                mapVis,
+                h("div", { class: "bar" }, [
+                  ...Object.entries(REGIONS).map(([key, info]) =>
+                    h(
                       "button",
                       {
                         type: "button",
-                        do: (b) =>
-                          b.addEventListener("click", () => {
-                            loop.pressure(lvl);
-                            lmn.announce(`Suite pressure tier ${lvl}`);
-                            syncReadout();
-                          }),
+                        do: on(
+                          "click",
+                          () => {
+                            scope.region = key;
+                          },
+                          { signal },
+                        ),
                       },
-                      String(lvl),
+                      `Fly -> ${info.name}`,
                     ),
                   ),
                 ]),
-                readout,
+              ]);
+            },
+          },
+
+          // PANE 5: Auto-inferred Donut SVG (vis.pie) + 2D Matrix Heatmap (vis.grid)
+          mixAndGrid: {
+            mount: (ctx) => {
+              const { lmn: h, scope, bind, signal } = ctx;
+              const host = h("div", { class: "duo-vis" });
+              /** @type {any[]} */
+              let liveCharts = [];
+
+              const mountPair = (regKey, burst) => {
+                for (const c of liveCharts) c.destroy();
+                const cfg =
+                  REGIONS[/** @type {keyof typeof REGIONS} */ (regKey)] ?? REGIONS["id-jkt"];
+                const pieBase = da.frame([cfg.shares], { kind: "cols", cols: ["share"] });
+                const pieChart = vis(
+                  { ...pieBase, labels: ["QRIS", "BI-FAST", "Card", "VA", "Cash"] },
+                  { label: `${regKey} Payment Mix (SVG Donut)` },
+                );
+
+                const rows = Array.from({ length: 8 }, (_, r) =>
+                  Array.from({ length: 10 }, (_, c) =>
+                    Number(
+                      (
+                        Math.sin((r + Number(burst)) * 0.55) * Math.cos(c * 0.45) +
+                        (r === c % 8 ? 1.35 : 0.2)
+                      ).toFixed(3),
+                    ),
+                  ),
+                );
+                const gridChart = vis.grid(da.frame(rows, { kind: "grid" }), {
+                  label: "Shard Saturation (focus + Arrow keys)",
+                });
+                liveCharts = [pieChart, gridChart];
+                host.replaceChildren(pieChart, gridChart);
+              };
+
+              bind(
+                () => `${scope.region}:${scope.burst}`,
+                () => mountPair(String(scope.region || "id-jkt"), Number(scope.burst || 0)),
+              );
+              signal.addEventListener(
+                "abort",
+                () => {
+                  for (const c of liveCharts) c.destroy();
+                },
+                { once: true },
+              );
+
+              return h("div", null, [
+                makePaneHeader(ctx, "5. Auto-Inferred SVG Pie & 2D Heatmap (vis)"),
+                host,
+              ]);
+            },
+          },
+
+          // PANE 6: Self-Telemetry Governor (vis.stream + loop + hints + op.computed + rum.js)
+          governor: {
+            mount: (ctx) => {
+              const { lmn: h, bind, computed, signal } = ctx;
+              const ptsSelf = vis.line(vis.stream({ metric: "points", signal }), {
+                windowX: 25,
+                domainY: [0, 1000],
+                label: "vis.stream: retainedPoints (512-pt cap -> sawtooth compact)",
+              });
+              const msSelf = vis.line(vis.stream({ metric: "frameMs", signal }), {
+                windowX: 25,
+                label: "vis.stream: frameLastMs (8ms budget)",
+              });
+              signal.addEventListener(
+                "abort",
+                () => {
+                  ptsSelf.destroy();
+                  msSelf.destroy();
+                },
+                { once: true },
+              );
+
+              const feat = hints.features();
+              const capabilityChips = h("div", { class: "chip-row" }, [
+                h(
+                  "span",
+                  { class: "chip", "data-ok": String(feat.lanes === "native") },
+                  `lanes:${feat.lanes}`,
+                ),
+                h(
+                  "span",
+                  { class: "chip", "data-ok": String(feat.canvas2d) },
+                  `canvas2d:${feat.canvas2d}`,
+                ),
+                h(
+                  "span",
+                  { class: "chip", "data-ok": String(feat.offscreenCanvas) },
+                  `offscreen:${feat.offscreenCanvas}`,
+                ),
+                h(
+                  "span",
+                  { class: "chip", "data-ok": String(feat.sharedMemory) },
+                  `SAB:${feat.sharedMemory}`,
+                ),
+                h(
+                  "span",
+                  { class: "chip", "data-ok": String(hints.supports("css", "selector(:has(*))")) },
+                  `:has():${hints.supports("css", "selector(:has(*))")}`,
+                ),
+              ]);
+
+              const rumState = op.state({ auto: false }, { signal });
+              const rumLabel = computed(
+                () => (rumState.auto ? "RUM Auto-Pressure: ON" : "RUM Auto-Pressure: OFF"),
+                { signal },
+              );
+
+              return h("div", null, [
+                makePaneHeader(ctx, "6. Governor, Capabilities & RUM Loop"),
+                h("div", { class: "duo-vis" }, [ptsSelf, msSelf]),
+                capabilityChips,
+                h("div", { class: "bar" }, [
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      do: [
+                        on(
+                          "click",
+                          () => {
+                            if (rumGov) {
+                              rumGov.stop();
+                              rumGov = null;
+                              rumState.auto = false;
+                              lmn.announce("Closed-loop RUM pressure governor stopped");
+                            } else {
+                              rumGov = governPressure({
+                                inspectTargets: [vis],
+                                sampleMs: 350,
+                                signal,
+                              });
+                              rumState.auto = true;
+                              lmn.announce("Closed-loop RUM pressure governor active");
+                            }
+                          },
+                          { signal },
+                        ),
+                        (btn) =>
+                          bind(() => {
+                            btn.textContent = rumLabel();
+                          }),
+                      ],
+                    },
+                    "RUM Auto-Pressure: OFF",
+                  ),
+                ]),
               ]);
             },
           },
         },
       },
       {
-        $scope: urlSync(undefined, { region: "id-jkt" }),
-        pill: ar(
-          async ({ scope }) => ({
-            service: scope.region,
-            up: true,
-            rps: 90 + Math.random() * 60,
-          }),
-          { every: 3000, jitter: 0.1 },
+        $scope: urlSync(undefined, {
+          region: "id-jkt",
+          view: "lanes",
+          limit: 4,
+          burst: 1,
+        }),
+        gateway: ar(
+          async ({ scope, state, status }) => {
+            const cfg =
+              REGIONS[/** @type {keyof typeof REGIONS} */ (scope.region)] ?? REGIONS["id-jkt"];
+            const rps = Number((115 + Math.random() * 65 + Number(scope.burst) * 4).toFixed(1));
+            const ms = (cfg.baseLat + (Math.random() - 0.35) * 4.2).toFixed(1);
+            const nextId = (state.events[0]?.id ?? 0) + 1;
+            return {
+              service: `${scope.region} (${cfg.name})`,
+              up: true,
+              rps,
+              events: [
+                {
+                  id: nextId,
+                  msg: `${scope.region} · beat #${status.tick + 1} committed`,
+                  val: `${ms} ms · ${rps} rps`,
+                },
+                ...state.events.slice(0, 3),
+              ],
+            };
+          },
+          { every: 2400, debounce: 80, jitter: 0.12 },
+        ),
+        candles: ar(
+          async function* ({ scope, state, signal }) {
+            while (!signal.aborted) {
+              await new Promise((r) => setTimeout(r, 1100));
+              if (signal.aborted) return;
+              const nextT = (state.t ?? 36) + 1;
+              const prev = state.lastClose ?? 120;
+              const drift = (Math.random() - 0.48) * (8 + (Number(scope.burst) % 4) * 2);
+              const close = Math.max(60, prev + drift);
+              const lo = Math.min(prev, close) - Math.random() * 4;
+              const hi = Math.max(prev, close) + Math.random() * 4;
+              yield {
+                t: nextT,
+                lastClose: close,
+                candleSlab: da.frame(
+                  [[nextT], [lo - 2], [prev], [(prev + close) * 0.5], [close], [hi + 2]],
+                  { kind: "cols" },
+                ),
+              };
+            }
+          },
+          { background: false },
         ),
       },
-      { view: "suite", scope: { region: "id-jkt" }, lanes: true },
+      {
+        view: "lanes",
+        scope: { region: "id-jkt", view: "lanes", limit: 4, burst: 1 },
+        lanes: true,
+        transitions: true,
+        announce: true,
+      },
     );
-
     stageRef = stage;
-    document.getElementById("stage-mount").replaceChildren(stage);
-    import("../src/op.js").then(({ op }) => {
-      const regionSel = /** @type {HTMLSelectElement} */ (lmn("#region"));
-      op.bind(() => {
-        regionSel.value = String(stage.scope.region || "id-jkt");
-      });
-      regionSel.addEventListener("change", () => {
-        stage.scope.region = regionSel.value;
-      });
+
+    // Sync initial view & ar.limit from URL-hydrated scope
+    if (
+      stage.scope.view &&
+      ["lanes", "workbench", "executive"].includes(String(stage.scope.view))
+    ) {
+      stage.view = String(stage.scope.view);
+    }
+    ar.limit(Math.max(1, Math.min(8, Number(stage.scope.limit) || 4)));
+
+    lmn("#stage-mount", null, [stage]);
+
+    // Wire toolbar controls two-way via lmn() + op.bind()
+    lmn(/** @type {HTMLSelectElement} */ (lmn("#sel-view")), {
+      do: compose(
+        on("change", (e) => {
+          const v = /** @type {HTMLSelectElement} */ (e.target).value;
+          stage.view = v;
+          stage.scope.view = v;
+        }),
+        (sel) =>
+          op.bind(() => {
+            const v = String(stage.scope.view || stage.view);
+            if (["lanes", "workbench", "executive"].includes(v)) {
+              sel.value = v;
+              if (stage.view !== v) stage.view = v;
+            }
+          }),
+      ),
     });
-    document.getElementById("refresh").addEventListener("click", () => void stage.refresh("pill"));
+
+    lmn(/** @type {HTMLSelectElement} */ (lmn("#sel-region")), {
+      do: compose(
+        on("change", (e) => {
+          stage.scope.region = /** @type {HTMLSelectElement} */ (e.target).value;
+        }),
+        (sel) =>
+          op.bind(() => {
+            sel.value = String(stage.scope.region || "id-jkt");
+          }),
+      ),
+    });
+
+    lmn(/** @type {HTMLInputElement} */ (lmn("#rng-limit")), {
+      do: compose(
+        on("input", (e) => {
+          stage.scope.limit = Number(/** @type {HTMLInputElement} */ (e.target).value);
+        }),
+        (rng) =>
+          op.bind(() => {
+            const lim = Math.max(1, Math.min(8, Number(stage.scope.limit) || 4));
+            rng.value = String(lim);
+            lmn("#lbl-limit", null, String(lim));
+            ar.limit(lim);
+          }),
+      ),
+    });
+
+    lmn(/** @type {HTMLSelectElement} */ (lmn("#sel-pressure")), {
+      do: on("change", (e) => {
+        const lvl = /** @type {0 | 1 | 2 | 3} */ (
+          Number(/** @type {HTMLSelectElement} */ (e.target).value)
+        );
+        loop.pressure(lvl);
+        lmn.announce(`Suite pressure tier ${lvl}`);
+      }),
+    });
+
+    lmn("#btn-burst", {
+      do: on("click", () => {
+        stage.scope.burst = Number(stage.scope.burst || 1) + 1;
+        lmn.announce(`Traffic burst #${stage.scope.burst} dispatched`);
+      }),
+    });
+
+    lmn("#btn-undo", { do: on("click", () => stage.undo()) });
+    lmn("#btn-redo", { do: on("click", () => stage.redo()) });
+    lmn("#btn-reset", { do: on("click", () => stage.reset()) });
+    lmn("#btn-refresh", {
+      do: on("click", () => {
+        void stage.refresh("gateway", "candles");
+        stage.scope.burst = Number(stage.scope.burst || 1) + 1;
+      }),
+    });
+
+    // Live cross-suite HUD combining ar.inspect + stage.inspect + da.inspect + vis.inspect + loop.inspect
+    const stageSnap = stage.inspect({ every: 250 });
+    const updateSuiteHud = () => {
+      const pool = ar.inspect();
+      const daSnap = da.inspect();
+      const visSnap = vis.inspect();
+      const lp = loop.inspect();
+      const c = stageSnap.counts;
+      const pressureSel = /** @type {HTMLSelectElement | null} */ (
+        document.getElementById("sel-pressure")
+      );
+      if (pressureSel && Number(pressureSel.value) !== lp.pressure) {
+        pressureSel.value = String(lp.pressure);
+      }
+      lmn(
+        "#suite-hud",
+        null,
+        `[lay] view=${stageSnap.view} · panes=${c.mounted} (vis=${c.visible}, hib=${c.hibernated}) | ` +
+          `[ar] pool=${pool.active}/${pool.limit} (q=${pool.queued}) | ` +
+          `[da] plans=${daSnap.activePlans} · inflight=${daSnap.inflightPoints} | ` +
+          `[vis] charts=${visSnap.interactive}/${visSnap.mounted} · pts=${visSnap.retainedPoints.toLocaleString()} (${(visSnap.memoryBytes / 1024).toFixed(1)} KiB) | ` +
+          `[loop] pressure=${lp.pressure} · frame=${lp.frameLastMs}ms (p95=${lp.frameP95Ms}ms)`,
+      );
+    };
+    op.bind(updateSuiteHud);
+    vis.telemetry.addEventListener("sample", updateSuiteHud);
     </script>
   </body>
 </html>
