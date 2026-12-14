@@ -988,10 +988,15 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
         async *[Symbol.asyncIterator]() {
           /** @type {Array<Record<string, unknown>>} */
           const rightRows = [];
+          /** @type {Record<string, string>} */
+          const rightSchema = Object.create(null);
           for await (const rBatch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
             rightStream
           )) {
             if (ctx.signal.aborted) return;
+            for (const [k, col] of Object.entries(rBatch.cols)) {
+              if (!UNSAFE_KEYS.has(k) && !(k in rightSchema)) rightSchema[k] = col.dtype;
+            }
             for (let r = 0; r < rBatch.rows; r += 1) {
               if (rightRows.length + 1 > maxRightRows) {
                 throw new RangeError(
@@ -1053,9 +1058,20 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             }
 
             if (joinedRows.length > 0) {
+              /** @type {Record<string, string>} */
+              const joinedSchema = Object.assign(Object.create(null), rightSchema);
+              for (const [k, col] of Object.entries(lBatch.cols)) {
+                if (!UNSAFE_KEYS.has(k)) joinedSchema[k] = col.dtype;
+              }
               if (!selectCols) {
-                yield rowsToBatch(joinedRows);
+                yield rowsToBatch(joinedRows, joinedSchema);
               } else {
+                /** @type {Record<string, string>} */
+                const projectedSchema = Object.create(null);
+                for (const c of selectCols) {
+                  if (!UNSAFE_KEYS.has(c) && c in joinedSchema)
+                    projectedSchema[c] = joinedSchema[c];
+                }
                 const projected = joinedRows.map((jr) => {
                   /** @type {Record<string, unknown>} */
                   const out = Object.create(null);
@@ -1064,7 +1080,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
                   }
                   return out;
                 });
-                yield rowsToBatch(projected);
+                yield rowsToBatch(projected, projectedSchema);
               }
             }
           }

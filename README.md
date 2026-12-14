@@ -4,21 +4,21 @@
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
 [![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop/releases)](https://github.com/gunawanwijaya/lmnop/releases)
 [![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D16.35KB%20lmnop%20%7C%20%3C%3D13.2KB%20layar%20%7C%20%3C%3D114KB%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
-[![Coverage](https://img.shields.io/badge/V8%20coverage-98.0%25%20Node%20%7C%2099.0%25%20CDP-brightgreen)](./QUALITY.md)
+[![Coverage](https://img.shields.io/badge/V8%20coverage-99.0%25%20Node%20%7C%2099.8%25%20CDP-brightgreen)](./QUALITY.md)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
 [![Node Engine](https://img.shields.io/badge/node-%3E%3D26.0.0-339933)](#development--architectural-verification-exertjsonl)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#why-lmnop-philosophy)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
 
-Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive state coordination (`op`), isomorphic HTML/SVG server rendering (`ssr`), and frame-budgeted attention/gesture/live-region coordination (`a11y`) built directly on native Web APIs (`<template>`, `DOMParser`, `CustomElements`, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, `IntersectionObserver`, `ResizeObserver`, `queueMicrotask`).
+Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive state coordination (`op`), isomorphic HTML/SVG server rendering (`ssr`), capability probes (`hints`), frame-budgeted scheduling & visibility (`loop`), and frame-coalesced pointer/pinch/wheel input (`gesture`) built directly on native Web APIs (`<template>`, `DOMParser`, `CustomElements`, `EventTarget`, `AbortController`, `AbortSignal.any`, `AbortSignal.timeout`, `IntersectionObserver`, `ResizeObserver`, `queueMicrotask`).
 
 ### Suite At-a-Glance (Brotli, Coverage & Kernel Dependencies)
 
-| Suite & Manual                                    | Subpaths                            | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                                                                      | V8 Coverage Gate (Actual)                                  |
-| :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
-| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.09 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.26`, `hints 0.65`, `loop 1.27`, `gesture 2.36`) | `>= 95%` (**`97.1–100.0%`** Node · **`98.8%`** CDP)        |
-| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.84 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.97`)                                            | `>= 95%` (**`99.1%`** `lay` CDP · **`97.7%`** `ar` Node)   |
-| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.91 KB`** / `<= 114.00 KB` (`da 11.39`, `vis 18.41`)                                         | `>= 95%` (**`95.8–99.8%`** `da` · **`98.5–100.0%`** `vis`) |
+| Suite & Manual                                    | Subpaths                            | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                                                                      | V8 Coverage Gate (Actual)                                 |
+| :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :-------------------------------------------------------- |
+| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.07 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.26`, `hints 0.65`, `loop 1.27`, `gesture 2.36`) | `>= 95%` (**`97.1–100.0%`** Node · **`98.8–100.0%`** CDP) |
+| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.84 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.97`)                                            | `>= 95%` (**`99.9%`** `lay` CDP · **`97.7%`** `ar` Node)  |
+| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`29.02 KB`** / `<= 114.00 KB` (`da 11.45`, `vis 18.45`)                                         | `>= 95%` (**`99.5–100.0%`** `da` · **`100.0%`** `vis`)    |
 
 - **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
 - **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`).
@@ -35,7 +35,7 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 5. [`lmn` — Kernel DOM, SVG & Slot Specification](#lmn--kernel-dom-svg--slot-specification)
 6. [`op` — Kernel Concurrency & Reactive State Specification](#op--kernel-concurrency--reactive-state-specification)
 7. [`ssr` — Kernel Server Serialization & Hydration Specification](#ssr--kernel-server-serialization--hydration-specification)
-8. [`a11y` — Kernel Frame Budget, Attention, Gesture & Live-Region Specification](#a11y--kernel-frame-budget-attention-gesture--live-region-specification)
+8. [`hints`, `loop` & `gesture` — Capabilities, Frame Scheduler & Input Specification](#hints-loop--gesture--capabilities-frame-scheduler--input-specification)
 9. [Layer-2 Suites: `layar` & `davis`](#layer-2-suites-layar--davis)
 10. [API Design Rationale & Trade-Offs (Pros & Cons)](#api-design-rationale--trade-offs-pros--cons)
 11. [Composition Paradigms (`Patterns A–E`)](#composition-paradigms-patterns-ae)
@@ -69,29 +69,32 @@ DOM construction, reactive concurrency, server HTML serialization, spatial multi
   │           (layar/)           │    │           (davis/)           │
   │                              │    │                              │
   │  lmnop/lay         lmnop/ar  │    │  lmnop/vis        lmnop/da   │
-  │ (dom+op+a11y)    (op, 0 DOM) │    │ (dom+a11y)       (op, 0 DOM) │
+  │(dom+op+hints+    (op, 0 DOM) │    │(dom+hints+       (op, 0 DOM) │
+  │ loop+gesture)                │    │ loop+gesture)                │
   └──────┬────────────────┬──────┘    └──────┬────────────────┬──────┘
          │                │                  │                │
          ▼                ▼                  ▼                ▼
   ┌──────────────────────────────────────────────────────────────────┐
   │                     Layer 1: Kernel (src/)                       │
   │                                                                  │
-  │  lmnop/dom     lmnop/ssr      lmnop/op       lmnop/a11y          │
-  │ (./lmn.js)    (./lmn.js)    (0 imports)     (0 imports)          │
+  │ lmnop/dom   lmnop/ssr   lmnop/op   hints & loop   lmnop/gesture  │
+  │ (./lmn.js)  (./lmn.js)  (0 deps)     (0 deps)     (./loop.js)    │
   └──────────────────────────────────────────────────────────────────┘
 ```
 
-| Module                    | Runtime Realm                                       | Kernel Imports (`src/`) | Peer / Cross-Layer Imports | Zero-DOM Safe? |
-| :------------------------ | :-------------------------------------------------- | :---------------------- | :------------------------- | :------------- |
-| **`lmnop/op`**            | Any JS runtime (Browser, Workers, Node)             | **`0`**                 | **`0`**                    | Yes            |
-| **`lmnop/a11y`**          | Browser / DOM & headless realms                     | **`0`**                 | **`0`**                    | Yes (degrades) |
-| **`lmnop/dom`**           | Browser / DOM realms (incl. cross-realm `<iframe>`) | `./lmn.js`              | **`0`**                    | Browser DOM    |
-| **`lmnop/ssr`**           | Node.js, Cloudflare Workers, Deno, Bun              | `./lmn.js`              | **`0`**                    | Yes            |
-| **`lmnop/ar`** (`layar`)  | Any JS runtime (Browser, Workers, Node)             | `src/op.js`             | **`0`** (`0` to `lay`)     | Yes            |
-| **`lmnop/lay`** (`layar`) | Browser / DOM (`<lay-ar>` custom element)           | `dom`, `op`, `a11y`     | **`0`** (`0` to `ar`)      | Browser DOM    |
-| **`lmnop/da`** (`davis`)  | Any JS runtime (Browser, Workers, Node)             | `src/op.js`             | **`0`** (`0` to `vis`)     | Yes            |
-| **`lmnop/vis`** (`davis`) | Browser / DOM (`<da-vis>` custom element)           | `src/dom.js`, `a11y.js` | **`0`** (`0` to `da`)      | Browser DOM    |
-| **`extensions/*/*.js`**   | App / Static ESM (excluded from npm tarball)        | **`0`** (injected)      | **`0`**                    | Per extension  |
+| Module                    | Runtime Realm                                       | Kernel Imports (`src/`)                 | Peer / Cross-Layer Imports | Zero-DOM Safe? |
+| :------------------------ | :-------------------------------------------------- | :-------------------------------------- | :------------------------- | :------------- |
+| **`lmnop/op`**            | Any JS runtime (Browser, Workers, Node)             | **`0`**                                 | **`0`**                    | Yes            |
+| **`lmnop/hints`**         | Browser / DOM & headless realms                     | **`0`**                                 | **`0`**                    | Yes (degrades) |
+| **`lmnop/loop`**          | Browser / DOM & headless realms                     | **`0`**                                 | **`0`**                    | Yes (degrades) |
+| **`lmnop/gesture`**       | Browser / DOM realms                                | `./loop.js`                             | **`0`**                    | Browser DOM    |
+| **`lmnop/dom`**           | Browser / DOM realms (incl. cross-realm `<iframe>`) | `./lmn.js`                              | **`0`**                    | Browser DOM    |
+| **`lmnop/ssr`**           | Node.js, Cloudflare Workers, Deno, Bun              | `./lmn.js`                              | **`0`**                    | Yes            |
+| **`lmnop/ar`** (`layar`)  | Any JS runtime (Browser, Workers, Node)             | `src/op.js`                             | **`0`** (`0` to `lay`)     | Yes            |
+| **`lmnop/lay`** (`layar`) | Browser / DOM (`<lay-ar>` custom element)           | `dom`, `op`, `hints`, `loop`, `gesture` | **`0`** (`0` to `ar`)      | Browser DOM    |
+| **`lmnop/da`** (`davis`)  | Any JS runtime (Browser, Workers, Node)             | `src/op.js`                             | **`0`** (`0` to `vis`)     | Yes            |
+| **`lmnop/vis`** (`davis`) | Browser / DOM (`<da-vis>` custom element)           | `dom`, `hints`, `loop`, `gesture`       | **`0`** (`0` to `da`)      | Browser DOM    |
+| **`extensions/*/*.js`**   | App / Static ESM (excluded from npm tarball)        | **`0`** (injected)                      | **`0`**                    | Per extension  |
 
 Because `package.json` declares `"sideEffects": false` and isolated subpath exports, importing `lmnop/op`, `lmnop/ar`, or `lmnop/da` in a Worker or Node service pulls **0 bytes** of `dom`, `ssr`, `lay`, or `vis`.
 
@@ -135,7 +138,9 @@ For zero-build browser applications, map subpaths with a standard HTML `<script 
     "lmnop/dom": "/node_modules/lmnop/src/dom.js",
     "lmnop/op": "/node_modules/lmnop/src/op.js",
     "lmnop/ssr": "/node_modules/lmnop/src/ssr.js",
-    "lmnop/a11y": "/node_modules/lmnop/src/a11y.js"
+    "lmnop/hints": "/node_modules/lmnop/src/hints.js",
+    "lmnop/loop": "/node_modules/lmnop/src/loop.js",
+    "lmnop/gesture": "/node_modules/lmnop/src/gesture.js"
   }
 }
 </script>
@@ -393,22 +398,23 @@ ssr.stream(input) => AsyncGenerator<string>
 
 ---
 
-## `a11y` — Kernel Frame Budget, Attention, Gesture & Live-Region Specification
+## `hints`, `loop` & `gesture` — Capabilities, Frame Scheduler & Input Specification
 
 ```ts
-a11y.frame(task, opts?) => () => void
-a11y.watch(el, onChange, opts?) => () => void
-a11y.gesture(el, handlers, opts?) => () => void
-a11y.defineElement(tagName) => void
-a11y.announce(text, opts?) => void
-a11y.pressure(level?) => PressureLevel // 0 | 1 | 2 | 3
-a11y.features() => A11yFeatures
-a11y.inspect() => A11ySnapshot
+hints.features() => HintFeatures
+hints.supports(kind, query) => boolean // "css" | "media" | "js"
+
+loop.frame(task, opts?) => () => void
+loop.pressure(level?) => PressureLevel // 0 | 1 | 2 | 3
+loop.watch(el, onChange, opts?) => () => void
+loop.inspect() => LoopSnapshot
+
+gesture(el, handlers, opts?) => () => void
 ```
 
-- **On-demand frame-budget scheduler (`a11y.frame` & `a11y.pressure`):** Priority-queued (`"high" | "normal" | "low"`) `requestAnimationFrame` loop with zero idle ticks, `8 ms` nominal slice budget, automatic 30fps throttling at pressure tier `2`, low-priority deferral at tier `3`, and global `Symbol.for("lmnop.pressure")` broadcast.
-- **Shared viewport & media-preference observer (`a11y.watch`):** Multiplexes a single `IntersectionObserver`, `document.visibilitychange`, `(prefers-reduced-motion: reduce)`, and `(prefers-contrast: more)` across watched elements and auto-disconnects when idle.
-- **Frame-coalesced gestures & reparent-safe custom elements (`a11y.gesture`, `a11y.defineElement`, `a11y.announce`):** Coalesces pointer pan/scrub, 2-finger pinch-zoom, modifier-wheel zoom, double-tap reset, and keyboard navigation into `"high"` frame callbacks; registers microtask-deferred `_teardown()` custom elements (`<lay-ar>`, `<da-vis>`); and throttles singleton `aria-live` status announcements.
+- **Stateless capability & feature probes (`lmnop/hints`):** Frozen `hints.features()` snapshot (media queries, input modalities, CSS `lanes`, observers, hardware Web APIs) plus SSR-safe on-demand `hints.supports("css" | "media" | "js", query)` probes.
+- **On-demand frame-budget scheduler & visibility observer (`lmnop/loop`):** Priority-queued (`"high" | "normal" | "low"`) `requestAnimationFrame` loop with zero idle ticks, `8 ms` nominal slice budget, automatic 30fps throttling at pressure tier `2`, low-priority deferral at tier `3`, global `Symbol.for("lmnop.pressure")` broadcast, and a shared `IntersectionObserver` + `visibilitychange` multiplexer (`loop.watch`) that auto-disconnects when idle.
+- **Frame-coalesced 2D gestures (`lmnop/gesture`):** Coalesces pointer pan/scrub, 2-finger pinch-zoom/rotate (`pinchMode: "all" | "zoom" | "rotate"`), modifier-wheel zoom/pan/rotate, travel & zoom bounds, deadzone filtering, double-tap/dblclick reset, `stopPropagation`, and keyboard navigation into `"high"`-priority `loop.frame` callbacks. (Reparent-safe `lmn.define()` and throttled `aria-live` `lmn.announce()` live on `lmnop/dom`.)
 
 ---
 
@@ -452,7 +458,7 @@ a11y.inspect() => A11ySnapshot
 
 ## Roadmap
 
-- **Frozen `1.0` Kernel Contract:** Lock `src/lmnop.d.ts` (`lmn`, `op`, `ssr`, `a11y`) runtime semantics under the `<= 16.35 KB` Brotli ceiling (`X03`).
+- **Frozen `1.0` Kernel Contract:** Lock `src/lmnop.d.ts` (`lmn`, `op`, `ssr`, `hints`, `loop`, `gesture`) runtime semantics under the `<= 16.35 KB` Brotli ceiling (`X03`).
 - **Multi-Engine Browser CI Matrix:** Expand automated CDP coverage and DOM leak gates across Chromium, Firefox, and WebKit.
 - **Unified `Symbol.for("lmnop.inspect")` Ecosystem Bridge:** Connect `davis` (`da` + `vis`) telemetry directly into `layar`'s `stage.inspect()` process table (see Layer-2 roadmaps in [`layar/README.md`](./layar/README.md) and [`davis/README.md`](./davis/README.md)).
 
@@ -467,20 +473,20 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 <!-- bench-size.md -->
 | Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `36,770 B` | `13,399 B` | **`12,088 B`** | `163,387 B` |  `<= 16,350 B` |
+| `lmnop` (`src/lmnop.js`)               | `36,772 B` | `13,390 B` | **`12,075 B`** | `163,331 B` |  `<= 16,350 B` |
 | `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
 | `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op.js`)               |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
+| `lmnop/op` (`src/op.js`)               |  `5,566 B` |  `2,454 B` |  **`2,257 B`** |  `33,238 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
 | `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
-| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,387 B` |  **`1,267 B`** |  `13,559 B` |   `<= 2,500 B` |
+| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,388 B` |  **`1,267 B`** |  `13,560 B` |   `<= 2,500 B` |
 | `lmnop/gesture` (`src/gesture.js`)     |  `6,658 B` |  `2,584 B` |  **`2,359 B`** |  `34,266 B` |   `<= 3,000 B` |
 | `lmnop/layar` (`layar/src/layar.js`)   | `31,646 B` | `12,083 B` | **`10,841 B`** | `139,228 B` |  `<= 13,200 B` |
 | `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
 | `lmnop/ar` (`layar/src/ar.js`)         |  `4,714 B` |  `2,166 B` |  **`1,968 B`** |  `23,770 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`davis/src/davis.js`)   | `94,428 B` | `32,759 B` | **`28,908 B`** | `397,942 B` | `<= 114,000 B` |
-| `lmnop/da` (`davis/src/da.js`)         | `36,377 B` | `12,665 B` | **`11,392 B`** | `161,884 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)       | `57,915 B` | `20,758 B` | **`18,410 B`** | `236,257 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`)   | `94,899 B` | `32,890 B` | **`29,018 B`** | `400,070 B` | `<= 114,000 B` |
+| `lmnop/da` (`davis/src/da.js`)         | `36,658 B` | `12,738 B` | **`11,446 B`** | `163,332 B` |  `<= 54,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)       | `58,099 B` | `20,830 B` | **`18,446 B`** | `236,866 B` |  `<= 66,000 B` |
 | `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,162 B`** |   `9,738 B` |   `<= 2,000 B` |
 | `davis.css` (`davis/styles/davis.css`) |  `2,576 B` |  `1,057 B` |    **`898 B`** |   `5,520 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
@@ -572,7 +578,7 @@ npm run ci         # actions:check + check + bench
 
 Repository invariants enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI via `.exert.jsonl` + `scripts/hooks.mjs`:
 
-- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `src/{lmn,op,a11y}.js` zero-import; `src/{dom,ssr}.js` import `./lmn.js` only; decoupled `layar/src/{lay,ar}.js` and `davis/src/{da,vis}*.js`; zero-DOM `ar.js` and `da*.js`; dangling zero-import `extensions/*/*.js`.
+- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `src/{lmn,op,hints,loop}.js` zero-import; `src/{dom,ssr}.js` import `./lmn.js` only; `src/gesture.js` imports `./loop.js` only; decoupled `layar/src/{lay,ar}.js` and `davis/src/{da,vis}*.js`; zero-DOM `ar.js` and `da*.js`; dangling zero-import `extensions/*/*.js`.
 - **`X02` Browser-Safe Sources:** `src/*.js`, `layar/src/*.js`, and `davis/src/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
 - **`X03` Brotli Budgets & External Maps:** `lmnop <= 16,350 B`, `dom <= 6,600 B`, `op <= 5,700 B`, `hints <= 1,500 B`, `loop <= 2,500 B`, `gesture <= 3,000 B`, `layar <= 13,200 B`, `lay <= 20,000 B`, `ar <= 6,900 B`, `davis <= 114,000 B`, `da <= 54,000 B`, `vis <= 66,000 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
 - **`X04` Dual-Runtime V8 Coverage:** `>= 95%` lines, `>= 95%` functions, and `>= 90%` branches across Node V8 and headless Chromium CDP V8.

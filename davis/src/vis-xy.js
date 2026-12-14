@@ -138,15 +138,15 @@ function layoutScrubOverlay(g, accent, scrubStroke) {
   };
 }
 
+/** @type {HTMLSpanElement | null} */
+let colorProbe = null;
+
 /**
  * Resolve CSS custom property or fallback for theme-aware chart strokes/text.
  * @param {Element | null | undefined} target
  * @param {string} prop
  * @param {string} fallback
  */
-/** @type {HTMLSpanElement | null} */
-let colorProbe = null;
-
 export function resolveVisThemeColor(target, prop, fallback) {
   if (typeof document === "undefined" || typeof getComputedStyle !== "function") return fallback;
   const cs = getComputedStyle(target ?? document.documentElement);
@@ -169,6 +169,7 @@ export function resolveVisThemeColor(target, prop, fallback) {
  * @param {{
  *   mode: string,
  *   len: number,
+ *   dims?: number,
  *   minX: number,
  *   maxX: number,
  *   minY: number,
@@ -177,6 +178,8 @@ export function resolveVisThemeColor(target, prop, fallback) {
  *   zoomSpanX: number | null,
  *   followLive: boolean,
  *   pinnedLoX: number,
+ *   customDomainX?: readonly [number, number] | null,
+ *   customDomainY?: readonly [number, number] | null,
  *   valAt: (c: number, i: number) => number,
  *   xs: () => Float32Array,
  *   originX: () => number,
@@ -184,8 +187,12 @@ export function resolveVisThemeColor(target, prop, fallback) {
  */
 export function computeXyViewport(p) {
   if (p.mode === "scatter") {
-    const xb = niceAxis(p.minX, p.maxX);
-    const yb = niceAxis(p.minY, p.maxY);
+    const xb = p.customDomainX
+      ? { lo: p.customDomainX[0], hi: p.customDomainX[1] }
+      : niceAxis(p.minX, p.maxX);
+    const yb = p.customDomainY
+      ? niceAxis(p.customDomainY[0], p.customDomainY[1])
+      : niceAxis(p.minY, p.maxY);
     return {
       loX: xb.lo,
       hiX: xb.hi,
@@ -248,9 +255,12 @@ export function computeXyViewport(p) {
     let wHi = Number.NEGATIVE_INFINITY;
     for (let i = visStart; i <= visEnd; i += 1) {
       if (p.mode === "line") {
-        const y = p.valAt(1, i);
-        if (y < wLo) wLo = y;
-        if (y > wHi) wHi = y;
+        const cols = Math.max(2, p.dims ?? 2);
+        for (let c = 1; c < cols; c += 1) {
+          const y = p.valAt(c, i);
+          if (y < wLo) wLo = y;
+          if (y > wHi) wHi = y;
+        }
       } else if (p.mode === "area") {
         const a = p.valAt(1, i);
         const b = p.valAt(2, i);
@@ -283,10 +293,16 @@ export function computeXyViewport(p) {
     }
   }
 
+  const finalLoX = p.customDomainX ? p.customDomainX[0] : loX;
+  const finalHiX = p.customDomainX ? p.customDomainX[1] : hiX;
+  const yb = p.customDomainY
+    ? niceAxis(p.customDomainY[0], p.customDomainY[1])
+    : niceAxis(localMinY, localMaxY);
+
   return {
-    loX,
-    hiX,
-    yb: niceAxis(localMinY, localMaxY),
+    loX: finalLoX,
+    hiX: finalHiX,
+    yb,
     visStart,
     visEnd,
     windowed,

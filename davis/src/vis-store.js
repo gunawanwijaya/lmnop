@@ -295,11 +295,8 @@ export function createChartStore(hooks) {
         compact(Math.max(128, len >> 1));
       }
     }
-    if (len >= cap) {
-      ensureCapacity(K, len + 1);
-      if (len >= cap) compact(cap >> 1);
-    }
-    if (hooks.isDead() || cols.length < K || len >= cap) return;
+    if (len >= cap) ensureCapacity(K, len + 1);
+    if (hooks.isDead() || cols.length < K) return;
     for (let c = 0; c < K; c += 1) cols[c][len] = rowVals[c];
     len += 1;
     if (!selfObserver) {

@@ -107,7 +107,7 @@ const PAGES = [
     slug: "davis-vis",
     label: "davis-vis",
     title: "davis / vis",
-    sub: "Rank-inferred 8-mode <da-vis> gallery, 12-chart LRU governor & OTel self-telemetry.",
+    sub: "Rank-inferred 9-mode <da-vis> gallery, 12-chart LRU governor & OTel self-telemetry.",
   },
 ];
 

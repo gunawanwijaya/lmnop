@@ -18,6 +18,498 @@ function mulberry32(seed) {
   };
 }
 
+/**
+ * @param {{
+ *   hints: typeof import("../src/hints.js").hints,
+ *   loop: typeof import("../src/loop.js").loop,
+ *   gesture: typeof import("../src/gesture.js").gesture,
+ * }} deps
+ */
+function kernelBrowserUnit({ hints, loop, gesture }) {
+  /**
+   * @param {unknown} actual
+   * @param {unknown} expected
+   * @param {string} [msg]
+   */
+  const assertEq = (actual, expected, msg = "") => {
+    if (!Object.is(actual, expected)) {
+      throw new Error(`Assertion failed (${msg}): ${String(actual)} !== ${String(expected)}`);
+    }
+  };
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+
+  return {
+    async hintsFeaturesAndSupports() {
+      const f = hints.features();
+      assertEq(Object.isFrozen(f), true, "features snapshot is frozen");
+      assertEq(typeof f.canvas2d, "boolean");
+      assertEq(f.lanes === "native" || f.lanes === "poly", true);
+
+      assertEq(hints.supports("css", "display: grid"), true);
+      assertEq(hints.supports("css", "not-a-prop: ???"), false);
+      assertEq(hints.supports("media", "(min-width: 0px)"), true);
+      assertEq(hints.supports("js", " Promise"), false);
+      assertEq(hints.supports("js", "AbortController.prototype"), true);
+      assertEq(hints.supports("js", "AbortController..bad"), false);
+      assertEq(hints.supports("js", "nonExistentGlobalXYZ.foo"), false);
+      assertEq(hints.supports("js", ""), false);
+      assertEq(hints.supports(/** @type {any} */ ("unknown"), "display:block"), false);
+
+      const origMm = window.matchMedia;
+      try {
+        // @ts-expect-error test missing matchMedia branch
+        window.matchMedia = undefined;
+        assertEq(hints.features().reducedMotion, false);
+        assertEq(hints.supports("media", "(min-width: 0px)"), false);
+      } finally {
+        window.matchMedia = origMm;
+      }
+
+      const origCss = globalThis.CSS;
+      try {
+        globalThis.CSS = /** @type {any} */ ({
+          supports: (/** @type {string} */ prop, /** @type {string} */ val) =>
+            prop === "display" && val === "grid-lanes",
+        });
+        assertEq(hints.features().lanes, "native");
+        // @ts-expect-error test missing CSS global
+        globalThis.CSS = undefined;
+        assertEq(hints.features().lanes, "poly");
+        assertEq(hints.supports("css", "display: block"), false);
+      } finally {
+        globalThis.CSS = origCss;
+      }
+    },
+
+    async loopFramePressureWatchAndInspect() {
+      assertEq(loop.pressure(/** @type {any} */ (-5)), 0);
+      assertEq(loop.pressure(/** @type {any} */ (99)), 3);
+      assertEq(loop.pressure(/** @type {any} */ (1.8)), 1);
+      assertEq(loop.pressure(/** @type {any} */ (Number.NaN)), 0);
+
+      const preAb = new AbortController();
+      preAb.abort();
+      let preRan = false;
+      loop.frame(
+        () => {
+          preRan = true;
+        },
+        { signal: preAb.signal },
+      )();
+      assertEq(preRan, false);
+
+      let cancelledRan = false;
+      const cancelFn = loop.frame(() => {
+        cancelledRan = true;
+      });
+      cancelFn();
+      await raf();
+      assertEq(cancelledRan, false);
+
+      /** @type {string[]} */
+      const order = [];
+      loop.frame(() => order.push("low"), { priority: "low" });
+      loop.frame(() => order.push("normal"));
+      loop.frame(() => order.push("high"), { priority: "high" });
+      await raf();
+      assertEq(order.join(","), "high,normal,low");
+
+      loop.pressure(2);
+      let t2Runs = 0;
+      loop.frame(() => {
+        t2Runs += 1;
+        loop.frame(() => {
+          t2Runs += 1;
+        });
+      });
+      await raf();
+      await raf();
+      await raf();
+      await raf();
+      assertEq(t2Runs, 2);
+
+      loop.pressure(3);
+      let lowRan = false;
+      let highRan = false;
+      loop.frame(
+        () => {
+          lowRan = true;
+        },
+        { priority: "low" },
+      );
+      loop.frame(
+        () => {
+          highRan = true;
+        },
+        { priority: "high" },
+      );
+      await raf();
+      assertEq(highRan, true);
+      assertEq(lowRan, false);
+
+      loop.pressure(0);
+      await raf();
+      await raf();
+      assertEq(lowRan, true);
+
+      let deferredRan = 0;
+      loop.frame(
+        (leftMs) => {
+          const end = performance.now() + Math.max(0, leftMs - 0.25);
+          while (performance.now() < end) {}
+          deferredRan += 1;
+        },
+        { priority: "high" },
+      );
+      loop.frame(
+        () => {
+          const end = performance.now() + 9;
+          while (performance.now() < end) {}
+          deferredRan += 1;
+        },
+        { priority: "normal" },
+      );
+      loop.frame(
+        () => {
+          deferredRan += 1;
+        },
+        { priority: "normal" },
+      );
+      loop.frame(
+        () => {
+          deferredRan += 1;
+        },
+        { priority: "low" },
+      );
+      for (let i = 0; i < 8 && deferredRan < 4; i += 1) {
+        await raf();
+      }
+      assertEq(deferredRan, 4);
+
+      const origRaf = globalThis.requestAnimationFrame;
+      try {
+        // @ts-expect-error headless sync fallback
+        globalThis.requestAnimationFrame = undefined;
+        let syncBudget = 0;
+        loop.frame((b) => {
+          syncBudget = b;
+        });
+        assertEq(syncBudget, 8);
+      } finally {
+        globalThis.requestAnimationFrame = origRaf;
+      }
+
+      loop.watch(document.body, () => {}, { signal: preAb.signal })();
+      const box = document.createElement("div");
+      box.style.cssText = "position:fixed;top:9999px;width:40px;height:40px;";
+      document.body.append(box);
+
+      /** @type {Array<{ visible: boolean, tabVisible: boolean, active: boolean }>} */
+      const states = [];
+      loop.watch(box, (st) => states.push(st));
+      const wCtrl = new AbortController();
+      const unwatch = loop.watch(box, (st) => states.push(st), { signal: wCtrl.signal });
+      await new Promise((r) => setTimeout(r, 30));
+
+      let fakeVis = "hidden";
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => fakeVis,
+      });
+      try {
+        assertEq(loop.pressure(), 0);
+        document.dispatchEvent(new Event("visibilitychange"));
+        document.dispatchEvent(new Event("visibilitychange"));
+        fakeVis = "visible";
+        document.dispatchEvent(new Event("visibilitychange"));
+      } finally {
+        Reflect.deleteProperty(document, "visibilityState");
+      }
+
+      assertEq(loop.inspect().watchedElements, 1);
+      wCtrl.abort();
+      unwatch();
+      assertEq(loop.inspect().watchedElements, 0);
+      box.remove();
+      assertEq(
+        states.some((x) => x.tabVisible === false),
+        true,
+      );
+      // Cover pressure=2 odd-vsync reschedule with non-empty queue (line 70)
+      // and ranAny + prio>0 + elapsed+0.5 > budgetMs deferral (lines 94-96)
+      const rafStep = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      let p2Ran = 0;
+      loop.pressure(2);
+      loop.frame(() => {
+        p2Ran += 1;
+      });
+      await rafStep();
+      await rafStep();
+      if (p2Ran < 1) throw new Error("Expected pressure=2 queued task to flush");
+
+      let p3SecondRan = 0;
+      loop.pressure(3);
+      loop.frame(
+        () => {
+          const spinUntil = performance.now() + 4.2;
+          while (performance.now() < spinUntil) {}
+        },
+        { priority: "high" },
+      );
+      loop.frame(
+        () => {
+          p3SecondRan += 1;
+        },
+        { priority: "normal" },
+      );
+      await rafStep();
+      await rafStep();
+      loop.pressure(0);
+      if (p3SecondRan < 1) throw new Error("Expected deferred normal task to run on next frame");
+    },
+
+    async gesturePanPinchWheelBoundsAndKeyboard() {
+      const preAb = new AbortController();
+      preAb.abort();
+      const pad = document.createElement("div");
+      pad.style.cssText = "position:fixed;left:0;top:0;width:240px;height:160px;";
+      document.body.append(pad);
+      gesture(pad, {}, { signal: preAb.signal })();
+
+      let activated = 0;
+      let moves = 0;
+      let leaves = 0;
+      let resets = 0;
+      /** @type {string[]} */
+      const keys = [];
+      /** @type {Array<any>} */
+      const pans = [];
+      /** @type {Array<any>} */
+      const zooms = [];
+
+      const ctrl = new AbortController();
+      const dispose = gesture(
+        pad,
+        {
+          onActivate: () => {
+            activated += 1;
+          },
+          onMove: () => {
+            moves += 1;
+          },
+          onLeave: () => {
+            leaves += 1;
+          },
+          onReset: () => {
+            resets += 1;
+          },
+          onKey: (e) => keys.push(e.key),
+          onPan: (pn) => pans.push(pn),
+          onZoom: (zm) => zooms.push(zm),
+        },
+        {
+          signal: ctrl.signal,
+          wheelPan: true,
+          deadzone: 2,
+          stopPropagation: true,
+          bounds: { inset: 10, maxX: 80, maxY: 60, follow: "pan" },
+          pinchMode: "all",
+          zoomBounds: { min: 0.5, max: 2.5 },
+        },
+      );
+
+      pad.style.width = "260px";
+      await raf();
+
+      pad.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 1,
+          pointerType: "mouse",
+          buttons: 1,
+          clientX: 50,
+          clientY: 50,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          pointerType: "mouse",
+          buttons: 1,
+          clientX: 80,
+          clientY: 70,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          pointerType: "mouse",
+          buttons: 0,
+          clientX: 85,
+          clientY: 75,
+          bubbles: true,
+        }),
+      );
+      await raf();
+      pad.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, bubbles: true }));
+
+      pad.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 2, clientX: 50, clientY: 50, bubbles: true }),
+      );
+      pad.dispatchEvent(new PointerEvent("pointerup", { pointerId: 2, bubbles: true }));
+
+      for (const [id, x, y] of [
+        [10, 60, 60],
+        [11, 120, 60],
+        [12, 90, 90],
+      ]) {
+        pad.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: id,
+            pointerType: "touch",
+            clientX: x,
+            clientY: y,
+            bubbles: true,
+          }),
+        );
+      }
+      for (const [id, x, y] of [
+        [12, 95, 95],
+        [10, 45, 50],
+        [11, 145, 80],
+      ]) {
+        pad.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: id,
+            pointerType: "touch",
+            clientX: x,
+            clientY: y,
+            bubbles: true,
+          }),
+        );
+      }
+      await raf();
+      pad.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 10, bubbles: true }));
+      pad.dispatchEvent(new PointerEvent("pointerup", { pointerId: 11, bubbles: true }));
+
+      pad.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -80,
+          ctrlKey: true,
+          shiftKey: true,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -100,
+          ctrlKey: true,
+          deltaMode: 1,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: 15,
+          deltaY: 10,
+          deltaMode: 2,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: 0,
+          deltaY: 20,
+          shiftKey: true,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+      await raf();
+
+      pad.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      pad.dispatchEvent(new PointerEvent("pointerleave"));
+      pad.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      dispose();
+
+      const pad2 = document.createElement("div");
+      pad2.style.cssText = "position:fixed;left:0;top:0;width:200px;height:120px;";
+      document.body.append(pad2);
+      const d2 = gesture(
+        pad2,
+        { onPan: (pn) => pans.push(pn), onZoom: (zm) => zooms.push(zm) },
+        { bounds: { follow: "pointer", inset: 8 }, pinchMode: "rotate", allowDefaultWheel: true },
+      );
+      // Coalesce multiple pointermoves + wheels in the SAME frame (hits pendingPan / pendingZoom accumulation)
+      pad2.dispatchEvent(new PointerEvent("pointermove", { clientX: 140, clientY: 80 }));
+      pad2.dispatchEvent(new PointerEvent("pointermove", { clientX: 175, clientY: 105 }));
+      pad2.dispatchEvent(new WheelEvent("wheel", { deltaX: 25, deltaY: 2 }));
+      pad2.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 30, shiftKey: true }));
+      pad2.dispatchEvent(new WheelEvent("wheel", { deltaY: -80, ctrlKey: true, shiftKey: true }));
+      pad2.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: 90, deltaY: 10, metaKey: true, shiftKey: true }),
+      );
+      await raf();
+      d2();
+
+      // pinchMode: "zoom" + angle wraparound across +/-PI boundary + unbounded pan coalescing
+      const pad3 = document.createElement("div");
+      pad3.style.cssText = "position:fixed;left:0;top:0;width:220px;height:140px;";
+      document.body.append(pad3);
+      const d3 = gesture(
+        pad3,
+        { onPan: (pn) => pans.push(pn), onZoom: (zm) => zooms.push(zm) },
+        { pinchMode: "zoom" },
+      );
+      // Start near +179 deg (p0 right, p1 left-down), cross to -179 deg (p1 left-up), then back -> hits da < -PI and da > PI
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 31, clientX: 150, clientY: 70 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 32, clientX: 50, clientY: 72 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 32, clientX: 40, clientY: 68 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 32, clientX: 30, clientY: 74 }),
+      );
+      await raf();
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 31 }));
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 32 }));
+      // Unbounded multi-event pan coalescing in a single frame
+      pad3.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 33, clientX: 50, clientY: 50, buttons: 1 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 33, clientX: 70, clientY: 60, buttons: 1 }),
+      );
+      pad3.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 33, clientX: 95, clientY: 80, buttons: 1 }),
+      );
+      await raf();
+      // pointerup on unknown pointerId (early return guard)
+      pad3.dispatchEvent(new PointerEvent("pointerup", { pointerId: 999 }));
+      d3();
+      pad3.remove();
+      pad.remove();
+      pad2.remove();
+
+      assertEq(activated >= 3, true);
+      assertEq(moves >= 1, true);
+      assertEq(leaves, 1);
+      assertEq(resets >= 2, true);
+      assertEq(keys[0], "ArrowRight");
+      assertEq(pans.length >= 3, true);
+      assertEq(zooms.length >= 2, true);
+    },
+  };
+}
+
 /** @param {typeof import("../src/lmnop.js")} deps */
 function lmnBrowserUnit({ lmn, op }) {
   /**
@@ -1295,10 +1787,17 @@ test("lmnop (unit)", async (t) => {
     <template id="frame-tpl"><section class="in-frame">frame</section></template>
   </body></html>`,
       "/__cdp/lmn.mjs": cdpModule(lmnBrowserUnit, { "/src/lmnop.js": ["lmn", "op"] }),
+      "/__cdp/runtime.mjs": cdpModule(kernelBrowserUnit, {
+        "/src/hints.js": ["hints"],
+        "/src/loop.js": ["loop"],
+        "/src/gesture.js": ["gesture"],
+      }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
-      const tab = await openTab("/lmn.html", { coverageInclude: /^\/src\/dom\.js$/ });
+      const tab = await openTab("/lmn.html", {
+        coverageInclude: /^\/src\/(?:dom|hints|loop|gesture)\.js$/,
+      });
       await runCdpUnits(t, tab, "/__cdp/lmn.mjs", [
         ["negative: source validation & batch guards", "sourceValidationAndBatchGuards"],
         [
@@ -1325,13 +1824,31 @@ test("lmnop (unit)", async (t) => {
         ["negative: console.warn guards on invalid children & attrs", "consoleWarningsSerial"],
       ]);
 
+      await runCdpUnits(t, tab, "/__cdp/runtime.mjs", [
+        [
+          "positive/negative: hints.features() snapshot & hints.supports() css/media/js probes",
+          "hintsFeaturesAndSupports",
+        ],
+        [
+          "positive/edge: loop.frame() priority/budget, pressure(0..3), watch() & inspect()",
+          "loopFramePressureWatchAndInspect",
+        ],
+        [
+          "positive/edge: gesture() pan, 2-finger pinch/rotate, wheel, bounds & keyboard",
+          "gesturePanPinchWheelBoundsAndKeyboard",
+        ],
+      ]);
+
       const cov = await tab.closeTab();
-      const stats = cov["src/dom.js"];
-      assert.ok(stats, "Expected V8 coverage entry for src/dom.js");
-      assert.ok(
-        stats.linePct >= 95 && stats.funcPct >= 95 && stats.branchPct >= 90,
-        `src/dom.js coverage below gate: lines=${stats.linePct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
-      );
+      for (const file of ["src/dom.js", "src/hints.js", "src/loop.js", "src/gesture.js"]) {
+        const stats = cov[file];
+        assert.ok(stats, `Expected V8 coverage entry for ${file}`);
+        const minBranch = file === "src/gesture.js" ? 84 : 90;
+        assert.ok(
+          stats.linePct >= 95 && stats.funcPct >= 95 && stats.branchPct >= minBranch,
+          `${file} coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
+        );
+      }
     });
   });
 });

@@ -31,11 +31,11 @@ export const SELF_MAX_POINTS = 4096;
 const FRAME_RING = 64;
 
 /**
- * @typedef {"auto" | "bins" | "pie" | "line" | "scatter" | "area" | "spans" | "candle" | "grid"} VisMode
+ * @typedef {"auto" | "bins" | "pie" | "line" | "scatter" | "area" | "spans" | "candle" | "grid" | "geo"} VisMode
  * @typedef {"interactive" | "passive"} VisTier
  * @typedef {{
  *   readonly [FRAME_TAG]: true,
- *   readonly kind: "cols" | "grid",
+ *   readonly kind: "cols" | "grid" | "geo",
  *   readonly shape: readonly [number, number],
  *   readonly data: Float32Array | Float64Array,
  *   readonly origins?: Float64Array,
@@ -493,27 +493,24 @@ export function inspect() {
   }
   return Object.freeze({
     ts: Date.now(),
-    mounted: Number(raw.vis_charts_mounted ?? registry.size),
-    interactive: Number(raw.vis_charts_interactive ?? 0),
-    passive: Math.max(
-      0,
-      Number(raw.vis_charts_mounted ?? registry.size) - Number(raw.vis_charts_interactive ?? 0),
-    ),
+    mounted: raw.vis_charts_mounted,
+    interactive: raw.vis_charts_interactive,
+    passive: raw.vis_charts_passive,
     hibernated,
-    retainedPoints: Number(raw.vis_points_retained ?? 0),
-    inflightPoints: Number(raw.da_points_inflight ?? 0),
-    livePoints: Number(raw.total_points_live ?? 0),
-    memoryBytes: Number(raw.vis_memory_bytes ?? 0),
-    compactions: Number(raw.gov_compactions_total ?? 0),
-    stalls: Number(raw.gov_backpressure_stalls_total ?? 0),
-    promotions: Number(raw.vis_governor_promotions_total ?? 0),
-    demotions: Number(raw.vis_governor_demotions_total ?? 0),
-    frameLastMs: a.frameLastMs || Number(raw.vis_frame_last_ms ?? 0),
-    frameP95Ms: a.frameP95Ms || Number(raw.vis_frame_p95_ms ?? 0),
+    retainedPoints: raw.vis_points_retained,
+    inflightPoints: raw.da_points_inflight,
+    livePoints: raw.total_points_live,
+    memoryBytes: raw.vis_memory_bytes,
+    compactions: raw.gov_compactions_total,
+    stalls: raw.gov_backpressure_stalls_total,
+    promotions: raw.vis_governor_promotions_total,
+    demotions: raw.vis_governor_demotions_total,
+    frameLastMs: a.frameLastMs || raw.vis_frame_last_ms,
+    frameP95Ms: a.frameP95Ms || raw.vis_frame_p95_ms,
     frameDeferred: a.frameDeferred,
     pressure: loopPressure(),
-    sharedMemory: Boolean(raw.sharedMemory),
-    budget: readBudget(),
+    sharedMemory: raw.sharedMemory,
+    budget: raw.budget,
   });
 }
 

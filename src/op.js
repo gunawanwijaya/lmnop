@@ -624,15 +624,14 @@ export const op = /** @type {any} */ (
       /** @type {import("./op.d.ts").Stateful<any> | undefined} */
       let scopedState = opts.state ? createState(opts.state, signal) : undefined;
 
-      /** @type {Promise<unknown>[] | null} */
-      let trackedPromises = null;
+      /** @type {Promise<unknown>[]} */
+      const trackedPromises = [];
       let settled = false;
 
       /** @type {(promise: PromiseLike<unknown>) => void} */
       const track = (promise) => {
         const p = Promise.resolve(promise);
         if (!settled && !signal.aborted) {
-          if (!trackedPromises) trackedPromises = [];
           trackedPromises.push(p);
         } else {
           p.catch(ignoreAbortError);
@@ -682,7 +681,7 @@ export const op = /** @type {any} */ (
         rawOut && typeof (/** @type {{ then?: unknown }} */ (rawOut).then) === "function",
       );
 
-      if (!isThenable && !trackedPromises) {
+      if (!isThenable && trackedPromises.length === 0) {
         settled = true;
         return signal.aborted ? undefined : rawOut;
       }
@@ -690,7 +689,7 @@ export const op = /** @type {any} */ (
       if (signal.aborted) {
         settled = true;
         if (isThenable) Promise.resolve(rawOut).catch(ignoreAbortError);
-        if (trackedPromises) for (const p of trackedPromises) p.catch(ignoreAbortError);
+        for (const p of trackedPromises) p.catch(ignoreAbortError);
         return undefined;
       }
 
@@ -701,9 +700,10 @@ export const op = /** @type {any} */ (
       });
 
       try {
-        const task = !trackedPromises
-          ? Promise.resolve(rawOut)
-          : Promise.all([Promise.resolve(rawOut), ...trackedPromises]).then(([val]) => val);
+        const task =
+          trackedPromises.length === 0
+            ? Promise.resolve(rawOut)
+            : Promise.all([Promise.resolve(rawOut), ...trackedPromises]).then(([val]) => val);
 
         const work = task.then(
           (val) => ({ aborted: signal.aborted, val }),

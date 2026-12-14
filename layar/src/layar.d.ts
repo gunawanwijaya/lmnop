@@ -109,7 +109,6 @@ export type ScopeTask<TScope extends Record<string, any> = Record<string, any>> 
   ctx: ScopeContext<TScope>,
 ) => void;
 
-/** Self-contained context injected into every pane mount and task. */
 /** Built-in icon names available via `lay.icon(name)`. */
 export type LayIconName =
   | "dock"

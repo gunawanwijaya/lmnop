@@ -1,7 +1,7 @@
 {
   "name": "lmnop",
   "version": "0.5.0",
-  "description": "Lightweight zero-VDOM DOM, SSR, template, slot, reactive op, and spatial screen stage library",
+  "description": "Lightweight zero-VDOM DOM, SSR, reactive op, spatial stage (layar), and streaming columnar data/vis (davis) library",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -56,15 +56,15 @@
     "./layar.css": "./layar/styles/layar.css",
     "./davis": {
       "types": "./davis/src/davis.d.ts",
-      "default": "./davis/src/davis.js"
+      "import": "./davis/src/davis.js"
     },
     "./da": {
       "types": "./davis/src/davis.d.ts",
-      "default": "./davis/src/da.js"
+      "import": "./davis/src/da.js"
     },
     "./vis": {
       "types": "./davis/src/davis.d.ts",
-      "default": "./davis/src/vis.js"
+      "import": "./davis/src/vis.js"
     },
     "./davis.css": "./davis/styles/davis.css",
     "./schemas/layar.v1.json": "./schemas/layar.v1.json",

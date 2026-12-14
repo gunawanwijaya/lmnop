@@ -1,5 +1,5 @@
 /** Supported columnar data types for `da` schemas and casts. */
-export type ColType = "f64" | "f32" | "df64" | `fixed:${number}` | "i32" | "bool" | "utf8" | "dict";
+export type ColType = "f64" | "f32" | `fixed:${number}` | "i32" | "bool" | "utf8" | "dict";
 
 /** Prefix operator call tuple inside an `Expr` AST. */
 export interface ExprCall extends ReadonlyArray<string | Expr> {
@@ -76,9 +76,16 @@ export type PlanNode =
       readonly dir?: "asc" | "desc";
     }
   | {
+      readonly op: "join";
+      readonly from: string;
+      readonly right: string;
+      readonly on: string | readonly [string, string];
+      readonly how?: "inner" | "left";
+      readonly select?: ReadonlyArray<string>;
+    }
+  | {
       readonly op: "mux" | "concat";
       readonly from: ReadonlyArray<string>;
-      readonly orderBy?: string;
     }
   | {
       readonly op: "pack";
@@ -294,7 +301,6 @@ export interface VisOptions {
   interactive?: boolean;
   stopPropagation?: boolean;
   formatX?: (value: number, step: number) => string;
-  stream?: "append" | "replace";
   host?: HTMLElement;
 }
 

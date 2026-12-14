@@ -244,10 +244,10 @@ function teardownWatchEnvironmentIfIdle() {
  */
 export function watch(el, onChange, opts = {}) {
   if (opts.signal?.aborted) return () => {};
-  ensureWatchEnvironment();
-
   const prev = watched.get(el);
   if (prev) prev.stop();
+
+  ensureWatchEnvironment();
 
   /** @type {WatchRecord} */
   const rec = {

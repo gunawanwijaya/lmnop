@@ -323,7 +323,7 @@ function generateUnitAuditFragments() {
     "unit-lmnop-op.md": [],
     "unit-lmnop-ssr.md": [],
     "unit-lmnop-lmn.md": [],
-    "unit-lmnop-a11y.md": [],
+    "unit-lmnop-runtime.md": [],
     "unit-layar-ar.md": [],
     "unit-layar-lay.md": [],
     "unit-davis-da.md": [],
@@ -360,15 +360,18 @@ function generateUnitAuditFragments() {
     }
   }
 
-  const a11yFull = resolve(testDir, "a11y-unit.test.mjs");
-  if (existsSync(a11yFull)) {
-    for (const m of readFileSync(a11yFull, "utf8").matchAll(cdpUnitRe)) {
-      const name = m[1].trim();
-      buckets["unit-lmnop-a11y.md"].push({
-        Runtime: "CDP",
-        Category: categorize(name),
-        "Verified Case": name,
-      });
+  const lmnopFull = resolve(testDir, "lmnop-unit.test.mjs");
+  if (existsSync(lmnopFull)) {
+    const raw = readFileSync(lmnopFull, "utf8");
+    const runtimeIdx = raw.indexOf('"/__cdp/runtime.mjs"');
+    if (runtimeIdx !== -1) {
+      for (const m of raw.slice(runtimeIdx).matchAll(cdpUnitRe)) {
+        buckets["unit-lmnop-runtime.md"].push({
+          Runtime: "CDP",
+          Category: categorize(m[1]),
+          "Verified Case": m[1],
+        });
+      }
     }
   }
 

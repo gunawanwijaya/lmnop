@@ -34,8 +34,6 @@ import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } fr
 export { FRAME_TAG, infer, OPEN_TAG, QUOTA_TAG };
 
 const ON_INSPECT = Symbol.for("lmnop.inspect");
-const syncCursorHub = new EventTarget();
-const sharedSyncCursor = Object.assign(syncCursorHub, { /** @type {number | null} */ x: null });
 
 function ensureCustomElement() {
   lmn.define("da-vis");
@@ -311,6 +309,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     const vp = computeXyViewport({
       mode,
       len,
+      dims,
       minX,
       maxX,
       minY,
@@ -319,6 +318,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       zoomSpanX,
       followLive,
       pinnedLoX,
+      customDomainX,
+      customDomainY,
       valAt: store.valAt,
       xs: store.xs,
       originX: store.originX,
@@ -346,6 +347,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       visEnd: vp.visEnd,
       windowed: vp.windowed,
     };
+    lastDomainX = [vp.loX, vp.hiX];
+    lastDomainY = [vp.yb.lo, vp.yb.hi];
 
     if (vp.windowed && scrub && len > 0) {
       if (lastPointer && managed.hovered) {
@@ -1207,10 +1210,10 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           renderer: lastRenderer,
           tier,
           visible: managed.visible !== false,
-          points: mode === "geo" ? (lastGeoFrame?.shape[1] ?? 0) : store.len(),
-          ingested: mode === "geo" ? (lastGeoFrame?.shape[1] ?? 0) : store.len(),
+          points: mode === "geo" ? (lastGeoFrame?.shape[1] ?? 0) : store.points(),
+          ingested: mode === "geo" ? (lastGeoFrame?.shape[1] ?? 0) : store.ingested(),
           bytes: mode === "geo" ? (lastGeoFrame?.data.byteLength ?? 0) : store.bytes(),
-          estPaintMs: 0,
+          estPaintMs: Number(estPaintMs.toFixed(2)),
           domainX: lastDomainX,
           domainY: lastDomainY,
         }),
@@ -1236,7 +1239,7 @@ export const vis = Object.assign(
     inspect: visInspect,
     stream: visStream,
     telemetry,
-    syncCursor: () => sharedSyncCursor,
+    syncCursor: () => Object.assign(new EventTarget(), { /** @type {number | null} */ x: null }),
     FRAME_TAG,
     QUOTA_TAG,
     OPEN_TAG,

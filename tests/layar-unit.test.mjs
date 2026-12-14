@@ -1094,6 +1094,95 @@ function layBrowserUnit({ ar, lay }) {
       stage.split("left", "right", "right");
       box.remove();
     },
+
+    async fixedSashFocusHitTestAndRestoreEdgeCases() {
+      const app = document.getElementById("app");
+      if (!app) throw new Error("Missing #app");
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+
+      const stage = lay(
+        {
+          views: {
+            fixedView: {
+              nav: { index: 0 },
+              main: { split: "right", of: "nav", size: "180px" },
+            },
+            plainView: {
+              main: { index: 0 },
+              extra: { split: "right", of: "main" },
+            },
+          },
+          panes: {
+            nav: {
+              mount: () => {
+                const btn = document.createElement("button");
+                btn.id = "nav-btn";
+                btn.textContent = "Nav";
+                return btn;
+              },
+            },
+            main: {
+              mount: () => {
+                const btn = document.createElement("button");
+                btn.id = "main-btn";
+                btn.textContent = "Main";
+                return btn;
+              },
+            },
+            extra: {
+              mount: () => {
+                const div = document.createElement("div");
+                div.textContent = "Extra";
+                return div;
+              },
+            },
+          },
+        },
+        {},
+        { view: "fixedView" },
+      );
+      stage.style.cssText = "position:fixed;top:0;left:0;width:600px;height:300px;";
+      app.replaceChildren(stage);
+      await raf();
+
+      const sash = /** @type {HTMLElement | null} */ (
+        stage.querySelector('[role="separator"], [data-sash], .lay-sash')
+      );
+      if (!sash) throw new Error("Expected fixed-split sash element");
+      sash.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await raf();
+
+      stage.style.width = "640px";
+      await raf();
+      await raf();
+
+      const navBtn = /** @type {HTMLElement | null} */ (stage.querySelector("#nav-btn"));
+      navBtn?.focus();
+      const focused = stage.focus("right");
+      if (focused !== "main")
+        throw new Error(`Expected·focus(right)·->·main,·got·${String(focused)}`);
+
+      if (stage.hitTest(50000, 50000) !== null)
+        throw new Error("Expected null hitTest outside stage");
+      stage.equalize();
+      stage.undo();
+      stage.redo();
+
+      stage.restore(
+        /** @type {any} */ ({
+          v: 1,
+          view: "nonExistentView",
+          trees: { fixedView: ["x", null, "nav", "main"] },
+        }),
+      );
+      await raf();
+
+      stage.view = "plainView";
+      await raf();
+
+      stage.destroy();
+      app.replaceChildren();
+    },
   };
 }
 
@@ -1685,6 +1774,131 @@ test("layar (unit)", async (t) => {
         }
       },
     );
+
+    await t.test(
+      "edge: hidden scheduleNext hibernation, aborted AsyncIterable return & pool queue elision",
+      async () => {
+        const REFRESH = Symbol.for("layar.onRefresh");
+
+        // 1. scheduleNext() while hidden sets hibernated = true (ar.js 256-258)
+        const hAc = new AbortController();
+        const hScope = op.state({ v: 0 });
+        const hState = op.state({ n: 0 });
+        const hStatus = op.state({ phase: "idle", busy: false, tick: 0, retries: 0, error: null });
+        const hCtx = /** @type {any} */ ({
+          id: "h1",
+          host: {},
+          state: hState,
+          scope: hScope,
+          view: op.state({}),
+          status: hStatus,
+          visible: false,
+          lmn: () => ({}),
+          bind: op.bind,
+          computed: op.computed,
+          signal: hAc.signal,
+          refresh: async () => {},
+        });
+        ar(
+          async () => {
+            await sleep(10);
+            return { n: 1 };
+          },
+          { every: 35, background: true },
+        )(hCtx);
+        await sleep(25);
+        hAc.abort();
+
+        // 2. AsyncIterable aborted mid-stream hits post-finally runSig.aborted return (ar.js 386)
+        const sAc = new AbortController();
+        const sCtx = /** @type {any} */ ({
+          id: "s1",
+          host: {},
+          state: op.state({ v: 0 }),
+          scope: op.state({}),
+          view: op.state({}),
+          status: op.state({ phase: "idle", busy: false, tick: 0, retries: 0, error: null }),
+          visible: true,
+          lmn: () => ({}),
+          bind: op.bind,
+          computed: op.computed,
+          signal: sAc.signal,
+          refresh: async () => {},
+        });
+        ar(() => ({
+          [Symbol.asyncIterator]() {
+            let n = 0;
+            return {
+              async next() {
+                n += 1;
+                if (n === 1) return { done: false, value: { v: 1 } };
+                sAc.abort();
+                return { done: false, value: { v: 2 } };
+              },
+              async return() {
+                return { done: true, value: undefined };
+              },
+            };
+          },
+        }))(sCtx);
+        await sleep(35);
+        sAc.abort();
+
+        // 3. Pool queue: limit raised while queued (413-416) & aborted queued pane elision (430-433)
+        const prevLimit = ar.limit();
+        ar.limit(1);
+        /** @type {(() => void) | null} */
+        let releaseBlocker = null;
+        const acA = new AbortController();
+        const acB = new AbortController();
+        const acC = new AbortController();
+        const mkCtx = (/** @type {string} */ id, /** @type {AbortSignal} */ signal) =>
+          /** @type {any} */ ({
+            id,
+            host: {},
+            state: op.state({ v: 0 }),
+            scope: op.state({}),
+            view: op.state({}),
+            status: op.state({ phase: "idle", busy: false, tick: 0, retries: 0, error: null }),
+            visible: true,
+            lmn: () => ({}),
+            bind: op.bind,
+            computed: op.computed,
+            signal,
+            refresh: async () => {},
+          });
+        const ctxA = mkCtx("pA", acA.signal);
+        const ctxB = mkCtx("pB", acB.signal);
+        const ctxC = mkCtx("pC", acC.signal);
+        ar(
+          () =>
+            new Promise((resolve) => {
+              releaseBlocker = () => resolve({ v: 1 });
+            }),
+        )(ctxA);
+        // ctxB enqueues queuedRun while ctxA holds slot 1
+        ar(() => ({ v: 2 }))(ctxB);
+        // ctxC overwrites queuedAction while queuedRun is still waiting in poolQueue
+        ar(() => ({ v: 3 }))(ctxC);
+        await sleep(5);
+        // Abort ctxC before blocker releases so queuedRun hits paneSig.aborted (430-433)
+        acC.abort();
+        // Also test raising limit while a new queuedRun is pending and refreshing directly (413-416)
+        const acD = new AbortController();
+        const ctxD = mkCtx("pD", acD.signal);
+        ar(() => ({ v: 4 }))(ctxD);
+        ar.limit(4);
+        await ctxD[REFRESH]?.();
+        acD.abort();
+        /** @type {(() => void) | null} */ (releaseBlocker)?.();
+        await sleep(15);
+        acA.abort();
+        acB.abort();
+        ar.limit(prevLimit);
+        assert.equal(ar.inspect().active, 0);
+        assert.equal(ar.inspect().queued, 0);
+      },
+    );
   });
 
   await t.test("lay (CDP)", async (t) => {
@@ -1717,13 +1931,17 @@ test("layar (unit)", async (t) => {
           "edge: SSR host adoption & 1,000-pane scale mount & teardown",
           "ssrAdoptionAndThousandPaneScale",
         ],
+        [
+          "edge: fixed-size sash resize, ResizeObserver teardown, activeElement focus, hitTest miss & restore fallback",
+          "fixedSashFocusHitTestAndRestoreEdgeCases",
+        ],
       ]);
 
       const cov = await tab.closeTab();
       const stats = cov["layar/src/lay.js"];
       assert.ok(stats, "Expected V8 coverage entry for layar/src/lay.js");
       assert.ok(
-        stats.linePct >= 95 && stats.funcPct >= 95 && stats.branchPct >= 90,
+        stats.linePct >= 99.9 && stats.funcPct >= 96.5 && stats.branchPct >= 90,
         `layar/src/lay.js coverage below gate: lines=${stats.linePct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
       );
     });

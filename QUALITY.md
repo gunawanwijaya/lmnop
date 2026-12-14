@@ -16,33 +16,36 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 ## 2. Node V8 Coverage
 
 <!-- unit-cover-node.md -->
-| File               |     Line % |   Branch % |    Funcs % | Uncovered Lines                                                 |
-| :----------------- | ---------: | ---------: | ---------: | :-------------------------------------------------------------- |
-| `da-col.js`        |     99.80% |     89.05% |    100.00% | 459                                                             |
-| `da-expr.js`       |     95.78% |     91.08% |    100.00% | 172-178 300-306 320-327 519-520 525-526 539 592-593 608 658-660 |
-| `da-ops.js`        |     98.28% |     89.29% |     94.83% | 94-96 146 179-181 222-223 272-275 277-281 336-338               |
-| `da.js`            |     99.42% |     95.65% |    100.00% | 242-243                                                         |
-| `ar.js`            |     97.69% |     91.30% |    100.00% | 256-258 386 413-416 430-433                                     |
-| `lmn.js`           |    100.00% |     92.86% |    100.00% | —                                                               |
-| `op.js`            |     98.81% |     96.31% |     96.36% | 88 224-226 691-695                                              |
-| `ssr.js`           |     97.11% |     93.04% |     94.87% | 67-68 139-140 194-195 282 322 362-364 410 412-415               |
-| **all node files** | **98.02%** | **91.51%** | **97.37%** | —                                                               |
+| File               |     Line % |   Branch % |    Funcs % | Uncovered Lines                                   |
+| :----------------- | ---------: | ---------: | ---------: | :------------------------------------------------ |
+| `da-col.js`        |    100.00% |     94.47% |    100.00% | —                                                 |
+| `da-expr.js`       |     99.49% |     94.64% |    100.00% | 519-520 525-526                                   |
+| `da-ops.js`        |     99.52% |     92.10% |     98.31% | 222-223 272-275                                   |
+| `da.js`            |    100.00% |     97.22% |    100.00% | —                                                 |
+| `ar.js`            |     97.69% |     92.26% |    100.00% | 256-258 386 413-416 430-433                       |
+| `lmn.js`           |    100.00% |     92.86% |    100.00% | —                                                 |
+| `op.js`            |     98.81% |     96.31% |     96.36% | 88 224-226 690-694                                |
+| `ssr.js`           |     97.11% |     93.04% |     94.87% | 67-68 139-140 194-195 282 322 362-364 410 412-415 |
+| **all node files** | **99.01%** | **93.75%** | **98.13%** | —                                                 |
 <!-- /unit-cover-node.md -->
 
 ## 3. Browser V8 Coverage (CDP)
 
 <!-- unit-cover-cdp.md -->
-| File                     |     Line % |   Branch % |    Funcs % | Uncovered Lines                                   |
-| :----------------------- | ---------: | ---------: | ---------: | :------------------------------------------------ |
-| `davis/src/vis-geo.js`   |    100.00% |     89.47% |    100.00% | —                                                 |
-| `davis/src/vis-gov.js`   |     98.48% |     72.73% |     95.45% | 218-219 448-450                                   |
-| `davis/src/vis-part.js`  |     99.77% |     78.24% |    100.00% | 416                                               |
-| `davis/src/vis-store.js` |     98.51% |     84.58% |    100.00% | 299-300 336-337 349-350                           |
-| `davis/src/vis-xy.js`    |     99.69% |     86.58% |    100.00% | 281-282                                           |
-| `davis/src/vis.js`       |     98.45% |     81.94% |     95.16% | 846-847 859-860 866 877-878 917-921 943 1123-1124 |
-| `layar/src/lay.js`       |     99.06% |     90.19% |     96.84% | 420 791-792 977-978 1242-1245 1323 1429           |
-| `src/dom.js`             |     98.83% |     90.22% |    100.00% | 360 377 793-795 798-799                           |
-| **all cdp files**        | **99.02%** | **86.11%** | **97.36%** | —                                                 |
+| File                     |     Line % |   Branch % |    Funcs % | Uncovered Lines         |
+| :----------------------- | ---------: | ---------: | ---------: | :---------------------- |
+| `davis/src/vis-geo.js`   |    100.00% |     92.24% |    100.00% | —                       |
+| `davis/src/vis-gov.js`   |    100.00% |     90.68% |    100.00% | —                       |
+| `davis/src/vis-part.js`  |    100.00% |     96.26% |    100.00% | —                       |
+| `davis/src/vis-store.js` |    100.00% |     88.71% |    100.00% | —                       |
+| `davis/src/vis-xy.js`    |    100.00% |     90.94% |    100.00% | —                       |
+| `davis/src/vis.js`       |    100.00% |     86.30% |     98.39% | —                       |
+| `layar/src/lay.js`       |     99.91% |     90.73% |     96.84% | 1323                    |
+| `src/dom.js`             |     98.83% |     90.22% |    100.00% | 360 377 793-795 798-799 |
+| `src/gesture.js`         |    100.00% |     85.61% |    100.00% | —                       |
+| `src/hints.js`           |    100.00% |     90.63% |    100.00% | —                       |
+| `src/loop.js`            |    100.00% |     93.33% |    100.00% | —                       |
+| **all cdp files**        | **99.85%** | **90.11%** | **98.69%** | —                       |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -50,20 +53,20 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- bench-size.md -->
 | Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `36,770 B` | `13,399 B` | **`12,088 B`** | `163,387 B` |  `<= 16,350 B` |
+| `lmnop` (`src/lmnop.js`)               | `36,772 B` | `13,390 B` | **`12,075 B`** | `163,331 B` |  `<= 16,350 B` |
 | `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
 | `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op.js`)               |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
+| `lmnop/op` (`src/op.js`)               |  `5,566 B` |  `2,454 B` |  **`2,257 B`** |  `33,238 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
 | `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
-| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,387 B` |  **`1,267 B`** |  `13,559 B` |   `<= 2,500 B` |
+| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,388 B` |  **`1,267 B`** |  `13,560 B` |   `<= 2,500 B` |
 | `lmnop/gesture` (`src/gesture.js`)     |  `6,658 B` |  `2,584 B` |  **`2,359 B`** |  `34,266 B` |   `<= 3,000 B` |
 | `lmnop/layar` (`layar/src/layar.js`)   | `31,646 B` | `12,083 B` | **`10,841 B`** | `139,228 B` |  `<= 13,200 B` |
 | `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
 | `lmnop/ar` (`layar/src/ar.js`)         |  `4,714 B` |  `2,166 B` |  **`1,968 B`** |  `23,770 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`davis/src/davis.js`)   | `94,428 B` | `32,759 B` | **`28,908 B`** | `397,942 B` | `<= 114,000 B` |
-| `lmnop/da` (`davis/src/da.js`)         | `36,377 B` | `12,665 B` | **`11,392 B`** | `161,884 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)       | `57,915 B` | `20,758 B` | **`18,410 B`** | `236,257 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`)   | `94,899 B` | `32,890 B` | **`29,018 B`** | `400,070 B` | `<= 114,000 B` |
+| `lmnop/da` (`davis/src/da.js`)         | `36,658 B` | `12,738 B` | **`11,446 B`** | `163,332 B` |  `<= 54,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)       | `58,099 B` | `20,830 B` | **`18,446 B`** | `236,866 B` |  `<= 66,000 B` |
 | `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,162 B`** |   `9,738 B` |   `<= 2,000 B` |
 | `davis.css` (`davis/styles/davis.css`) |  `2,576 B` |  `1,057 B` |    **`898 B`** |   `5,520 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
@@ -167,19 +170,19 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 ### Davis (`da` + `vis`) — Stress & Leak Gates
 
 <!-- bench-davis-vis.md -->
-| Gate                                  | Status | Detail                                       |
-| :------------------------------------ | :----- | :------------------------------------------- |
-| 1. CDP 60x16 Compaction Teardown Race | PASS   | 935ms \| compactions=876 \| leaked=0         |
-| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1730ms \| peak=9,369,138/10M \| tiers=12/6   |
-| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 494ms \| listeners=+0 \| heapDelta=0.08 MiB  |
-| 4. CDP Sliding Idle + Frame P95       | PASS   | 885ms \| idleRetained=300->300 \| p95=7.82ms |
+| Gate                                  | Status | Detail                                        |
+| :------------------------------------ | :----- | :-------------------------------------------- |
+| 1. CDP 60x16 Compaction Teardown Race | PASS   | 733ms \| compactions=876 \| leaked=0          |
+| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1688ms \| peak=9,369,138/10M \| tiers=12/6    |
+| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 502ms \| listeners=+0 \| heapDelta=0.07 MiB   |
+| 4. CDP Sliding Idle + Frame P95       | PASS   | 1023ms \| idleRetained=300->300 \| p95=6.59ms |
 <!-- /bench-davis-vis.md -->
 
 <!-- bench-davis-da.md -->
-| Gate                               | Status | Detail                                           |
-| :--------------------------------- | :----- | :----------------------------------------------- |
-| 1. Node 500k fixed:4 + Slab Stream | PASS   | 440ms \| sum=5000000.0000 \| heapDelta=11.53 MiB |
-| 2. Node Backpressure + 100x Abort  | PASS   | 41ms \| stalls=4 \| leaked=0                     |
+| Gate                               | Status | Detail                                          |
+| :--------------------------------- | :----- | :---------------------------------------------- |
+| 1. Node 500k fixed:4 + Slab Stream | PASS   | 370ms \| sum=5000000.0000 \| heapDelta=5.28 MiB |
+| 2. Node Backpressure + 100x Abort  | PASS   | 38ms \| stalls=4 \| leaked=0                    |
 <!-- /bench-davis-da.md -->
 
 ## 6. Test & Audit Matrix (Positive / Negative / Edge Cases)
@@ -205,22 +208,36 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /unit-lmnop-ssr.md -->
 
 <!-- unit-lmnop-lmn.md -->
-| Runtime | Category            | Verified Case                                                         |
-| :------ | :------------------ | :-------------------------------------------------------------------- |
-| CDP     | Negative / Guard    | negative: source validation & batch guards                            |
-| CDP     | Positive            | positive: symbol, attrs, TextNode reuse & event teardown              |
-| CDP     | Positive            | positive: markup cloning & SlotMaps                                   |
-| CDP     | Edge / Race / Scale | positive/edge: batch cloning, SVG/table namespaces & cache eviction   |
-| CDP     | Edge / Race / Scale | positive/edge: shimmer hydration & cross-realm iframe                 |
-| CDP     | Edge / Race / Scale | positive/edge: lmn.list keyed reconciler (swap, LIS, replace & clear) |
-| CDP     | Positive            | positive: lmn.define() reparent-safe CE & lmn.announce() live regions |
-| CDP     | Negative / Guard    | negative: console.warn guards on invalid children & attrs             |
+| Runtime | Category            | Verified Case                                                                       |
+| :------ | :------------------ | :---------------------------------------------------------------------------------- |
+| CDP     | Negative / Guard    | negative: source validation & batch guards                                          |
+| CDP     | Positive            | positive: symbol, attrs, TextNode reuse & event teardown                            |
+| CDP     | Positive            | positive: markup cloning & SlotMaps                                                 |
+| CDP     | Edge / Race / Scale | positive/edge: batch cloning, SVG/table namespaces & cache eviction                 |
+| CDP     | Edge / Race / Scale | positive/edge: shimmer hydration & cross-realm iframe                               |
+| CDP     | Edge / Race / Scale | positive/edge: lmn.list keyed reconciler (swap, LIS, replace & clear)               |
+| CDP     | Positive            | positive: lmn.define() reparent-safe CE & lmn.announce() live regions               |
+| CDP     | Negative / Guard    | negative: console.warn guards on invalid children & attrs                           |
+| CDP     | Negative / Guard    | positive/negative: hints.features() snapshot & hints.supports() css/media/js probes |
+| CDP     | Edge / Race / Scale | positive/edge: loop.frame() priority/budget, pressure(0..3), watch() & inspect()    |
+| CDP     | Edge / Race / Scale | positive/edge: gesture() pan, 2-finger pinch/rotate, wheel, bounds & keyboard       |
 <!-- /unit-lmnop-lmn.md -->
 
-<!-- unit-lmnop-a11y.md -->
-| Runtime | Category | Verified Case |
-| :------ | :------- | :------------ |
-<!-- /unit-lmnop-a11y.md -->
+<!-- unit-lmnop-runtime.md -->
+| Runtime | Category            | Verified Case                                                                       |
+| :------ | :------------------ | :---------------------------------------------------------------------------------- |
+| CDP     | Negative / Guard    | negative: source validation & batch guards                                          |
+| CDP     | Positive            | positive: symbol, attrs, TextNode reuse & event teardown                            |
+| CDP     | Positive            | positive: markup cloning & SlotMaps                                                 |
+| CDP     | Edge / Race / Scale | positive/edge: batch cloning, SVG/table namespaces & cache eviction                 |
+| CDP     | Edge / Race / Scale | positive/edge: shimmer hydration & cross-realm iframe                               |
+| CDP     | Edge / Race / Scale | positive/edge: lmn.list keyed reconciler (swap, LIS, replace & clear)               |
+| CDP     | Positive            | positive: lmn.define() reparent-safe CE & lmn.announce() live regions               |
+| CDP     | Negative / Guard    | negative: console.warn guards on invalid children & attrs                           |
+| CDP     | Negative / Guard    | positive/negative: hints.features() snapshot & hints.supports() css/media/js probes |
+| CDP     | Edge / Race / Scale | positive/edge: loop.frame() priority/budget, pressure(0..3), watch() & inspect()    |
+| CDP     | Edge / Race / Scale | positive/edge: gesture() pan, 2-finger pinch/rotate, wheel, bounds & keyboard       |
+<!-- /unit-lmnop-runtime.md -->
 
 ### Stage (`layar`)
 
@@ -235,16 +252,18 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Edge / Race / Scale                   | edge: dynamic heartbeat, backoff, visibilitychange & off-screen wake hibernation              |
 | Node    | Edge / Race / Scale                   | positive/edge: immediate:false lazy subscription & AsyncIterable cleanup                      |
 | Node    | Edge / Race / Scale                   | positive/edge: extensions/layar/url.js two-way :param path + query sync, popstate & push mode |
+| Node    | Negative / Guard, Edge / Race / Scale | edge: hidden scheduleNext hibernation, aborted AsyncIterable return & pool queue elision      |
 <!-- /unit-layar-ar.md -->
 
 <!-- unit-layar-lay.md -->
-| Runtime | Category            | Verified Case                                                                 |
-| :------ | :------------------ | :---------------------------------------------------------------------------- |
-| CDP     | Negative / Guard    | negative: empty sources, non-object source, empty refresh & kill guards       |
-| CDP     | Edge / Race / Scale | positive: sync lifecycle, morph, kill, inspect, computed & CSS --lay-view     |
-| CDP     | Edge / Race / Scale | positive/edge: flat-DOM split tiling, sash pointer/keyboard resize & collapse |
-| CDP     | Edge / Race / Scale | edge: IntersectionObserver off-screen hibernation & animation pause           |
-| CDP     | Edge / Race / Scale | edge: SSR host adoption & 1,000-pane scale mount & teardown                   |
+| Runtime | Category            | Verified Case                                                                                               |
+| :------ | :------------------ | :---------------------------------------------------------------------------------------------------------- |
+| CDP     | Negative / Guard    | negative: empty sources, non-object source, empty refresh & kill guards                                     |
+| CDP     | Edge / Race / Scale | positive: sync lifecycle, morph, kill, inspect, computed & CSS --lay-view                                   |
+| CDP     | Edge / Race / Scale | positive/edge: flat-DOM split tiling, sash pointer/keyboard resize & collapse                               |
+| CDP     | Edge / Race / Scale | edge: IntersectionObserver off-screen hibernation & animation pause                                         |
+| CDP     | Edge / Race / Scale | edge: SSR host adoption & 1,000-pane scale mount & teardown                                                 |
+| CDP     | Edge / Race / Scale | edge: fixed-size sash resize, ResizeObserver teardown, activeElement focus, hitTest miss & restore fallback |
 <!-- /unit-layar-lay.md -->
 
 ### Data & Visualization (`davis`)
@@ -260,15 +279,17 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Negative / Guard, Edge / Race / Scale | edge: active RS abort, batchRows flushes, multicast HWM backpressure, quota stall                                 |
 | Node    | Negative / Guard                      | positive/negative: da.inspect(), plan.inspect(), da.geo(), AST validation, string ops, NaN & TypedArray fast-path |
 | Node    | Negative / Guard, Edge / Race / Scale | positive/negative: join (inner, left, tuple on, select projection & maxRamBytes cap)                              |
+| Node    | Negative / Guard, Edge / Race / Scale | edge/fuzz: seeded chunk-split invariance, join/expr validation guards & zero-leak quota gate                      |
 <!-- /unit-davis-da.md -->
 
 <!-- unit-davis-vis.md -->
-| Runtime | Category                              | Verified Case                                                                                   |
-| :------ | :------------------------------------ | :---------------------------------------------------------------------------------------------- |
-| CDP     | Positive                              | positive: SVG chart suite, pointer/wheel/keyboard scrub & minimap                               |
-| CDP     | Positive                              | positive: Canvas chart suite, windowed pan/zoom, scrub & grid                                   |
-| CDP     | Negative / Guard, Edge / Race / Scale | negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort               |
-| CDP     | Positive                              | positive: multi-series vis.line 7-col scratch, bounds & theme repaint                           |
-| CDP     | Negative / Guard                      | positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect()             |
-| CDP     | Edge / Race / Scale                   | positive/edge: H/M/L & N-line tooltips, formatX, 1 vs 2-finger touch, LIVE pill & tile underlay |
+| Runtime | Category                              | Verified Case                                                                                       |
+| :------ | :------------------------------------ | :-------------------------------------------------------------------------------------------------- |
+| CDP     | Positive                              | positive: SVG chart suite, pointer/wheel/keyboard scrub & minimap                                   |
+| CDP     | Positive                              | positive: Canvas chart suite, windowed pan/zoom, scrub & grid                                       |
+| CDP     | Negative / Guard, Edge / Race / Scale | negative/edge: store growth/compaction, governor LRU/demotion, bad inputs & abort                   |
+| CDP     | Positive                              | positive: multi-series vis.line 7-col scratch, bounds & theme repaint                               |
+| CDP     | Negative / Guard                      | positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect()                 |
+| CDP     | Edge / Race / Scale                   | positive/edge: H/M/L & N-line tooltips, formatX, 1 vs 2-finger touch, LIVE pill & tile underlay     |
+| CDP     | Edge / Race / Scale                   | edge/leak: off-screen hibernation, geo 360-wrap pan/zoom, Canvas part scrub, self-LRU & 0-leak gate |
 <!-- /unit-davis-vis.md -->

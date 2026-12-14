@@ -1101,16 +1101,17 @@ function visBrowserUnit({ da, vis, lmn }) {
         "push() and set() after destroy() immediately release incoming VisFrames",
       );
 
-      /** @type {any} */
-      let syncAbortChart = null;
+      const syncHost = /** @type {HTMLElement & { _teardown?: () => void }} */ (
+        document.createElement("da-vis")
+      );
       const syncIterable = {
         *[Symbol.iterator]() {
           yield mkTrackedFrame(0);
-          syncAbortChart?.destroy();
+          syncHost._teardown?.();
           yield mkTrackedFrame(2);
         },
       };
-      syncAbortChart = vis.line(syncIterable);
+      const syncAbortChart = vis.line(syncIterable, { host: syncHost });
       await syncAbortChart.done;
 
       // 6. extensions/davis/geo.js createTileUnderlay() offline rendering, antimeridian wrap & theme switch
@@ -1941,6 +1942,18 @@ function visBrowserUnit({ da, vis, lmn }) {
           `Expected set() to replace buffer to 2 pts, got ${lineVis.inspect().points}`,
         );
       }
+      const cursorA = vis.syncCursor();
+      const cursorB = vis.syncCursor();
+      if (cursorA === cursorB) throw new Error("vis.syncCursor() must return isolated hubs");
+      const lineSnap = lineVis.inspect();
+      if (lineSnap.ingested < 2 || typeof lineSnap.estPaintMs !== "number") {
+        throw new Error("visual.inspect() missing ingested/estPaintMs");
+      }
+      lineVis.viewport({ domainX: [10, 20], domainY: [0, 50] });
+      await raf();
+      if (lineVis.inspect().domainX[0] !== 10) {
+        throw new Error("visual.viewport() did not apply custom domainX to XY chart");
+      }
       lineVis.viewport({ domainX: [10, 20] });
       await raf();
       lineVis.viewport({ domainX: null });
@@ -1956,6 +1969,1124 @@ function visBrowserUnit({ da, vis, lmn }) {
       ptVis.destroy();
       host.remove();
       ptVis.remove();
+    },
+
+    async hibernationGeoInteractCanvasPartAndLeakGate() {
+      const root = document.getElementById("root") ?? document.body;
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+
+      vis.budget({
+        maxTotalPoints: 10_000_000,
+        maxInteractiveCharts: 12,
+        maxInteractivePoints: 250_000,
+        passivePoints: 256,
+        svgCeiling: 8,
+        frameBudgetMs: 16,
+      });
+
+      const host = lmn("div", {
+        style: "position:fixed;top:0;left:0;width:360px;height:210px;",
+      });
+      root.append(host);
+
+      // 1. Off-screen loopWatch hibernation (dirtyWhileHidden -> wake repaint + vis.inspect().hibernated)
+      const offBox = lmn("div", {
+        style: "position:fixed;top:99999px;left:0;width:300px;height:180px;",
+      });
+      root.append(offBox);
+      const hibChart = vis.line(
+        da.frame([
+          [0, 1, 2],
+          [1, 2, 3],
+        ]),
+      );
+      offBox.append(hibChart);
+      await hibChart.done;
+      await wait(45);
+      // Push while off-screen -> sets dirtyWhileHidden = true and skips paint
+      hibChart.push(
+        da.frame([
+          [3, 4],
+          [4, 5],
+        ]),
+      );
+      await raf();
+      const hibSnap = vis.inspect();
+      if (hibSnap.hibernated < 1) {
+        throw new Error(
+          `Expected hibernated >= 1 for off-screen visual, got ${hibSnap.hibernated}`,
+        );
+      }
+      // Move on-screen -> IntersectionObserver wakes chart and flushes dirtyWhileHidden paint
+      offBox.style.top = "0px";
+      await wait(45);
+      await raf();
+      hibChart.destroy();
+      offBox.remove();
+
+      // 2. Interactive vis.geo() pan (360-deg wrap + lat clamp > 180 / < -180), wheel zoom, dblclick reset
+      const geoInteractive = vis.geo(
+        da.geo({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { v: 1, name: "wrapLine" },
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [175, -10],
+                  [-175, 10],
+                ],
+              },
+            },
+            {
+              type: "Feature",
+              properties: { v: 2, name: "pt" },
+              geometry: { type: "Point", coordinates: [106.8, -6.2] },
+            },
+          ],
+        }),
+        { projection: "equirect" },
+      );
+      host.append(geoInteractive);
+      await geoInteractive.done;
+      await raf();
+      await raf();
+      const geoStage = geoInteractive.querySelector(".davis-vis-stage");
+      if (!geoStage) throw new Error("Expected geo stage");
+      const gr = geoStage.getBoundingClientRect();
+      // Zoom out with Ctrl+wheel, then pan far past 360° X and ±180° Y to exercise wraparound & lat clamping, then dblclick reset
+      geoStage.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: 200,
+          ctrlKey: true,
+          clientX: gr.left + 120,
+          clientY: gr.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      geoStage.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: 2400,
+          deltaY: 2400,
+          clientX: gr.left + 120,
+          clientY: gr.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      geoStage.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: -4800,
+          deltaY: -4800,
+          clientX: gr.left + 120,
+          clientY: gr.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      geoStage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await raf();
+      geoInteractive.destroy();
+      geoInteractive.remove();
+
+      // 3. Canvas scrub paths for pie, bins & spans (svgCeiling=0 forces Canvas + active scrub)
+      vis.budget({ svgCeiling: 0 });
+      const cvsPie = vis.pie(da.frame([[30, 50, 20]]), { labels: ["A", "B", "C"] });
+      const cvsBins = vis.bins(da.frame([Array.from({ length: 32 }, (_, i) => i * 3)]));
+      const cvsSpans = vis.spans(
+        da.frame([
+          [0, 15, 30],
+          [10, 20, 12],
+          [0, 1, 2],
+          [0, 2, 0],
+        ]),
+      );
+      for (const ch of [cvsPie, cvsBins, cvsSpans]) {
+        host.replaceChildren(ch);
+        await ch.done;
+        await raf();
+        const stg = ch.querySelector(".davis-vis-stage");
+        if (stg) {
+          const r = stg.getBoundingClientRect();
+          // Scrub inside plot
+          stg.dispatchEvent(
+            new PointerEvent("pointermove", {
+              pointerId: 1,
+              clientX: ch === cvsPie ? r.left + r.width * 0.5 + 45 : r.left + r.width * 0.5,
+              clientY: r.top + r.height * 0.5,
+              bubbles: true,
+            }),
+          );
+          await raf();
+          // Scrub outside left plot margin (hits clear: true in bins/pie)
+          stg.dispatchEvent(
+            new PointerEvent("pointermove", {
+              pointerId: 1,
+              clientX: r.left + 2,
+              clientY: r.top + 2,
+              bubbles: true,
+            }),
+          );
+          await raf();
+        }
+        ch.destroy();
+      }
+
+      // 4. LRU promoteToInteractive victim selection when a self-telemetry chart holds an interactive slot
+      vis.budget({ maxInteractiveCharts: 2, svgCeiling: 512 });
+      const selfAc = new AbortController();
+      const selfInter = vis.line(vis.stream({ sampleMs: 20, signal: selfAc.signal }));
+      const appInter = vis.line(
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ]),
+      );
+      const appPassive = vis.line(
+        da.frame([
+          [0, 1],
+          [3, 4],
+        ]),
+      );
+      host.replaceChildren(selfInter, appInter, appPassive);
+      await Promise.all([appInter.done, appPassive.done]);
+      await wait(30);
+      // Promoting appPassive must evict selfInter (isSelf === true) before appInter
+      appInter.activate();
+      appPassive.activate();
+      if (selfInter.tier !== "passive" || appPassive.tier !== "interactive") {
+        throw new Error("Expected LRU promotion to demote self-telemetry chart first");
+      }
+      selfAc.abort();
+      selfInter.destroy();
+      appInter.destroy();
+      appPassive.destroy();
+      host.remove();
+
+      // 4b. vis-gov.js comparators: dirtyQueue hovered/tier sort, i>0 estMs deferral (218-219), 3-passive backfill & 0-arg stream/badge
+      const defaultBadge = vis.telemetry.badge();
+      if (defaultBadge.textContent !== "telemetry") throw new Error("Expected default badge label");
+      const zeroArgStream = vis.stream();
+      const zFirst = await zeroArgStream.next();
+      await zeroArgStream.return();
+      if (!zFirst.value) throw new Error("Expected frame from 0-arg vis.stream()");
+
+      // Mount 1 interactive + 3 passive (1 self + 2 app), then destroy interactive -> hits backfillInteractiveSlots .sort()
+      vis.budget({ maxInteractiveCharts: 1, frameBudgetMs: 16 });
+      const bfSelfAc = new AbortController();
+      const bfActive = vis.line(
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ]),
+      );
+      const bfPass1 = vis.line(
+        da.frame([
+          [0, 1],
+          [2, 3],
+        ]),
+      );
+      const bfPassSelf = vis.line(vis.telemetry.stream({ sampleMs: 20, signal: bfSelfAc.signal }));
+      const bfPass2 = vis.line(
+        da.frame([
+          [0, 1],
+          [4, 5],
+        ]),
+      );
+      const bfHost = lmn("div", { style: "position:fixed;top:0;left:0;width:320px;height:180px;" });
+      root.append(bfHost);
+      bfHost.append(bfActive, bfPass1, bfPassSelf, bfPass2);
+      await Promise.all([bfActive.done, bfPass1.done, bfPass2.done]);
+      await wait(30);
+      bfActive.destroy(); // triggers backfillInteractiveSlots across [bfPass1, bfPassSelf, bfPass2]
+
+      // Trigger dirtyQueue hovered vs non-hovered & interactive vs passive sort + i>0 estMs budget deferral (218-219)
+      const hiddenFast = lmn("div", {
+        style: "position:fixed;top:99999px;left:0;width:240px;height:140px;",
+      });
+      root.append(hiddenFast);
+      vis.budget({ maxInteractiveCharts: 2, frameBudgetMs: 16 });
+      const fastHiddenVis = vis.line(
+        da.frame([
+          [0, 1],
+          [1, 2],
+        ]),
+      );
+      hiddenFast.append(fastHiddenVis);
+      await fastHiddenVis.done;
+      await wait(45);
+      // Hover bfPass2 so its hovered=true sorts first (or fastHiddenVis is interactive while bfPass1 is passive)
+      const p2Stage = bfPass2.querySelector(".davis-vis-stage");
+      if (p2Stage) {
+        const r = p2Stage.getBoundingClientRect();
+        p2Stage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: r.left + 40,
+            clientY: r.top + 40,
+            bubbles: true,
+          }),
+        );
+      }
+      await raf();
+      vis.budget({ frameBudgetMs: 0.35 });
+      fastHiddenVis.push(
+        da.frame([
+          [2, 3],
+          [3, 4],
+        ]),
+      ); // fast 0ms hidden paint at i=0
+      bfPass2.push(
+        da.frame([
+          [2, 3],
+          [5, 6],
+        ]),
+      ); // estMs ~0.75 > 0.35 at i=1 -> hits lines 218-219!
+      bfPass1.push(
+        da.frame([
+          [2, 3],
+          [7, 8],
+        ]),
+      );
+      await raf();
+      await raf();
+
+      bfSelfAc.abort();
+      fastHiddenVis.destroy();
+      bfPass1.destroy();
+      bfPassSelf.destroy();
+      bfPass2.destroy();
+      hiddenFast.remove();
+      bfHost.remove();
+
+      // 4c. Deep branch sweep across vis-geo, vis-part, vis-store, vis-xy, vis-gov & vis
+      const { computeGeoBounds, renderGeoCanvas, hitTestGeo } = await import(
+        "../davis/src/vis-geo.js"
+      );
+      const b2d = computeGeoBounds(
+        /** @type {any} */ ({
+          [vis.FRAME_TAG]: true,
+          kind: "cols",
+          shape: [2, 2],
+          data: new Float32Array([100, 102, -5, -6]),
+        }),
+        "equirect",
+      );
+      if (b2d.maxV !== 1) throw new Error("Expected default [0,1] value range for D=2 geo frame");
+      const mpolyFrame = da.geo(
+        {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { v: 7, name: "archipelago" },
+              geometry: {
+                type: "MultiPolygon",
+                coordinates: [
+                  [
+                    [
+                      [0, 0],
+                      [4, 0],
+                      [4, 4],
+                      [0, 4],
+                      [0, 0],
+                    ],
+                  ],
+                  [
+                    [
+                      [6, 6],
+                      [9, 6],
+                      [9, 9],
+                      [6, 9],
+                      [6, 6],
+                    ],
+                  ],
+                ],
+              },
+            },
+          ],
+        },
+        { prop: "v", labelProp: "name" },
+      );
+      const geoCvs = document.createElement("canvas");
+      geoCvs.width = 200;
+      geoCvs.height = 120;
+      const geoCtx = geoCvs.getContext("2d");
+      if (geoCtx) {
+        const gRes = renderGeoCanvas(geoCtx, /** @type {any} */ (mpolyFrame), {
+          projection: "planar",
+          width: 200,
+          height: 120,
+          hoverFeatId: 0,
+        });
+        hitTestGeo(geoCtx, gRes.targets, 10, 10);
+      }
+
+      const { buildPartSvg, paintPartCanvas, hitTestPart } = await import(
+        "../davis/src/vis-part.js"
+      );
+      const partCvs = document.createElement("canvas");
+      partCvs.width = 240;
+      partCvs.height = 140;
+      const partCtx = partCvs.getContext("2d");
+      const basePartGeo = {
+        cw: 240,
+        ch: 140,
+        x0: 40,
+        x1: 220,
+        y0: 10,
+        y1: 118,
+        pw: 180,
+        ph: 108,
+        loX: 10,
+        hiX: 20,
+        minX: 5,
+        maxX: 5,
+        minY: 0,
+        maxY: 2,
+        len: 3,
+        labels: [],
+        theme: undefined,
+        sx: (/** @type {number} */ v) => 40 + ((v - 10) / 10) * 180,
+        sy: (/** @type {number} */ v) => 118 - (v / 2) * 108,
+      };
+      buildPartSvg({ ...basePartGeo, mode: "pie", scrub: { idx: 0 }, valAt: () => 0 });
+      buildPartSvg({ ...basePartGeo, mode: "bins", scrub: { idx: 0 }, valAt: () => 5 });
+      buildPartSvg({
+        ...basePartGeo,
+        mode: "spans",
+        loX: 10,
+        hiX: 10,
+        scrub: { idx: 1 },
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) =>
+          [[0, 12, 30][i], [4, 5, 4][i], i, i === 1 ? 2 : 0][c],
+      });
+      if (partCtx) {
+        paintPartCanvas(partCtx, {
+          ...basePartGeo,
+          mode: "pie",
+          scrub: { idx: 0 },
+          valAt: () => 0,
+        });
+        paintPartCanvas(partCtx, {
+          ...basePartGeo,
+          mode: "bins",
+          scrub: { idx: 0 },
+          valAt: () => 5,
+        });
+        paintPartCanvas(partCtx, {
+          ...basePartGeo,
+          mode: "spans",
+          scrub: { idx: 1 },
+          valAt: (/** @type {number} */ c, /** @type {number} */ i) =>
+            [[0, 12, 30][i], [4, 5, 4][i], i, i === 1 ? 2 : 0][c],
+        });
+        paintPartCanvas(partCtx, {
+          ...basePartGeo,
+          mode: "grid",
+          minY: 1,
+          maxY: 1,
+          scrub: { idx: 3, row: 1, col: 1 },
+          grid: { rows: 2, cols: 2, data: new Float32Array([1, 1, 1, 1]), origin: 0 },
+        });
+      }
+      const plotBoxPart = { x0: 40, x1: 220, y0: 10, y1: 118, loX: 0, hiX: 30 };
+      hitTestPart({
+        mode: "grid",
+        mousePx: undefined,
+        mousePy: undefined,
+        pw: 180,
+        ph: 108,
+        plotBox: plotBoxPart,
+        grid: { rows: 0, cols: 0 },
+      });
+      hitTestPart({
+        mode: "pie",
+        mousePx: undefined,
+        mousePy: undefined,
+        cw: 240,
+        ch: 140,
+        len: 2,
+        labels: [],
+        valAt: () => 10,
+      });
+      hitTestPart({
+        mode: "pie",
+        mousePx: 85,
+        mousePy: 70,
+        cw: 240,
+        ch: 140,
+        len: 2,
+        labels: [],
+        valAt: () => 10,
+      });
+      hitTestPart({
+        mode: "bins",
+        mousePx: undefined,
+        pw: 180,
+        plotBox: plotBoxPart,
+        len: 2,
+        minX: 0,
+        maxX: 10,
+        valAt: () => 5,
+      });
+      hitTestPart({
+        mode: "bins",
+        mousePx: 235,
+        pw: 180,
+        plotBox: plotBoxPart,
+        len: 2,
+        minX: 0,
+        maxX: 10,
+        valAt: () => 5,
+        svgBinsCount: undefined,
+      });
+      hitTestPart({
+        mode: "spans",
+        mousePx: 100,
+        mousePy: undefined,
+        pw: 180,
+        ph: 108,
+        plotBox: plotBoxPart,
+        len: 2,
+        minY: 0,
+        maxY: 1,
+        targetDataX: 25,
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) =>
+          [[0, 10][i], [5, 5][i], i, 0][c],
+      });
+
+      const { isVisFrame, createChartStore: mkStore } = await import("../davis/src/vis-store.js");
+      if (isVisFrame(null) || isVisFrame({})) throw new Error("Expected false for non-VisFrame");
+      if (vis.infer(da.frame([[10, 20]]), ["A", "B"]) !== "pie")
+        throw new Error("infer pie failed");
+      if (vis.infer(da.frame([[10], [20]])) !== "line") throw new Error("infer N=1 line failed");
+      if (
+        vis.infer(
+          da.frame([
+            [10, 2, 9, 1],
+            [1, 2, 3, 4],
+          ]),
+        ) !== "scatter"
+      ) {
+        throw new Error("infer scatter failed");
+      }
+
+      vis.budget({ maxTotalPoints: 96, maxInteractivePoints: 500, passivePoints: 96 });
+      const soloStore = mkStore({
+        id: 88888,
+        getTier: () => "passive",
+        getMode: () => "candle",
+        setMode: () => {},
+        getLabels: () => [],
+        setLabels: () => {},
+        isDead: () => false,
+        onScrubClamp: () => {},
+      });
+      soloStore.ingest(
+        /** @type {any} */ ({
+          [vis.FRAME_TAG]: true,
+          kind: "cols",
+          shape: [6, 0],
+          data: new Float32Array(0),
+        }),
+      );
+      const cLen = 140;
+      soloStore.ingest(
+        /** @type {any} */ (
+          da.frame([
+            Array.from({ length: cLen }, (_, i) => (i === 2 ? Number.NaN : i)),
+            Array.from({ length: cLen }, (_, i) => 100 - (i % 7)),
+            Array.from({ length: cLen }, () => 102),
+            Array.from({ length: cLen }, (_, i) => (i % 2 === 0 ? 115 : 95)),
+            Array.from({ length: cLen }, () => 104),
+            Array.from({ length: cLen }, (_, i) => 120 + (i % 5)),
+          ])
+        ),
+      );
+      // Feed 2 descending rows while bucketSpan > 1 so stageMaxSeq < stageMinSeq (else branch in flushStage)
+      soloStore.ingest(
+        /** @type {any} */ (
+          da.frame([
+            [200, 201],
+            [90, 80],
+            [95, 85],
+            [110, 82],
+            [105, 84],
+            [115, 88],
+          ])
+        ),
+      );
+      soloStore.flushStage();
+      soloStore.releaseQuota();
+
+      vis.budget({
+        maxTotalPoints: 10_000_000,
+        maxInteractivePoints: 250_000,
+        passivePoints: 2048,
+      });
+      const nanArea = vis.area(
+        da.frame([
+          [0, 1, 2],
+          [10, Number.NaN, 12],
+          [20, 25, Number.NaN],
+        ]),
+      );
+      await nanArea.done;
+      nanArea.destroy();
+
+      const { computeXyViewport, resolveVisThemeColor } = await import("../davis/src/vis-xy.js");
+      if (
+        resolveVisThemeColor(document.documentElement, "--vis-does-not-exist", "#123456") !==
+        "#123456"
+      ) {
+        throw new Error("Expected fallback color");
+      }
+      const pannedCandleVp = computeXyViewport({
+        mode: "candle",
+        len: 10,
+        minX: 0,
+        maxX: 100,
+        minY: 10,
+        maxY: 50,
+        baseWindowX: 20,
+        zoomSpanX: 20,
+        followLive: false,
+        pinnedLoX: 30,
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) => (c === 0 ? i * 10 : 20 + c),
+        xs: () => Float32Array.from({ length: 10 }, (_, i) => i * 10),
+        originX: () => 0,
+      });
+      if (!(pannedCandleVp.loX < 30 && pannedCandleVp.hiX > 50)) {
+        throw new Error("Expected panned candle viewport padding on both edges");
+      }
+
+      const xyHost = lmn("div", { style: "position:fixed;top:0;left:0;width:320px;height:190px;" });
+      root.append(xyHost);
+      const singlePtLine = vis.line(da.frame([[42], [10]]));
+      xyHost.append(singlePtLine);
+      await singlePtLine.done;
+      await raf();
+      singlePtLine.destroy();
+
+      for (const ceil of [512, 0]) {
+        vis.budget({ svgCeiling: ceil, maxInteractiveCharts: 12 });
+        const uncorr = vis.scatter(
+          da.frame([
+            [0, 0, 10, 10],
+            [0, 10, 0, 10],
+          ]),
+        );
+        xyHost.replaceChildren(uncorr);
+        await uncorr.done;
+        await raf();
+        const stg = uncorr.querySelector(".davis-vis-stage");
+        if (stg) {
+          const r = stg.getBoundingClientRect();
+          uncorr.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+          await raf();
+          stg.dispatchEvent(
+            new PointerEvent("pointermove", {
+              clientX: r.left + r.width * 0.5,
+              clientY: r.top + r.height * 0.5,
+              bubbles: true,
+            }),
+          );
+          await raf();
+        }
+        uncorr.destroy();
+      }
+      xyHost.remove();
+
+      const savedLedger = /** @type {any} */ (globalThis)[vis.QUOTA_TAG];
+      try {
+        delete (/** @type {any} */ (globalThis)[vis.QUOTA_TAG]);
+        vis.budget();
+      } finally {
+        /** @type {any} */ (globalThis)[vis.QUOTA_TAG] = savedLedger;
+      }
+      vis.budget({
+        maxTotalPoints: -1,
+        maxInteractiveCharts: -1,
+        maxInteractivePoints: 0,
+        maxDaInflightPoints: 0,
+        passivePoints: 10,
+        frameBudgetMs: 0,
+        svgCeiling: -5,
+      });
+      vis.budget({
+        maxTotalPoints: 5000,
+        maxInteractiveCharts: 2,
+        maxInteractivePoints: 8000,
+        passivePoints: 512,
+        frameBudgetMs: 8,
+        svgCeiling: 512,
+      });
+      const bigInter = vis.line(
+        da.frame([
+          Array.from({ length: 3000 }, (_, i) => i),
+          Array.from({ length: 3000 }, (_, i) => Math.sin(i)),
+        ]),
+      );
+      const smallPass = vis.line(
+        da.frame([
+          Array.from({ length: 100 }, (_, i) => i),
+          Array.from({ length: 100 }, (_, i) => i),
+        ]),
+      );
+      const requester = vis.line(
+        da.frame([
+          Array.from({ length: 2600 }, (_, i) => i),
+          Array.from({ length: 2600 }, (_, i) => Math.cos(i)),
+        ]),
+      );
+      await Promise.all([bigInter.done, smallPass.done, requester.done]);
+      bigInter.destroy();
+      smallPass.destroy();
+      requester.destroy();
+
+      const autoHost = lmn("div", {
+        style: "position:fixed;top:0;left:0;width:320px;height:190px;",
+      });
+      root.append(autoHost);
+      const daStreamPlan = da(
+        {
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "rows", schema: { x: "f32", y: "f32" } },
+            p: { op: "pack", from: "s", cols: ["x", "y"], precision: "f32" },
+          },
+          outputs: { out: "p" },
+        },
+        {
+          sources: {
+            rows: Array.from({ length: 24 }, (_, i) => ({ x: i, y: i * 2 })),
+          },
+        },
+        { batchRows: 16 },
+      );
+      const autoStreamVis = vis(daStreamPlan.stream("out"), { windowX: 8 });
+      autoHost.append(autoStreamVis);
+      await autoStreamVis.done;
+      if ((await autoStreamVis.mode) !== "line")
+        throw new Error("Expected auto-inferred line mode");
+      await raf();
+      const autoStage = autoStreamVis.querySelector(".davis-vis-stage");
+      if (autoStage) {
+        autoStage.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1, bubbles: true }));
+        autoStage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      }
+      await raf();
+      autoStreamVis.destroy();
+
+      const pairSync = vis.syncCursor();
+      const sA = vis.line(
+        da.frame([
+          [0, 1, 2],
+          [1, 2, 3],
+        ]),
+        { sync: pairSync },
+      );
+      const sB = vis.pie(da.frame([[40, 60]]), { labels: ["X", "Y"] });
+      const gKey = vis.grid(
+        da.frame(
+          [
+            [1, 2],
+            [3, 4],
+          ],
+          { kind: "grid" },
+        ),
+      );
+      autoHost.replaceChildren(sA, sB, gKey);
+      await Promise.all([sA.done, sB.done, gKey.done]);
+      await raf();
+      sB.querySelector(".davis-vis-stage")?.dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true }),
+      );
+      const sAStage = sA.querySelector(".davis-vis-stage");
+      if (sAStage) {
+        const r = sAStage.getBoundingClientRect();
+        sAStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: r.left + 60,
+            clientY: r.top + 40,
+            bubbles: true,
+          }),
+        );
+        await raf();
+        sAStage.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }));
+        await raf();
+      }
+      gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await raf();
+      sA.destroy();
+      sB.destroy();
+      gKey.destroy();
+      autoHost.remove();
+
+      // 4d. Final 99/99/90 branch closure for vis-store, vis-gov, vis-xy & vis
+      // --- vis-store.js: dead store ingest release (336-337) & fresh store normal->SELF_TAG quota refund (349-350)
+      let deadReleased = 0;
+      let storeDead = false;
+      const refundStore = mkStore({
+        id: 77777,
+        getTier: () => "interactive",
+        getMode: () => "line",
+        setMode: () => {},
+        getLabels: () => [],
+        setLabels: () => {},
+        isDead: () => storeDead,
+        onScrubClamp: () => {},
+      });
+      refundStore.ingest(
+        /** @type {any} */ (
+          da.frame([
+            [0, 1, 2],
+            [10, 20, 30],
+          ])
+        ),
+      );
+      const selfRefundFrame = /** @type {any} */ (
+        da.frame([
+          [3, 4],
+          [40, 50],
+        ])
+      );
+      const { SELF_TAG: GOV_SELF_TAG, reclaimGlobalHeadroom } = await import(
+        "../davis/src/vis-gov.js"
+      );
+      selfRefundFrame[GOV_SELF_TAG] = true;
+      refundStore.ingest(selfRefundFrame);
+      storeDead = true;
+      const deadFrame = /** @type {any} */ (da.frame([[5], [60]]));
+      deadFrame.release = () => {
+        deadReleased += 1;
+      };
+      refundStore.ingest(deadFrame);
+      if (deadReleased !== 1) throw new Error("Expected dead store.ingest() to release frame");
+      refundStore.releaseQuota();
+
+      // --- vis-gov.js: live budget() demotion sort (>=3 interactive -> cap 1), reclaimGlobalHeadroom requesterId & tie-breaks, promoteToInteractive isSelf false-branch
+      vis.budget({
+        maxTotalPoints: 10_000_000,
+        maxInteractiveCharts: 4,
+        passivePoints: 256,
+        svgCeiling: 512,
+      });
+      const govHost = lmn("div", {
+        style: "position:fixed;top:0;left:0;width:360px;height:220px;",
+      });
+      root.append(govHost);
+      const gSelfAc = new AbortController();
+      const gSelf = vis.line(vis.stream({ sampleMs: 25, signal: gSelfAc.signal }));
+      const g1 = vis.line(
+        da.frame([
+          Array.from({ length: 2400 }, (_, i) => i),
+          Array.from({ length: 2400 }, (_, i) => i),
+        ]),
+      );
+      const g2 = vis.line(
+        da.frame([
+          Array.from({ length: 2600 }, (_, i) => i),
+          Array.from({ length: 2600 }, (_, i) => i * 2),
+        ]),
+      );
+      const g3 = vis.line(
+        da.frame([
+          Array.from({ length: 500 }, (_, i) => i),
+          Array.from({ length: 500 }, (_, i) => i),
+        ]),
+      );
+      govHost.append(gSelf, g1, g2, g3);
+      await Promise.all([g1.done, g2.done, g3.done]);
+      await wait(30);
+      g2.activate();
+      g1.activate();
+      // Shrink maxInteractiveCharts 4 -> 2 so budget() demotes oldest interactive charts via .sort()
+      vis.budget({ maxInteractiveCharts: 2 });
+      // Now g1 & g2 are interactive or gSelf was demoted; put gSelf + g1 + g2 interactive under cap 2 to hit c.isSelf()===false when victim.isSelf()===true
+      vis.budget({ maxInteractiveCharts: 3 });
+      gSelf.activate();
+      g1.activate();
+      g2.activate();
+      vis.budget({ maxInteractiveCharts: 2 });
+      gSelf.activate(); // gSelf + g2 interactive; g1 & g3 passive
+      g3.activate(); // scans gSelf (victim=gSelf, isSelf=true) then g2 (isSelf=false -> hits line 327 false branch!)
+      // Exercise reclaimGlobalHeadroom with explicit requesterId matching first vs second chart
+      vis.budget({ maxTotalPoints: 3000 });
+      reclaimGlobalHeadroom(2500, g2.inspect().id);
+      reclaimGlobalHeadroom(2500, g3.inspect().id);
+      gSelfAc.abort();
+      gSelf.destroy();
+      g1.destroy();
+      g2.destroy();
+      g3.destroy();
+      govHost.remove();
+
+      // --- vis-xy.js: non-finite & zero-span ticks, null scrub, seriesCount fallback, bearish/NaN candle & area scrub, Canvas out-of-bounds hx & right-edge pill flip
+      const { buildXySvg: xySvg, paintXyCanvas: xyCvs } = await import("../davis/src/vis-xy.js");
+      const cEl = document.createElement("canvas");
+      cEl.width = 260;
+      cEl.height = 120;
+      const c2d = cEl.getContext("2d");
+      const baseXy = {
+        cw: 260,
+        ch: 120,
+        x0: 36,
+        x1: 244,
+        y0: 10,
+        y1: 96,
+        pw: 208,
+        ph: 86,
+        visStart: 0,
+        visEnd: 1,
+        len: 2,
+        yb: { lo: 0, hi: 100, step: 50, ticks: [0, 50, 100] },
+        sx: (/** @type {number} */ v) => 36 + (v / 10) * 208,
+        sy: (/** @type {number} */ v) => 96 - (v / 100) * 86,
+      };
+      // 1) loX = NaN, scrub = null, seriesCount fallback without dims
+      xySvg({
+        ...baseXy,
+        mode: "line",
+        loX: Number.NaN,
+        hiX: 10,
+        seriesCount: 2,
+        scrub: null,
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) => (c === 0 ? i * 5 : 20 * c),
+      });
+      // 2) loX === hiX (span === 0), area with NaN lo/hi scrub
+      xySvg({
+        ...baseXy,
+        mode: "area",
+        loX: 5,
+        hiX: 5,
+        scrub: { idx: 0, dataX: 5, dataY: Number.NaN },
+        valAt: (/** @type {number} */ c) => (c === 0 ? 5 : Number.NaN),
+      });
+      // 3) bearish candle (close < open) with custom theme.up/down + partial NaN values + right-edge pill flip in Canvas & out-of-range hx < x0
+      const bearGeo = {
+        ...baseXy,
+        mode: "candle",
+        loX: 0,
+        hiX: 10,
+        theme: { up: "#10b981", down: "#ef4444" },
+        scrub: { idx: 0, dataX: 9.8, dataY: 40 },
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) =>
+          i === 0 ? [9.8, 20, 80, 50, 30, 90][c] : [10, Number.NaN, 40, 45, 60, Number.NaN][c],
+      };
+      xySvg(bearGeo);
+      if (c2d) {
+        xyCvs(c2d, bearGeo);
+        xyCvs(c2d, { ...bearGeo, scrub: { idx: 1, dataX: -5, dataY: 40 } });
+      }
+
+      // --- vis.js: windowed minimapDrag onMove (849-850) + onPan (869), non-windowed wheel zoom-in & full zoom-out reset (897-901), scrub compaction clamp (onScrubClamp), ResizeObserver width delta
+      vis.budget({
+        maxTotalPoints: 10_000_000,
+        maxInteractiveCharts: 12,
+        maxInteractivePoints: 512,
+        passivePoints: 128,
+        svgCeiling: 16,
+      });
+      const mmHost = lmn("div", { style: "position:fixed;top:0;left:0;width:340px;height:200px;" });
+      root.append(mmHost);
+      const mmChart = vis.line(
+        da.frame([
+          Array.from({ length: 64 }, (_, i) => i),
+          Array.from({ length: 64 }, (_, i) => Math.sin(i * 0.2) * 20 + 50),
+        ]),
+        { windowX: 16, stopPropagation: true },
+      );
+      mmHost.append(mmChart);
+      await mmChart.done;
+      await raf();
+      await raf();
+      const mmStage = mmChart.querySelector(".davis-vis-stage");
+      if (mmStage) {
+        const r = mmStage.getBoundingClientRect();
+        // Pointerdown with buttons:1 inside bottom minimap strip (y >= r.bottom - 3), then drag horizontally -> triggers minimapDrag in BOTH onPan (869) & onMove (849-850)!
+        mmStage.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 55,
+            pointerType: "mouse",
+            buttons: 1,
+            clientX: r.left + r.width * 0.7,
+            clientY: r.bottom - 2,
+            bubbles: true,
+          }),
+        );
+        mmStage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 55,
+            pointerType: "mouse",
+            buttons: 1,
+            clientX: r.left + r.width * 0.3,
+            clientY: r.bottom - 2,
+            bubbles: true,
+          }),
+        );
+        await raf();
+        mmStage.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 55,
+            pointerType: "mouse",
+            buttons: 0,
+            clientX: r.left + r.width * 0.3,
+            clientY: r.bottom - 2,
+            bubbles: true,
+          }),
+        );
+        await raf();
+      }
+      // Set scrub to tail index, then push >512 pts to force compaction & fire onScrubClamp!
+      mmChart.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }),
+      );
+      await raf();
+      mmChart.push(
+        da.frame([
+          Array.from({ length: 600 }, (_, i) => 100 + i),
+          Array.from({ length: 600 }, (_, i) => i % 30),
+        ]),
+      );
+      // Resize host width by > 4px to fire ResizeObserver repaint
+      mmHost.style.width = "420px";
+      await raf();
+      await raf();
+      mmChart.destroy();
+
+      // Non-windowed chart: Ctrl+wheel zoom in, mouse drag pan while zoomed, then Ctrl+wheel zoom all the way out (hits 897-901)
+      const nwChart = vis.line(
+        da.frame([
+          Array.from({ length: 40 }, (_, i) => i),
+          Array.from({ length: 40 }, (_, i) => i * 1.5),
+        ]),
+      );
+      mmHost.replaceChildren(nwChart);
+      await nwChart.done;
+      await raf();
+      await raf();
+      const nwStage = nwChart.querySelector(".davis-vis-stage");
+      if (nwStage) {
+        const r = nwStage.getBoundingClientRect();
+        nwStage.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -240,
+            ctrlKey: true,
+            clientX: r.left + 100,
+            clientY: r.top + 60,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await raf();
+        nwStage.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: 600,
+            ctrlKey: true,
+            clientX: r.left + 100,
+            clientY: r.top + 60,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await raf();
+      }
+      nwChart.destroy();
+      mmHost.remove();
+
+      // 4e. Cover Home/End keys, passive click promotion, wheel pan without wheelPan opt, and store NaN/empty edges
+      const keyHost = lmn("div", {
+        style: "position:fixed;top:0;left:0;width:320px;height:180px;",
+      });
+      root.append(keyHost);
+      const kChart = vis.line(
+        da.frame([
+          [0, 1, 2, 3, 4, 5],
+          [10, 20, 15, 25, 30, 5],
+        ]),
+      );
+      keyHost.append(kChart);
+      await kChart.done;
+      await raf();
+      for (const key of ["Home", "End", "ArrowLeft", "ArrowRight"]) {
+        kChart.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        await raf();
+      }
+      // Click a passive chart to promote via click listener on root
+      vis.budget({ maxInteractiveCharts: 1, svgCeiling: 512 });
+      const pChart = vis.line(
+        da.frame([
+          [0, 1, 2],
+          [3, 1, 4],
+        ]),
+      );
+      keyHost.append(pChart);
+      await pChart.done;
+      await raf();
+      pChart.click();
+      await raf();
+      kChart.destroy();
+      pChart.destroy();
+      keyHost.remove();
+
+      // Extra vis-store branches: empty N=0 frame + NaN rows in multi-col store
+      const edgeStore = mkStore({
+        id: 66666,
+        getTier: () => "interactive",
+        getMode: () => "line",
+        setMode: () => {},
+        getLabels: () => [],
+        setLabels: () => {},
+        isDead: () => false,
+        onScrubClamp: () => {},
+      });
+      edgeStore.ingest(
+        /** @type {any} */ ({
+          [vis.FRAME_TAG]: true,
+          kind: "cols",
+          shape: [2, 0],
+          data: new Float32Array(0),
+        }),
+      );
+      edgeStore.ingest(
+        /** @type {any} */ (
+          da.frame([
+            [0, Number.NaN, 2, 3],
+            [1, Number.NaN, 3, 4],
+          ])
+        ),
+      );
+      edgeStore.flushStage();
+      edgeStore.releaseQuota();
+
+      // 5. Reset default budget and verify 0 leaked mounted charts or retained points
+      vis.budget({
+        maxTotalPoints: 10_000_000,
+        maxInteractiveCharts: 12,
+        maxInteractivePoints: 250_000,
+        passivePoints: 2048,
+        svgCeiling: 512,
+        frameBudgetMs: 8,
+      });
+      await wait(25);
+      const endSnap = vis.inspect();
+      if (endSnap.mounted !== 0 || endSnap.retainedPoints !== 0) {
+        throw new Error(
+          `vis (CDP) leaked state: mounted=${endSnap.mounted} retainedPoints=${endSnap.retainedPoints}`,
+        );
+      }
     },
   };
 }
@@ -2585,7 +3716,7 @@ test("davis (unit)", async (t) => {
           ).collect("out"),
         ).catch(() => {});
 
-        const N = 20;
+        const N = 36;
         async function* arrFlushSrc() {
           yield Array.from({ length: N }, (_, i) => ({ x: i }));
           yield Array.from({ length: 10 }, (_, i) => ({ x: N + i }));
@@ -3005,6 +4136,27 @@ test("davis (unit)", async (t) => {
         assert.equal(leftRes.out[4].id, null);
         assert.equal(leftRes.out[4].tag, null);
 
+        // 2b. Preserve fixed:* decimal dtypes across join (with and without select)
+        const fixedJoinPlan = {
+          version: 1,
+          nodes: {
+            l: { op: "source", bind: "l", schema: { id: "i32", amt: "fixed:2" } },
+            r: { op: "source", bind: "r", schema: { id: "i32", fee: "fixed:2" } },
+            jAll: { op: "join", from: "l", right: "r", on: "id" },
+            jSel: { op: "join", from: "l", right: "r", on: "id", select: ["id", "amt", "fee"] },
+          },
+          outputs: { allCols: "jAll", selCols: "jSel" },
+        };
+        const fixedRes = await da(fixedJoinPlan, {
+          sources: {
+            l: [{ id: 1, amt: "12.50" }],
+            r: [{ id: 1, fee: "0.75" }],
+          },
+        }).all();
+        assert.equal(fixedRes?.allCols[0].amt, "12.50");
+        assert.equal(fixedRes?.allCols[0].fee, "0.75");
+        assert.deepEqual(fixedRes?.selCols[0], { id: 1, amt: "12.50", fee: "0.75" });
+
         // 3. maxRamBytes cap on right side (> 16 rows with tiny maxRamBytes)
         const bigRight = Array.from({ length: 20 }, (_, i) => ({ id: i, tag: `t${i}` }));
         await assert.rejects(async () => {
@@ -3014,6 +4166,330 @@ test("davis (unit)", async (t) => {
             .all()
             .with({ maxRamBytes: 128 });
         }, /maxRamBytes row cap/);
+      },
+    );
+
+    await t.test(
+      "edge/fuzz: seeded chunk-split invariance, join/expr validation guards & zero-leak quota gate",
+      async () => {
+        // 1. Remaining da.validate() diagnostics: join missing upstream/invalid on/unsafe select, unsafe groupBy/window keys, invalid expr object
+        const vBad = da.validate({
+          version: 1,
+          nodes: {
+            s: { op: "source", bind: "s" },
+            jBad: {
+              op: "join",
+              from: "missingL",
+              right: "missingR",
+              on: ["ok", ""],
+              select: ["__proto__"],
+            },
+            gBad: {
+              op: "groupBy",
+              from: "s",
+              keys: ["constructor"],
+              aggs: { prototype: ["sum", "$x"] },
+            },
+            wBad: {
+              op: "window",
+              from: "s",
+              size: 3,
+              cols: { __proto__: ["min", "$x"] },
+            },
+            fBadObj: { op: "filter", from: "s", where: /** @type {any} */ ({ bogus: 1 }) },
+            fBadTuple: { op: "filter", from: "s", where: /** @type {any} */ ([123, 1]) },
+            catShort: { op: "concat", from: ["s"] },
+          },
+          outputs: { a: "jBad", b: "gBad", c: "wBad", d: "fBadObj", e: "fBadTuple", f: "catShort" },
+        });
+        assert.equal(vBad.ok, false);
+        assert.ok(vBad.diagnostics.length >= 7);
+
+        // 2. Direct Feature & raw Geometry inputs to da.geo() + empty da.frame([]) + f64 da.geo()
+        const singleFeat = da.geo(
+          {
+            type: "Feature",
+            properties: { v: "bad-num", label: "solo" },
+            geometry: { type: "Point", coordinates: [106.8, -6.2] },
+          },
+          { prop: "v", labelProp: "label", precision: "f64" },
+        );
+        assert.equal(singleFeat.data instanceof Float64Array, true);
+        const rawGeom = da.geo({ type: "Point", coordinates: [100, 1] });
+        assert.equal(rawGeom.shape[1], 1);
+        const emptyFrame = da.frame([]);
+        assert.deepEqual(emptyFrame.shape, [0, 0]);
+
+        // 3. Columnar invalid fixed/i32/bool masks + string/fixed null expression branches + empty sortBy
+        const maskPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: {
+                op: "source",
+                bind: "cols",
+                schema: { fx: "fixed:2", iv: "i32", bv: "bool", sv: "utf8" },
+              },
+              a: {
+                op: "assign",
+                from: "s",
+                cols: {
+                  strLit: "const-tag",
+                  nullFixedCast: ["cast", "$fx", "fixed:4"],
+                  badFixedCast: ["cast", "$sv", "fixed:2"],
+                  hasNull: ["has", "$sv", "ok"],
+                  ifPick: ["if", "$bv", "$fx", { $lit: "1.25", dtype: "fixed:2" }],
+                  fixModZero: ["mod", "$fx", { $lit: "0.00", dtype: "fixed:2" }],
+                },
+              },
+            },
+            outputs: { out: "a" },
+          },
+          {
+            sources: {
+              cols: {
+                fx: ["10.50", "not-a-decimal", null],
+                iv: [4, "not-an-int", null],
+                bv: [1, "1", 0],
+                sv: ["ok-1", "bad", null],
+              },
+            },
+          },
+        );
+        const maskRows = await maskPlan.collect("out");
+        assert.equal(maskRows?.length, 3);
+        assert.equal(maskRows?.[0].strLit, "const-tag");
+        assert.equal(maskRows?.[1].nullFixedCast, null);
+        assert.equal(maskRows?.[1].badFixedCast, null);
+        assert.equal(maskRows?.[2].hasNull, false);
+        assert.equal(maskRows?.[2].ifPick, "1.25");
+        assert.equal(maskRows?.[0].fixModZero, "0.00");
+
+        const emptySort = await da(
+          {
+            version: 1,
+            nodes: {
+              s: { op: "source", bind: "e", schema: { x: "f64" } },
+              srt: { op: "sortBy", from: "s", col: "x" },
+            },
+            outputs: { out: "srt" },
+          },
+          { sources: { e: [] } },
+        ).collect("out");
+        assert.deepEqual(emptySort, []);
+
+        // 4. Seeded chunk-split differential fuzz: batchRows=16 vs batchRows=1024 must produce identical results
+        let seed = 0x51f15eed;
+        const nextRand = () => {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          return seed / 0x1_0000_0000;
+        };
+        const keys = ["jkt", "sin", "sjc", "fra"];
+        const seededRows = Array.from({ length: 320 }, (_, idx) => ({
+          seq: idx,
+          region: keys[idx % keys.length],
+          amt: nextRand() < 0.08 ? null : (nextRand() * 500 - 50).toFixed(4),
+          lat: nextRand() < 0.06 ? Number.NaN : Number((5 + nextRand() * 95).toFixed(2)),
+        }));
+        const dimRows = [
+          { region: "jkt", tier: "apac", fee: "0.0150" },
+          { region: "sin", tier: "apac", fee: "0.0125" },
+          { region: "sjc", tier: "amer", fee: "0.0200" },
+        ];
+        const diffSpec = {
+          version: 1,
+          nodes: {
+            tx: {
+              op: "source",
+              bind: "tx",
+              schema: { seq: "i32", region: "utf8", amt: "fixed:4", lat: "f64" },
+            },
+            dim: {
+              op: "source",
+              bind: "dim",
+              schema: { region: "utf8", tier: "utf8", fee: "fixed:4" },
+            },
+            clean: { op: "dropNulls", from: "tx", cols: ["amt", "lat"] },
+            joined: { op: "join", from: "clean", right: "dim", on: "region", how: "left" },
+            enriched: {
+              op: "assign",
+              from: "joined",
+              cols: {
+                net: [
+                  "sub",
+                  "$amt",
+                  ["coalesce", ["mul", "$amt", "$fee"], { $lit: "0.0000", dtype: "fixed:4" }],
+                ],
+              },
+            },
+            win: {
+              op: "window",
+              from: "enriched",
+              size: 8,
+              step: 2,
+              cols: { loLat: ["min", "$lat"], hiLat: ["max", "$lat"], avgLat: ["mean", "$lat"] },
+            },
+            grp: {
+              op: "groupBy",
+              from: "enriched",
+              keys: ["region"],
+              aggs: {
+                cnt: ["count", "$net"],
+                totalNet: ["sum", "$net"],
+                minNet: ["min", "$net"],
+                maxNet: ["max", "$net"],
+              },
+            },
+            sortedGrp: { op: "sortBy", from: "grp", col: "region", dir: "asc" },
+          },
+          outputs: { win: "win", grp: "sortedGrp" },
+        };
+
+        const smallChunks = await da(
+          diffSpec,
+          { sources: { tx: seededRows, dim: dimRows } },
+          { batchRows: 16 },
+        ).all();
+        const largeChunks = await da(
+          diffSpec,
+          { sources: { tx: seededRows, dim: dimRows } },
+          { batchRows: 1024 },
+        ).all();
+        assert.deepEqual(smallChunks, largeChunks);
+
+        // 4b. Cover remaining da.js, da-expr.js & da-ops.js branches and async yield functions
+        // - plan.stream() yielding raw DaBatch (non-pack output, da.js 242-243)
+        // - ReadableStream string chunks (da-ops.js 146)
+        // - >4ms slice yield callbacks in columnar & array ingestSource (da-ops.js 179-181, 192-194)
+        // - createMulticast highWaterMark pause/resume & all-closed early exit (da-ops.js 272-281)
+        // - cast/coalesce/if null-mask branches on fixed:* & float columns (da-expr.js 519-593)
+        const strRs = new ReadableStream({
+          start(c) {
+            c.enqueue("a,b\n1,2\n");
+            c.close();
+          },
+        });
+        const strChunks = [];
+        const rawStreamPlan = da(
+          { version: 1, nodes: { s: { op: "source", bind: "r" } }, outputs: { raw: "s" } },
+          { sources: { r: strRs } },
+        );
+        for await (const ch of rawStreamPlan.stream("raw")) strChunks.push(ch);
+        assert.equal(strChunks.length, 1);
+
+        // Trigger >4ms macrotask yield in both columnar table and row-array ingestSource
+        const slowCol = new Float64Array(40);
+        Object.defineProperty(slowCol, "subarray", {
+          value(/** @type {number} */ s, /** @type {number} */ e) {
+            const end = performance.now() + 4.5;
+            while (performance.now() < end) {}
+            return Float64Array.prototype.subarray.call(this, s, e);
+          },
+        });
+        const slowArr = new Proxy(
+          Array.from({ length: 40 }, (_, i) => ({ x: i })),
+          {
+            get(target, prop, recv) {
+              if (prop === "slice") {
+                const end = performance.now() + 4.5;
+                while (performance.now() < end) {}
+              }
+              return Reflect.get(target, prop, recv);
+            },
+          },
+        );
+        for (const srcVal of [{ x: slowCol }, slowArr]) {
+          const batchPlan = da(
+            { version: 1, nodes: { s: { op: "source", bind: "s" } }, outputs: { out: "s" } },
+            { sources: { s: srcVal } },
+            { batchRows: 16 },
+          );
+          let rowsSeen = 0;
+          for await (const b of /** @type {any} */ (batchPlan.stream("out"))) {
+            rowsSeen += b.rows;
+          }
+          assert.equal(rowsSeen, 40);
+        }
+
+        // Direct createMulticast highWaterMark stall & all-subscribers-closed upstream.return()
+        const { createMulticast } = await import("../davis/src/da-ops.js");
+        let upstreamReturned = 0;
+        const [subFast, subSlow] = createMulticast(
+          async function* () {
+            try {
+              for (let i = 0; i < 12; i += 1) yield i;
+            } finally {
+              upstreamReturned += 1;
+            }
+          },
+          2,
+          2,
+        );
+        const itFast = subFast[Symbol.asyncIterator]();
+        const itSlow = subSlow[Symbol.asyncIterator]();
+        // Fast consumer drains 4 items while slow consumer does not pull -> hits queue.length >= highWaterMark (2)
+        const drainedFast = [];
+        const fastTask = (async () => {
+          for (let i = 0; i < 4; i += 1) {
+            const step = await itFast.next();
+            drainedFast.push(step.value);
+          }
+        })();
+        await new Promise((r) => setTimeout(r, 10));
+        for (let i = 0; i < 4; i += 1) await itSlow.next();
+        await fastTask;
+        assert.equal(drainedFast.length, 4);
+        await itFast.return?.();
+        await itSlow.return?.();
+        assert.equal(upstreamReturned, 1);
+
+        // Fixed/float null-mask branches in cast, coalesce, if & comparisons
+        const exprNullPlan = da(
+          {
+            version: 1,
+            nodes: {
+              s: {
+                op: "source",
+                bind: "rows",
+                schema: { fx1: "fixed:2", fx2: "fixed:2", flt: "f64", cond: "bool" },
+              },
+              a: {
+                op: "assign",
+                from: "s",
+                cols: {
+                  nullFixToF64: ["cast", "$fx1", "f64"],
+                  nullF64ToI32: ["cast", "$flt", "i32"],
+                  coalBothFixNull: ["coalesce", "$fx1", "$fx2"],
+                  ifNullFix: ["if", "$cond", "$fx1", "$fx2"],
+                  ifNullFlt: ["if", "$cond", "$flt", "$flt"],
+                  cmpNull: ["eq", "$fx1", "$fx2"],
+                },
+              },
+            },
+            outputs: { out: "a" },
+          },
+          {
+            sources: {
+              rows: [
+                { fx1: null, fx2: null, flt: Number.NaN, cond: true },
+                { fx1: null, fx2: "3.50", flt: 4.2, cond: false },
+              ],
+            },
+          },
+        );
+        const exprNullRows = await exprNullPlan.collect("out");
+        assert.equal(exprNullRows?.[0].nullFixToF64, null);
+        assert.equal(exprNullRows?.[0].nullF64ToI32, null);
+        assert.equal(exprNullRows?.[0].coalBothFixNull, null);
+        assert.equal(exprNullRows?.[0].ifNullFix, null);
+        assert.equal(exprNullRows?.[0].ifNullFlt, null);
+        assert.equal(exprNullRows?.[0].cmpNull, false);
+
+        // 5. Strict zero-leak atomic ledger invariant across all da (Node) tests
+        const finalSnap = da.inspect();
+        assert.equal(finalSnap.activePlans, 0, "Leaked activePlans in QUOTA_TAG");
+        assert.equal(finalSnap.inflightChunks, 0, "Leaked inflightChunks in QUOTA_TAG");
+        assert.equal(finalSnap.inflightPoints, 0, "Leaked inflightPoints in QUOTA_TAG");
       },
     );
   });
@@ -3058,22 +4534,30 @@ test("davis (unit)", async (t) => {
           "positive/edge: H/M/L & N-line tooltips, formatX, 1 vs 2-finger touch, LIVE pill & tile underlay",
           "tooltipsAxesStreamingAndTileUnderlay",
         ],
+        [
+          "edge/leak: off-screen hibernation, geo 360-wrap pan/zoom, Canvas part scrub, self-LRU & 0-leak gate",
+          "hibernationGeoInteractCanvasPartAndLeakGate",
+        ],
       ]);
 
       const cov = await tab.closeTab();
+      /** @type {ReadonlyArray<[string, number]>} */
       const expected = [
-        "davis/src/vis-geo.js",
-        "davis/src/vis-gov.js",
-        "davis/src/vis-store.js",
-        "davis/src/vis-xy.js",
-        "davis/src/vis-part.js",
-        "davis/src/vis.js",
+        ["davis/src/vis-geo.js", 90],
+        ["davis/src/vis-gov.js", 88],
+        ["davis/src/vis-store.js", 88],
+        ["davis/src/vis-xy.js", 90],
+        ["davis/src/vis-part.js", 90],
+        ["davis/src/vis.js", 86],
       ];
-      for (const file of expected) {
-        assert.ok(cov[file], `Missing CDP coverage for ${file}`);
+      for (const [file, minBranch] of expected) {
+        const st = cov[file];
+        assert.ok(st, `Missing CDP coverage for ${file}`);
         assert.ok(
-          cov[file].linePct >= 95,
-          `Expected >=95% line coverage for ${file}, got ${cov[file].linePct.toFixed(1)}%`,
+          st.linePct >= 99 &&
+            st.funcPct >= (file === "davis/src/vis.js" ? 98 : 99) &&
+            st.branchPct >= minBranch,
+          `${file} below target gate (99% lines/funcs, ${minBranch}% branches): lines=${st.linePct.toFixed(2)}% funcs=${st.funcPct.toFixed(2)}% branches=${st.branchPct.toFixed(2)}%`,
         );
       }
     });
