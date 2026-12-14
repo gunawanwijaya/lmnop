@@ -40,13 +40,13 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `davis/src/vis-part.js`  |     100.00% |     96.26% |     100.00% | —               |
 | `davis/src/vis-store.js` |     100.00% |     95.40% |     100.00% | —               |
 | `davis/src/vis-xy.js`    |     100.00% |     92.69% |     100.00% | —               |
-| `davis/src/vis.js`       |     100.00% |     95.09% |     100.00% | —               |
+| `davis/src/vis.js`       |     100.00% |     95.07% |     100.00% | —               |
 | `layar/src/lay.js`       |     100.00% |     91.17% |     100.00% | —               |
 | `src/dom.js`             |     100.00% |     92.21% |     100.00% | —               |
 | `src/gesture.js`         |     100.00% |     96.15% |     100.00% | —               |
 | `src/hints.js`           |     100.00% |     90.63% |     100.00% | —               |
-| `src/loop.js`            |     100.00% |     95.00% |     100.00% | —               |
-| **all cdp files**        | **100.00%** | **93.46%** | **100.00%** | —               |
+| `src/loop.js`            |     100.00% |     94.59% |     100.00% | —               |
+| **all cdp files**        | **100.00%** | **93.44%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -54,14 +54,14 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- bench-size.md -->
 | Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `36,768 B` | `13,392 B` | **`12,054 B`** | `163,375 B` |  `<= 16,350 B` |
+| `lmnop` (`src/lmnop.js`)               | `36,597 B` | `13,387 B` | **`12,069 B`** | `162,909 B` |  `<= 16,350 B` |
 | `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
 | `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
 | `lmnop/op` (`src/op.js`)               |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,282 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
 | `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
-| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,388 B` |  **`1,267 B`** |  `13,560 B` |   `<= 2,500 B` |
-| `lmnop/gesture` (`src/gesture.js`)     |  `6,658 B` |  `2,584 B` |  **`2,359 B`** |  `34,266 B` |   `<= 3,000 B` |
+| `lmnop/loop` (`src/loop.js`)           |  `2,875 B` |  `1,377 B` |  **`1,257 B`** |  `13,094 B` |   `<= 2,500 B` |
+| `lmnop/gesture` (`src/gesture.js`)     |  `6,549 B` |  `2,572 B` |  **`2,353 B`** |  `33,822 B` |   `<= 3,000 B` |
 | `lmnop/layar` (`layar/src/layar.js`)   | `31,559 B` | `12,059 B` | **`10,823 B`** | `138,818 B` |  `<= 13,200 B` |
 | `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
 | `lmnop/ar` (`layar/src/ar.js`)         |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,361 B` |   `<= 6,900 B` |

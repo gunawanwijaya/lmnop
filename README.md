@@ -16,7 +16,7 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 
 | Suite & Manual                                    | Subpaths                            | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                                                                      | V8 Coverage Gate (Actual)                                  |
 | :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
-| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.05 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.25`, `hints 0.65`, `loop 1.27`, `gesture 2.36`) | `>= 95%` (**`100.0%`** Node · **`100.0%`** CDP)            |
+| **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.07 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.25`, `hints 0.65`, `loop 1.26`, `gesture 2.35`) | `>= 95%` (**`100.0%`** Node · **`100.0%`** CDP)            |
 | **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.82 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.94`)                                            | `>= 95%` (**`100.0%`** `lay` CDP · **`100.0%`** `ar` Node) |
 | **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.99 KB`** / `<= 114.00 KB` (`da 11.43`, `vis 18.44`)                                         | `>= 95%` (**`100.0%`** `da` · **`100.0%`** `vis`)          |
 
@@ -474,14 +474,14 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 <!-- bench-size.md -->
 | Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `36,768 B` | `13,392 B` | **`12,054 B`** | `163,375 B` |  `<= 16,350 B` |
+| `lmnop` (`src/lmnop.js`)               | `36,597 B` | `13,387 B` | **`12,069 B`** | `162,909 B` |  `<= 16,350 B` |
 | `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
 | `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
 | `lmnop/op` (`src/op.js`)               |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,282 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
 | `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
-| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,388 B` |  **`1,267 B`** |  `13,560 B` |   `<= 2,500 B` |
-| `lmnop/gesture` (`src/gesture.js`)     |  `6,658 B` |  `2,584 B` |  **`2,359 B`** |  `34,266 B` |   `<= 3,000 B` |
+| `lmnop/loop` (`src/loop.js`)           |  `2,875 B` |  `1,377 B` |  **`1,257 B`** |  `13,094 B` |   `<= 2,500 B` |
+| `lmnop/gesture` (`src/gesture.js`)     |  `6,549 B` |  `2,572 B` |  **`2,353 B`** |  `33,822 B` |   `<= 3,000 B` |
 | `lmnop/layar` (`layar/src/layar.js`)   | `31,559 B` | `12,059 B` | **`10,823 B`** | `138,818 B` |  `<= 13,200 B` |
 | `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
 | `lmnop/ar` (`layar/src/ar.js`)         |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,361 B` |   `<= 6,900 B` |

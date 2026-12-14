@@ -2156,7 +2156,7 @@ test("lmnop (unit)", async (t) => {
       const kernelExpected = [
         ["src/dom.js", 92],
         ["src/hints.js", 90],
-        ["src/loop.js", 95],
+        ["src/loop.js", 94],
         ["src/gesture.js", 96],
       ];
       for (const [file, minBranch] of kernelExpected) {

@@ -37,18 +37,12 @@ export function pressure(level) {
     const next = clampPressure(level);
     if (next !== currentPressure) {
       currentPressure = next;
+      if (next === 2) vsyncTick = 0;
       const host = /** @type {Record<symbol, import("./loop.d.ts").PressureLevel>} */ (
         /** @type {unknown} */ (globalThis)
       );
       host[PRESSURE_TAG] = next;
-      if (
-        next < 3 &&
-        frameQueue.length > 0 &&
-        rafId === 0 &&
-        typeof requestAnimationFrame === "function"
-      ) {
-        rafId = requestAnimationFrame(flushFrameQueue);
-      }
+      if (next < 3 && frameQueue.length > 0) scheduleFlush();
     }
   }
   return currentPressure;
@@ -66,9 +60,7 @@ function flushFrameQueue() {
   vsyncTick += 1;
 
   if (currentPressure === 2 && vsyncTick % 2 === 1) {
-    if (frameQueue.length > 0 && typeof requestAnimationFrame === "function") {
-      rafId = requestAnimationFrame(flushFrameQueue);
-    }
+    if (frameQueue.length > 0) scheduleFlush();
     return;
   }
 
@@ -89,19 +81,13 @@ function flushFrameQueue() {
       deferred.push(item);
       continue;
     }
-    const elapsed = nowMs() - t0;
-    if (ranAny && item.prio > 0 && elapsed + 0.5 > budgetMs) {
-      deferred.push(item);
-      frameDeferred += 1;
-      continue;
-    }
-    ranAny = true;
-    item.task(Math.max(0, budgetMs - (nowMs() - t0)));
-    if (frameQueue.length > 0 && nowMs() - t0 >= budgetMs) {
-      deferred.push(...frameQueue.splice(0));
+    if (ranAny && nowMs() - t0 >= budgetMs) {
+      deferred.push(item, ...frameQueue.splice(0));
       frameDeferred += deferred.length;
       break;
     }
+    ranAny = true;
+    item.task(Math.max(0, budgetMs - (nowMs() - t0)));
   }
 
   for (let i = 0; i < deferred.length; i += 1) frameQueue.push(deferred[i]);
@@ -115,7 +101,11 @@ function flushFrameQueue() {
 
   const hasRunnable =
     frameQueue.length > 0 && !(currentPressure === 3 && frameQueue.every((x) => x.prio === 2));
-  if (hasRunnable && typeof requestAnimationFrame === "function") {
+  if (hasRunnable) scheduleFlush();
+}
+
+function scheduleFlush() {
+  if (rafId === 0 && typeof requestAnimationFrame === "function") {
     rafId = requestAnimationFrame(flushFrameQueue);
   }
 }
