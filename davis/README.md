@@ -1,7 +1,7 @@
 # <img src="../assets/davis-icon.svg" width="28" height="28" valign="middle" alt=""> davis (`da` + `vis`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Data%20%26%20Vis-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-11.43KB%20da%20%7C%2018.44KB%20vis%20%7C%2028.99KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![Brotli](https://img.shields.io/badge/brotli-11.43KB%20da%20%7C%2018.44KB%20vis%20%7C%2028.93KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
 [![V8 Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20da%20%7C%20100.0%25%20vis-brightgreen)](../QUALITY.md)
 [![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20%2B%20hints%20%2B%20loop%20%2B%20gesture%20(0%20external)-blue)](#why-davis-philosophy--kernel-dependencies)
 
@@ -40,8 +40,8 @@ High-frequency analytical UIs fail when raw JSON rows allocate millions of short
 | Module                   | Runtime Realm                           | Kernel Imports (`src/`)     | Peer Imports (`da` <-> `vis`) | Brotli Q11 (Budget)             | V8 Coverage (Lines)               |
 | :----------------------- | :-------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------ | :-------------------------------- |
 | **`lmnop/da`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM)   | **`0`**                       | **`11,431 B`** (`<= 54,000 B`)  | **`100.00%`** (Node V8)           |
-| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/a11y.js` | **`0`**                       | **`18,438 B`** (`<= 66,000 B`)  | **`100.00%`** (CDP V8)            |
-| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`          | Barrel only                   | **`28,986 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
+| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/a11y.js` | **`0`**                       | **`18,436 B`** (`<= 66,000 B`)  | **`100.00%`** (CDP V8)            |
+| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`          | Barrel only                   | **`28,935 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
 | **`extensions/davis/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `via`)    | **`0`**                       | ~`0.5–1.5 KB` each              | Verified in `davis-unit.test.mjs` |
 
 `da` and `vis` exchange typed `Frame` slabs and global backpressure quotas through shared protocol symbols (`FRAME_TAG`, `QUOTA_TAG`, `OPEN_TAG`) without importing one another.
@@ -263,8 +263,8 @@ Dangling adapters live outside the npm tarball (shipped as standalone `.min.js` 
 | Entry                                |   Minified |  Gzip (L9) |   Brotli (Q11) |         Budget | V8 Coverage (Lines)            |
 | :----------------------------------- | ---------: | ---------: | -------------: | -------------: | :----------------------------- |
 | `lmnop/da` (`davis/src/da.js`)       | `36,603 B` | `12,723 B` | **`11,431 B`** |  `<= 54,000 B` | `100.00%` (`da*.js` Node)      |
-| `lmnop/vis` (`davis/src/vis.js`)     | `58,041 B` | `20,831 B` | **`18,438 B`** |  `<= 66,000 B` | `100.00%` (`vis*.js` CDP)      |
-| `lmnop/davis` (`davis/src/davis.js`) | `94,790 B` | `32,880 B` | **`28,986 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`) |
+| `lmnop/vis` (`davis/src/vis.js`)     | `58,032 B` | `20,827 B` | **`18,436 B`** |  `<= 66,000 B` | `100.00%` (`vis*.js` CDP)      |
+| `lmnop/davis` (`davis/src/davis.js`) | `94,781 B` | `32,881 B` | **`28,935 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`) |
 
 Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QUALITY.md).
 

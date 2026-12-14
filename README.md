@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml/badge.svg)](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
-[![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop/releases)](https://github.com/gunawanwijaya/lmnop/releases)
+[![Release](https://img.shields.io/github/v/release/gunawanwijaya/lmnop)](https://github.com/gunawanwijaya/lmnop/releases)
 [![Brotli Budgets](https://img.shields.io/badge/brotli-%3C%3D16.35KB%20lmnop%20%7C%20%3C%3D13.2KB%20layar%20%7C%20%3C%3D114KB%20davis-brightgreen)](#1-bundle-size-breakdown-bench-sizemd)
 [![Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20Node%20%7C%20100.0%25%20CDP-brightgreen)](./QUALITY.md)
 [![Module](https://img.shields.io/badge/module-ESM%20%2B%20.d.ts-3178C6)](#install--package-exports)
@@ -18,7 +18,7 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 | :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
 | **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.07 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.25`, `hints 0.65`, `loop 1.26`, `gesture 2.35`) | `>= 95%` (**`100.0%`** Node · **`100.0%`** CDP)            |
 | **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.82 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.94`)                                            | `>= 95%` (**`100.0%`** `lay` CDP · **`100.0%`** `ar` Node) |
-| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.99 KB`** / `<= 114.00 KB` (`da 11.43`, `vis 18.44`)                                         | `>= 95%` (**`100.0%`** `da` · **`100.0%`** `vis`)          |
+| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.93 KB`** / `<= 114.00 KB` (`da 11.43`, `vis 18.44`)                                         | `>= 95%` (**`100.0%`** `da` · **`100.0%`** `vis`)          |
 
 - **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
 - **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`).
@@ -485,9 +485,9 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/layar` (`layar/src/layar.js`)   | `31,559 B` | `12,059 B` | **`10,823 B`** | `138,818 B` |  `<= 13,200 B` |
 | `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
 | `lmnop/ar` (`layar/src/ar.js`)         |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,361 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`davis/src/davis.js`)   | `94,790 B` | `32,880 B` | **`28,986 B`** | `399,752 B` | `<= 114,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`)   | `94,781 B` | `32,881 B` | **`28,935 B`** | `399,742 B` | `<= 114,000 B` |
 | `lmnop/da` (`davis/src/da.js`)         | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,106 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)       | `58,041 B` | `20,831 B` | **`18,438 B`** | `236,774 B` |  `<= 66,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)       | `58,032 B` | `20,827 B` | **`18,436 B`** | `236,764 B` |  `<= 66,000 B` |
 | `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,172 B`** |   `9,800 B` |   `<= 2,000 B` |
 | `davis.css` (`davis/styles/davis.css`) |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,621 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
