@@ -1,11 +1,12 @@
 // @ts-check
-import {
-  features as a11yFeatures,
-  frame as a11yFrame,
-  inspect as a11yInspect,
-  pressure as a11yPressure,
-} from "../../src/a11y.js";
+
 import { lmn } from "../../src/dom.js";
+import { features as hintsFeatures } from "../../src/hints.js";
+import {
+  frame as loopFrame,
+  inspect as loopInspect,
+  pressure as loopPressure,
+} from "../../src/loop.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
 export const QUOTA_TAG = Symbol.for("davis.quota");
@@ -91,7 +92,7 @@ export function ensureQuotaLedger() {
   if (host[QUOTA_TAG]?.atomics instanceof Int32Array) {
     return host[QUOTA_TAG];
   }
-  const canShare = globalThis.crossOriginIsolated === true && a11yFeatures().sharedMemory;
+  const canShare = globalThis.crossOriginIsolated === true && hintsFeatures().sharedMemory;
   const buf = canShare ? new SharedArrayBuffer(64) : new ArrayBuffer(64);
   const atomics = new Int32Array(buf);
   Atomics.store(atomics, Q_MAX_TOTAL_POINTS, 10_000_000);
@@ -234,7 +235,7 @@ function flushGlobalFrame() {
   if (paintedAppChart) notifyTelemetry();
 
   if (dirtyQueue.size > 0 && typeof requestAnimationFrame === "function") {
-    globalRaf = /** @type {any} */ (a11yFrame(flushGlobalFrame, { priority: "normal" }));
+    globalRaf = /** @type {any} */ (loopFrame(flushGlobalFrame, { priority: "normal" }));
   }
 }
 
@@ -247,7 +248,7 @@ export function schedulePaint(inst) {
     return;
   }
   if (globalRaf === 0) {
-    globalRaf = /** @type {any} */ (a11yFrame(flushGlobalFrame, { priority: "normal" }));
+    globalRaf = /** @type {any} */ (loopFrame(flushGlobalFrame, { priority: "normal" }));
   }
 }
 
@@ -485,7 +486,7 @@ export const telemetry = Object.assign(telemetryBus, {
 /** Return a JSON-safe camelCase snapshot of global visual governor and frame telemetry. */
 export function inspect() {
   const raw = readTelemetrySnapshot();
-  const a = a11yInspect();
+  const a = loopInspect();
   let hibernated = 0;
   for (const inst of registry.values()) {
     if (inst.visible === false) hibernated += 1;
@@ -510,7 +511,7 @@ export function inspect() {
     frameLastMs: a.frameLastMs || Number(raw.vis_frame_last_ms ?? 0),
     frameP95Ms: a.frameP95Ms || Number(raw.vis_frame_p95_ms ?? 0),
     frameDeferred: a.frameDeferred,
-    pressure: a11yPressure(),
+    pressure: loopPressure(),
     sharedMemory: Boolean(raw.sharedMemory),
     budget: readBudget(),
   });

@@ -43,7 +43,7 @@
     const computeTile = (
       /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
         id,
-        lmn: h,
+        lmn,
         state,
         status,
         bind,
@@ -51,7 +51,7 @@
         signal,
       },
     ) => {
-      const cvs = h("canvas", { class: "tile-canvas", width: 160, height: 64 });
+      const cvs = lmn("canvas", { class: "tile-canvas", width: 160, height: 64 });
       const g = cvs.getContext("2d");
 
       bind(() => {
@@ -70,7 +70,7 @@
         }
       });
 
-      return h(
+      return lmn(
         "div",
         {
           class: "tile-card",
@@ -81,9 +81,9 @@
             }),
         },
         [
-          h("div", { class: "tile-head" }, [
-            h("strong", null, id),
-            h("span", {
+          lmn("div", { class: "tile-head" }, [
+            lmn("strong", null, id),
+            lmn("span", {
               class: "meta",
               do: (el) =>
                 bind(() => {
@@ -100,15 +100,15 @@
             }),
           ]),
           cvs,
-          h("div", { class: "tile-foot" }, [
-            h("span", {
+          lmn("div", { class: "tile-foot" }, [
+            lmn("span", {
               class: "meta",
               do: (el) =>
                 bind(() => {
                   lmn(el, null, `seed=${state.seedLabel || "—"}`);
                 }),
             }),
-            h(
+            lmn(
               "button",
               {
                 type: "button",

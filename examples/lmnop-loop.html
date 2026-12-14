@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>lmnop/loop &amp; hints — Frame Scheduler, Pressure, Watch &amp; Capabilities</title>
+    <link rel="stylesheet" href="./index.css">
+    <script type="module" src="./index.js"></script>
+  </head>
+  <body>
+    <main>
+      <div id="hud" class="hud"></div>
+      <div id="app"></div>
+    </main>
+
+    <script type="module">
+    import { hints, lmn, loop, op } from "../src/lmnop.js";
+
+    const hud = document.getElementById("hud");
+    const st = op.state({
+      watchText: "observing...",
+      highRuns: 0,
+      lowRuns: 0,
+    });
+
+    const refreshHud = () => {
+      const s = loop.inspect();
+      const f = hints.features();
+      hud.textContent =
+        `[loop.inspect] pressure=${s.pressure} | lanes=${f.lanes} | frameLast=${s.frameLastMs}ms (p95=${s.frameP95Ms}ms, deferred=${s.frameDeferred}) | ` +
+        `watched=${s.watchedElements} | tabVisible=${s.tabVisible}`;
+    };
+
+    const scheduleBurst = () => {
+      for (let i = 0; i < 6; i += 1) {
+        loop.frame(
+          () => {
+            st.highRuns += 1;
+            refreshHud();
+          },
+          { priority: "high" },
+        );
+        loop.frame(
+          () => {
+            st.lowRuns += 1;
+            refreshHud();
+          },
+          { priority: "low" },
+        );
+      }
+    };
+
+    const watchBox = lmn("div", { class: "meta" }, "observing...");
+    loop.watch(watchBox, (w) => {
+      st.watchText = `active=${w.active} (visible=${w.visible}, tab=${w.tabVisible})`;
+      refreshHud();
+    });
+
+    const featEntries = Object.entries(hints.features());
+
+    document.getElementById("app").replaceWith(
+      lmn("div", { class: "loop-grid" }, [
+        lmn("section", { class: "panel" }, [
+          lmn("strong", null, "1. Frame-Budget Scheduler & Adaptive Pressure (loop)"),
+          lmn("div", { class: "bar" }, [
+            .../** @type {const} */ ([0, 1, 2, 3]).map((lvl) =>
+              lmn(
+                "button",
+                {
+                  type: "button",
+                  do: (b) =>
+                    b.addEventListener("click", () => {
+                      loop.pressure(lvl);
+                      lmn.announce(`Pressure tier set to ${lvl}`);
+                      refreshHud();
+                    }),
+                },
+                `Pressure ${lvl}`,
+              ),
+            ),
+            lmn(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                do: (b) => b.addEventListener("click", scheduleBurst),
+              },
+              "Queue 6 High + 6 Low",
+            ),
+          ]),
+          lmn("div", {
+            class: "meta",
+            do: (el) =>
+              op.bind(() => {
+                el.textContent = `Frames -> high=${st.highRuns} | low=${st.lowRuns} (Tier 3 holds low-priority queue)`;
+              }),
+          }),
+          lmn(watchBox, {
+            do: (el) =>
+              op.bind(() => {
+                el.textContent = `[loop.watch] ${st.watchText}`;
+              }),
+          }),
+        ]),
+
+        lmn("section", { class: "panel" }, [
+          lmn("strong", null, "2. Platform & Sensory Capabilities (hints.features)"),
+          lmn(
+            "div",
+            { class: "feat-grid" },
+            featEntries.map(([k, v]) =>
+              lmn(
+                "span",
+                { class: "feat-pill", "data-on": String(Boolean(v) && v !== "poly") },
+                `${k}: ${String(v)}`,
+              ),
+            ),
+          ),
+        ]),
+      ]),
+    );
+
+    setInterval(refreshHud, 250);
+    refreshHud();
+    </script>
+  </body>
+</html>

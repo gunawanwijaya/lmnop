@@ -370,6 +370,28 @@ function wrapSymbol(sym, doc) {
   return svg;
 }
 
+/** @param {unknown} raw @returns {Array<(el: any, targets: any) => unknown> | null} */
+function toDoList(raw) {
+  if (typeof raw === "function") return [/** @type {(el: any, targets: any) => unknown} */ (raw)];
+  if (!Array.isArray(raw)) return null;
+  const out = raw.filter((fn) => typeof fn === "function");
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * @param {Array<(el: any, targets: any) => unknown>} doList
+ * @param {Element} el
+ * @param {Record<string, unknown>} targets
+ */
+function runDoList(doList, el, targets) {
+  for (let i = 0; i < doList.length; i += 1) {
+    const out = doList[i](el, targets);
+    if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
+      Promise.resolve(out).catch(ignoreAbortError);
+    }
+  }
+}
+
 /**
  * @param {CompiledBlueprint} bp
  * @param {import("./dom.d.ts").LmnAttrs<any> | null | undefined} attrs
@@ -379,9 +401,9 @@ function wrapSymbol(sym, doc) {
  */
 function instantiateBlueprint(bp, attrs, content, cloneOffset) {
   const doc = bp.doc;
-  const doFn = attrs?.do;
-  const hasDo = typeof doFn === "function";
-  const hasDo2 = hasDo && doFn.length >= 2;
+  const doList = toDoList(attrs?.do);
+  const hasDo = doList !== null;
+  const hasDo2 = hasDo && doList.some((fn) => fn.length >= 2);
   const hasMap =
     content !== undefined && typeof content === "object" && isPlainMap(content, isNode);
   const consumeAll = hasDo2 && !hasMap && content === undefined;
@@ -485,10 +507,7 @@ function instantiateBlueprint(bp, attrs, content, cloneOffset) {
       }
       Object.freeze(targets);
     }
-    const out = doFn(rootEl, targets);
-    if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
-      Promise.resolve(out).catch(ignoreAbortError);
-    }
+    runDoList(doList, rootEl, targets);
   }
 
   return rootEl;
@@ -525,15 +544,12 @@ function mutateElement(rootEl, isMutatingExisting, attrs, content, cloneOffset) 
     else if (childNodes.length > 0) rootEl.append(...childNodes);
   }
 
-  const doFn = attrs?.do;
-  if (typeof doFn === "function") {
-    if (doFn.length >= 2 && rootEl.childNodes.length > 0) {
+  const doList = toDoList(attrs?.do);
+  if (doList !== null) {
+    if (doList.some((fn) => fn.length >= 2) && rootEl.childNodes.length > 0) {
       collectLiveTargets(rootEl, targets);
     }
-    const out = doFn(rootEl, Object.freeze(targets));
-    if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
-      Promise.resolve(out).catch(ignoreAbortError);
-    }
+    runDoList(doList, rootEl, Object.freeze(targets));
   }
 
   return rootEl;
@@ -846,6 +862,87 @@ function reconcileList(parent, items, keyFn, createFn, updateFn) {
 }
 
 /**
+ * Register a reparent-safe Custom Element class with microtask-deferred teardown.
+ * @param {string} tagName
+ */
+function defineElement(tagName) {
+  const ce = globalThis.customElements;
+  if (!ce || ce.get(tagName)) return;
+  const Base = globalThis.HTMLElement ?? class {};
+  class LmnopElement extends Base {
+    /** @type {(() => void) | null} */
+    _teardown = null;
+    _detaching = false;
+
+    connectedCallback() {
+      this._detaching = false;
+    }
+
+    disconnectedCallback() {
+      this._detaching = true;
+      queueMicrotask(() => {
+        if (this._detaching && !this.isConnected) {
+          this._teardown?.();
+        }
+      });
+    }
+  }
+  ce.define(tagName, LmnopElement);
+}
+
+/** @type {HTMLElement | null} */
+let livePolite = null;
+/** @type {HTMLElement | null} */
+let liveAssertive = null;
+let lastAnnounceAt = Number.NEGATIVE_INFINITY;
+const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/** @param {"polite" | "assertive"} politeness */
+function ensureLiveRegion(politeness) {
+  const doc = globalThis.document;
+  if (!doc?.body) return null;
+  const existing = politeness === "assertive" ? liveAssertive : livePolite;
+  if (existing?.isConnected) return existing;
+
+  const region = doc.createElement("div");
+  region.setAttribute("role", "status");
+  region.setAttribute("aria-live", politeness);
+  region.setAttribute("aria-atomic", "true");
+  region.style.position = "fixed";
+  region.style.width = "1px";
+  region.style.height = "1px";
+  region.style.overflow = "hidden";
+  region.style.clipPath = "inset(50%)";
+  region.style.whiteSpace = "nowrap";
+  doc.body.append(region);
+
+  if (politeness === "assertive") liveAssertive = region;
+  else livePolite = region;
+  return region;
+}
+
+/**
+ * Announce a status string via a throttled live region so high-rate streams never flood AT.
+ * @param {string} text
+ * @param {import("./dom.d.ts").AnnounceOptions} [opts]
+ */
+function announce(text, opts = {}) {
+  const politeness = opts.politeness === "assertive" ? "assertive" : "polite";
+  const cooldownMs =
+    typeof opts.cooldownMs === "number" && opts.cooldownMs >= 0 ? opts.cooldownMs : 1500;
+  const t = nowMs();
+  if (politeness !== "assertive" && t - lastAnnounceAt < cooldownMs) return;
+  lastAnnounceAt = t;
+
+  const el = ensureLiveRegion(politeness);
+  if (!el) return;
+  el.textContent = "";
+  queueMicrotask(() => {
+    if (el.isConnected) el.textContent = text;
+  });
+}
+
+/**
  * Stateless DOM/SVG/template creator, in-place `Element | Element[]` mutator, and `lmn.list` reconciler.
  * @type {import("./dom.d.ts").LmnFn}
  */
@@ -888,6 +985,6 @@ export const lmn = /** @type {any} */ (
 
       return buildOrMutateOne(source, attrs, content, 0);
     },
-    { list: reconcileList },
+    { list: reconcileList, define: defineElement, announce },
   )
 );

@@ -461,6 +461,32 @@ section[data-pane] da-vis {
     display: block;
     overflow: visible;
   }
+
+  .probe-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+
+  .probe-slot {
+    min-height: 44px;
+    padding: 0.4rem;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    background: var(--code-bg);
+    display: grid;
+    place-items: center;
+  }
+
+  .probe-chip {
+    padding: 0.25rem 0.6rem;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    font:
+      12px ui-monospace,
+      monospace;
+  }
 }
 
 @scope ([data-page="lmnop-op"]) {
@@ -610,7 +636,8 @@ section[data-pane] da-vis {
     overflow-y: auto;
   }
 
-  lay-ar[data-tiled="true"] > section[data-pane] {
+  lay-ar[data-tiled="true"]
+    > section[data-pane]:not([data-minimized="true"]):not([data-tab-hidden="true"]) {
     background: var(--panel);
     border: 0;
     border-radius: 0;
@@ -1016,13 +1043,7 @@ section[data-pane] da-vis {
   }
 }
 
-@scope ([data-page="lmnop-a11y"]) {
-  .a11y-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-    gap: 1rem;
-  }
-
+@scope ([data-page="lmnop-gesture"]) {
   .gesture-stage {
     display: grid;
     gap: 0.4rem;
@@ -1228,6 +1249,14 @@ section[data-pane] da-vis {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+}
+
+@scope ([data-page="lmnop-loop"]) {
+  .loop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 1rem;
+  }
 
   .feat-grid {
     display: flex;
@@ -1248,32 +1277,6 @@ section[data-pane] da-vis {
   .feat-pill[data-on="true"] {
     border-color: var(--ok);
     color: var(--ok);
-  }
-
-  .probe-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-  }
-
-  .probe-slot {
-    min-height: 44px;
-    padding: 0.4rem;
-    border-radius: 8px;
-    border: 1px dashed var(--border);
-    background: var(--code-bg);
-    display: grid;
-    place-items: center;
-  }
-
-  .probe-chip {
-    padding: 0.25rem 0.6rem;
-    border-radius: 6px;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent);
-    font:
-      12px ui-monospace,
-      monospace;
   }
 }
 

@@ -1,13 +1,9 @@
 // @ts-check
-import {
-  announce as a11yAnnounce,
-  features as a11yFeatures,
-  gesture as a11yGesture,
-  pressure as a11yPressure,
-  watch as a11yWatch,
-  defineElement,
-} from "../../src/a11y.js";
+
 import { lmn } from "../../src/dom.js";
+import { gesture } from "../../src/gesture.js";
+import { features as hintsFeatures } from "../../src/hints.js";
+import { pressure as loopPressure, watch as loopWatch } from "../../src/loop.js";
 import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./vis-geo.js";
 import {
   allocChartId,
@@ -42,7 +38,7 @@ const syncCursorHub = new EventTarget();
 const sharedSyncCursor = Object.assign(syncCursorHub, { /** @type {number | null} */ x: null });
 
 function ensureCustomElement() {
-  defineElement("da-vis");
+  lmn.define("da-vis");
 }
 
 /** @param {unknown} v */
@@ -250,7 +246,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       const gh = stageBox.clientHeight || 210;
       svgEl = null;
       lastRenderer = "canvas";
-      const dpr = a11yPressure() >= 1 ? 1 : Math.min(2, globalThis.devicePixelRatio || 1);
+      const dpr = loopPressure() >= 1 ? 1 : Math.min(2, globalThis.devicePixelRatio || 1);
       if (!canvasEl) {
         canvasEl = /** @type {HTMLCanvasElement} */ (lmn("canvas", { class: "davis-vis-surface" }));
         lmn(stageBox, null, [canvasEl]);
@@ -428,7 +424,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     } else {
       svgEl = null;
       lastRenderer = "canvas";
-      const dpr = a11yPressure() >= 1 ? 1 : Math.min(2, globalThis.devicePixelRatio || 1);
+      const dpr = loopPressure() >= 1 ? 1 : Math.min(2, globalThis.devicePixelRatio || 1);
       if (!canvasEl) {
         canvasEl = /** @type {HTMLCanvasElement} */ (lmn("canvas", { class: "davis-vis-surface" }));
         lmn(stageBox, null, [canvasEl]);
@@ -798,7 +794,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     stageBox.addEventListener("pointerup", clearMinimap, { signal: ctrl.signal });
     stageBox.addEventListener("pointercancel", clearMinimap, { signal: ctrl.signal });
 
-    a11yGesture(
+    gesture(
       stageBox,
       {
         onActivate(ev) {
@@ -830,7 +826,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
             if (!canvasEl || geoTargets.length === 0) return;
             const c = canvasEl.getContext("2d");
             if (!c) return;
-            const hitRadius = a11yFeatures().coarsePointer ? 22 : 12;
+            const hitRadius = hintsFeatures().coarsePointer ? 22 : 12;
             const hit = hitTestGeo(c, geoTargets, localX, localY, hitRadius);
             const nextId = hit ? hit.featId : -1;
             if (nextId !== geoHoverFeatId) {
@@ -939,7 +935,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     );
   }
 
-  a11yWatch(
+  loopWatch(
     root,
     ({ visible, active }) => {
       managed.visible = visible;
@@ -981,7 +977,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
           dataY: null,
           label: `[r${r}, c${col}] = ${fmtNum(g.origin + g.data[cellIdx])}`,
         };
-        a11yAnnounce(scrub.label);
+        lmn.announce(scrub.label);
         schedulePaint(managed);
         return;
       }
@@ -993,7 +989,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       const step = ev.shiftKey ? Math.max(1, len >> 5) : 1;
       const next = Math.max(0, Math.min(len - 1, cur + (ev.key === "ArrowRight" ? step : -step)));
       updateScrubByDataX(store.valAt(0, next), true);
-      if (scrub) a11yAnnounce(scrub.label);
+      if (scrub) lmn.announce(scrub.label);
     },
     { signal: ctrl.signal },
   );
@@ -1041,7 +1037,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     );
   }
 
-  if (a11yFeatures().resizeObserver) {
+  if (hintsFeatures().resizeObserver) {
     const ro = new ResizeObserver((entries) => {
       const cr = entries[0]?.contentRect;
       const w = Math.round(cr?.width || 0);

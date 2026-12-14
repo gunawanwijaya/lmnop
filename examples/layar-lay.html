@@ -14,6 +14,7 @@
         <select id="sel-view" aria-label="Active View">
           <option value="workbench">View: workbench (/shape/ tiled splits)</option>
           <option value="signage">View: signage (Queue TV + Weather + RSS)</option>
+          <option value="nested">View: nested (child &lt;lay-ar&gt; sharing scope)</option>
           <option value="kiosk">View: kiosk (padded card grid)</option>
         </select>
         <select id="sel-role" aria-label="Role Uplift">
@@ -24,7 +25,17 @@
         <button id="btn-fork" type="button">⫯ Fork Form (Alice / Bob)</button>
         <button id="btn-absorb" type="button">⇤ Absorb into Tabs</button>
         <button id="btn-free" type="button">⧉ Free-Float Form B</button>
-        <span class="tag push-end" id="bus-tag">drag 1px sashes or double-click sash to reset</span>
+        <button id="btn-swap" type="button">⇄ Swap A/B</button>
+        <button id="btn-equalize" type="button">⊞ Equalize</button>
+        <button id="btn-undo" type="button" title="Undo layout (Ctrl+Z)">↶ Undo</button>
+        <button id="btn-redo" type="button" title="Redo layout (Ctrl+Shift+Z)">↷ Redo</button>
+        <button id="btn-reset" type="button">↺ Reset</button>
+        <button id="btn-copy-json" type="button" title="Copy serialized layout JSON">
+          Copy JSON
+        </button>
+        <span class="tag push-end" id="bus-tag"
+          >Alt+Arrow focus · Alt+Z zoom · Ctrl+Z undo · drag grip to dock</span
+        >
       </div>
 
       <div class="wm-stage-wrap">
@@ -33,12 +44,193 @@
       </div>
     </main>
 
+    <div hidden id="definitions">
+      <template id="tpl-rail">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>☰ Orders Rail</strong>
+            <div class="pane-actions" data-lmn="actions"></div>
+          </div>
+          <div class="pane-body" data-lmn="body">
+            <span class="meta">Click order to broadcast on bus:</span>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-order-item">
+        <button type="button" class="nav-item">
+          <span data-lmn="id"></span>
+          <small class="meta" data-lmn="customer"></small>
+        </button>
+      </template>
+
+      <template id="tpl-form">
+        <div class="pane-shell">
+          <div class="pane-chrome" data-lmn="chrome">
+            <div class="pane-tabs" data-lmn="tabs"></div>
+            <div class="pane-actions" data-lmn="actions"></div>
+          </div>
+          <div class="pane-body">
+            <span class="meta" data-lmn="meta"></span>
+            <label class="field-row">
+              <span>Customer Name (isolated instance state)</span>
+              <input data-lmn="customer">
+            </label>
+            <label class="field-row">
+              <span>Settlement Amount</span>
+              <input data-lmn="amount">
+            </label>
+            <button type="button" class="primary" data-lmn="commit">Commit Draft</button>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-form-tab">
+        <button type="button" class="pane-tab"></button>
+      </template>
+
+      <template id="tpl-diff">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong data-lmn="title"></strong>
+            <div class="pane-actions" data-lmn="actions">
+              <button
+                type="button"
+                title="Expand left across Orders Rail (ctx.expand)"
+                data-lmn="expand"
+              >
+                ⤢
+              </button>
+            </div>
+          </div>
+          <div class="diff-grid">
+            <div class="diff-col" data-lmn="colL"></div>
+            <div class="diff-col" data-lmn="colR"></div>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-diff-line">
+        <div class="diff-line"></div>
+      </template>
+
+      <template id="tpl-audit">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>🛡 Supervisor Audit Split</strong>
+            <div class="pane-actions" data-lmn="actions"></div>
+          </div>
+          <div class="pane-body">
+            <span class="meta"
+              >Docked dynamically on Role Uplift without remounting surviving panes.</span
+            >
+            <button type="button" class="danger" data-lmn="kill">Kill Sync-Diff Pane</button>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-queue">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>📺 Queue &amp; Counter Signage</strong>
+            <div class="pane-actions" data-lmn="actions">
+              <button type="button" data-lmn="next">Call Next</button>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="q-hero">
+              <span class="meta">NOW SERVING · TANAH ABANG HUB</span>
+              <div class="q-ticket" data-lmn="ticket"></div>
+              <strong data-lmn="counter"></strong>
+            </div>
+            <span class="meta">UPCOMING TICKETS</span>
+            <div class="q-list" data-lmn="list"></div>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-q-card">
+        <div class="q-card">
+          <strong data-lmn="code"></strong>
+          <span class="meta" data-lmn="desk"></span>
+        </div>
+      </template>
+
+      <template id="tpl-weather">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>🌦 Regional Weather &amp; Air Quality</strong>
+            <div class="pane-actions" data-lmn="actions"></div>
+          </div>
+          <div class="pane-body">
+            <div class="wx-grid" data-lmn="grid"></div>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-wx-city">
+        <div class="wx-city">
+          <small class="meta" data-lmn="city"></small>
+          <div class="wx-temp" data-lmn="temp"></div>
+          <small class="meta" data-lmn="cond"></small>
+        </div>
+      </template>
+
+      <template id="tpl-rss">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>📰 Live RSS &amp; Promotional Bulletin</strong>
+            <div class="pane-actions" data-lmn="actions"></div>
+          </div>
+          <div class="pane-body">
+            <div class="rss-feed" data-lmn="feed"></div>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-rss-item">
+        <div class="rss-item">
+          <small class="meta" data-lmn="meta"></small>
+          <strong data-lmn="headline"></strong>
+        </div>
+      </template>
+
+      <template id="tpl-nested-a">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>Nested Child A (shared scope)</strong>
+          </div>
+          <div class="pane-body">
+            <span class="meta" data-lmn="status"></span>
+            <button type="button" data-lmn="mutate">
+              Set scope.orderId = ORD-9999 (child → parent)
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-nested-b">
+        <div class="pane-shell">
+          <div class="pane-chrome">
+            <strong>Nested Child B (independent sash)</strong>
+          </div>
+          <div class="pane-body">
+            <span class="meta" data-lmn="status"></span>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-tray-btn">
+        <button type="button"></button>
+      </template>
+    </div>
+
     <script type="module">
     import { ar, lay } from "../layar/src/layar.js";
-    import { gesture as a11yGesture } from "../src/a11y.js";
     import { lmn } from "../src/dom.js";
+    import { gesture } from "../src/gesture.js";
     import { op } from "../src/op.js";
-    import { compose, on } from "./index.js";
+    import { on } from "./index.js";
 
     const wm = op.state({
       role: "operator",
@@ -50,7 +242,7 @@
       zoomedId: "",
       minimized: /** @type {Record<string, boolean>} */ ({}),
       diffLine: 1,
-      lastBus: "drag any 1px sash (or focus + Arrow keys)",
+      lastBus: "Alt+Arrow focus · Alt+Z zoom · Ctrl+Z undo · drag grip to dock",
     });
 
     const busTarget = new EventTarget();
@@ -62,9 +254,9 @@
       },
       /** @param {string} topic @param {(detail: any) => void} fn @param {AbortSignal} signal */
       on(topic, fn, signal) {
-        busTarget.addEventListener(topic, (e) => fn(/** @type {CustomEvent} */ (e).detail), {
+        on(topic, (e) => fn(/** @type {CustomEvent} */ (e).detail), {
           signal,
-        });
+        })(/** @type {any} */ (busTarget));
       },
     };
 
@@ -73,8 +265,6 @@
     const syncLayout = () => stageRef?.layout();
 
     /**
-     * Bind flat-DOM flags (`minimized`, `tabHidden`, `free`, `zoomed`) and notify `stage.layout()`
-     * so `lay.js` automatically collapses/restores split sashes around hidden/floating siblings.
      * @param {HTMLElement} host
      * @param {string} id
      * @param {import("../src/lmnop.d.ts").BindFn} bind
@@ -99,29 +289,58 @@
       });
     };
 
+    const LAYOUT_KEY = "layar:demo:layout:v1";
+    const loadSavedLayout = () => {
+      try {
+        const raw = localStorage.getItem(LAYOUT_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    };
+
     /** @param {string} id @param {AbortSignal} signal @param {import("../src/lmnop.d.ts").BindFn} bind */
     const makeWindowActions = (id, signal, bind) => [
       lmn(
         "button",
         {
           type: "button",
-          title: "Toggle maximize (tmux zoom)",
-          do: compose(
-            on(
-              "click",
-              () => {
-                wm.zoomedId = wm.zoomedId === id ? "" : id;
-              },
-              { signal },
-            ),
-            (b) =>
-              bind(() => {
-                b.textContent = wm.zoomedId === id ? "⊡" : "□";
-              }),
-          ),
+          "data-lay-action": "dock",
+          title: "Drag onto another pane edge to split or center to swap",
+          do: on("pointerdown", (ev) => stage.dock(id, /** @type {PointerEvent} */ (ev)), {
+            signal,
+          }),
         },
-        "□",
+        [lay.icon("dock")],
       ),
+      lmn(
+        "button",
+        {
+          type: "button",
+          "data-lay-action": "pin",
+          title: "Pin / unpin fixed pixel size on resize (stage.pin)",
+          do: on("click", () => stage.pin(id), { signal }),
+        },
+        [lay.icon("pin")],
+      ),
+      lmn("button", {
+        type: "button",
+        title: "Toggle maximize (tmux zoom)",
+        do: [
+          on(
+            "click",
+            () => {
+              stage.zoom(id);
+              wm.zoomedId = stage.dataset.zoomed ?? "";
+            },
+            { signal },
+          ),
+          (b) =>
+            bind(() => {
+              lmn(b, null, [lay.icon(wm.zoomedId === id ? "unzoom" : "zoom")]);
+            }),
+        ],
+      }),
       lmn(
         "button",
         {
@@ -136,19 +355,13 @@
             { signal },
           ),
         },
-        "—",
+        [lay.icon("minimize")],
       ),
     ];
 
-    // 1. Left Explorer Rail (20% initial width, resizable via vertical sash)
+    // 1. Left Explorer Rail (fixed 220px sidebar)
     const railPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
-        host,
-        lmn: h,
-        bind,
-        scope,
-        signal,
-      },
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, bind, scope, signal },
     ) => {
       bindSpatialHost(host, "rail", bind);
       const orders = [
@@ -157,33 +370,31 @@
         { id: "ORD-8843", customer: "Citra Kusuma", total: "Rp 890.000" },
         { id: "ORD-8844", customer: "Darmawan Putra", total: "Rp 5.120.000" },
       ];
-      return h("div", { class: "pane-shell" }, [
-        h("div", { class: "pane-chrome" }, [
-          h("strong", null, "☰ Orders Rail"),
-          h("div", { class: "pane-actions" }, makeWindowActions("rail", signal, bind)),
-        ]),
-        h("div", { class: "pane-body" }, [
-          h("span", { class: "meta" }, "Click order to broadcast on bus:"),
-          ...orders.map((ord) =>
-            h(
-              "button",
-              {
-                type: "button",
-                class: "nav-item",
-                do: on(
-                  "click",
-                  () => {
-                    scope.orderId = ord.id;
-                    bus.emit("order:select", ord);
+      return lmn("#tpl-rail", {
+        do(_el, { actions, body }) {
+          actions[0].append(...makeWindowActions("rail", signal, bind));
+          for (const ord of orders) {
+            body[0].append(
+              lmn("#tpl-order-item", {
+                do: [
+                  on(
+                    "click",
+                    () => {
+                      scope.orderId = ord.id;
+                      bus.emit("order:select", ord);
+                    },
+                    { signal },
+                  ),
+                  (_btn, { id, customer }) => {
+                    lmn(id, null, ord.id);
+                    lmn(customer, null, ord.customer);
                   },
-                  { signal },
-                ),
-              },
-              [h("span", null, ord.id), h("small", { class: "meta" }, ord.customer)],
-            ),
-          ),
-        ]),
-      ]);
+                ],
+              }),
+            );
+          }
+        },
+      });
     };
 
     // 2. Forkable / Absorbable / Free-Floating Form Factory
@@ -213,33 +424,9 @@
           );
         }
 
-        /** @param {HTMLElement} chromeEl */
-        const attachTitlebarDrag = (chromeEl) => {
-          if (paneId !== "formB") return;
-          a11yGesture(
-            chromeEl,
-            {
-              onPan({ dx, dy }) {
-                if (!wm.freeFormB || wm.absorbed || wm.zoomedId === "formB") return;
-                const stageEl = host.parentElement;
-                const maxX = Math.max(8, (stageEl?.clientWidth ?? 800) - host.offsetWidth - 8);
-                const maxY = Math.max(8, (stageEl?.clientHeight ?? 520) - host.offsetHeight - 40);
-                wm.freeRect = {
-                  x: Math.round(Math.min(maxX, Math.max(8, wm.freeRect.x + dx))),
-                  y: Math.round(Math.min(maxY, Math.max(8, wm.freeRect.y + dy))),
-                  z: wm.freeRect.z + 1,
-                };
-              },
-            },
-            { deadzone: 2, signal },
-          );
-        };
-
         const makeTabBtn = (/** @type {"formA" | "formB"} */ tabId, /** @type {string} */ title) =>
-          h("button", {
-            type: "button",
-            class: "pane-tab",
-            do: compose(
+          lmn("#tpl-form-tab", {
+            do: [
               on(
                 "click",
                 () => {
@@ -256,132 +443,127 @@
                       ? `${tabId === "formB" && wm.freeFormB ? "⧉ " : ""}${title} (${state.customer})${state.dirty ? " ●" : ""}`
                       : title;
                 }),
-            ),
+            ],
           });
 
-        return h("div", { class: "pane-shell" }, [
-          h(
-            "div",
-            {
-              class: "pane-chrome",
-              do: compose(attachTitlebarDrag, (el) =>
-                bind(() => {
-                  el.dataset.drag = String(paneId === "formB" && wm.freeFormB && !wm.absorbed);
-                }),
-              ),
-            },
-            [
-              h("div", { class: "pane-tabs" }, [
-                makeTabBtn("formA", "Form A"),
-                makeTabBtn("formB", "Form B"),
-              ]),
-              h("div", { class: "pane-actions" }, [
-                ...(paneId === "formB"
-                  ? [
-                      h("button", {
-                        type: "button",
-                        do: compose(
-                          on(
-                            "click",
-                            () => {
-                              wm.absorbed = false;
-                              wm.zoomedId = "";
-                              wm.freeFormB = !wm.freeFormB;
-                              wm.freeRect = { ...wm.freeRect, z: wm.freeRect.z + 1 };
-                            },
-                            { signal },
-                          ),
-                          (b) =>
-                            bind(() => {
-                              b.textContent = wm.freeFormB ? "Dock" : "Free";
-                            }),
-                        ),
+        return lmn("#tpl-form", {
+          do(_el, { chrome, tabs, actions, meta, customer, amount, commit }) {
+            const chromeEl = /** @type {HTMLElement} */ (chrome[0]);
+            if (paneId === "formB") {
+              gesture(
+                chromeEl,
+                {
+                  onPan({ dx, dy }) {
+                    if (!wm.freeFormB || wm.absorbed || wm.zoomedId === "formB") return;
+                    const stageEl = host.parentElement;
+                    const maxX = Math.max(8, (stageEl?.clientWidth ?? 800) - host.offsetWidth - 8);
+                    const maxY = Math.max(
+                      8,
+                      (stageEl?.clientHeight ?? 520) - host.offsetHeight - 40,
+                    );
+                    wm.freeRect = {
+                      x: Math.round(Math.min(maxX, Math.max(8, wm.freeRect.x + dx))),
+                      y: Math.round(Math.min(maxY, Math.max(8, wm.freeRect.y + dy))),
+                      z: wm.freeRect.z + 1,
+                    };
+                  },
+                },
+                { deadzone: 2, signal },
+              );
+            }
+            bind(() => {
+              chromeEl.dataset.drag = String(paneId === "formB" && wm.freeFormB && !wm.absorbed);
+            });
+
+            tabs[0].append(makeTabBtn("formA", "Form A"), makeTabBtn("formB", "Form B"));
+
+            if (paneId === "formB") {
+              actions[0].append(
+                h("button", {
+                  type: "button",
+                  do: [
+                    on(
+                      "click",
+                      () => {
+                        wm.absorbed = false;
+                        wm.zoomedId = "";
+                        wm.freeFormB = !wm.freeFormB;
+                        wm.freeRect = { ...wm.freeRect, z: wm.freeRect.z + 1 };
+                      },
+                      { signal },
+                    ),
+                    (b) =>
+                      bind(() => {
+                        b.textContent = wm.freeFormB ? "Dock" : "Free";
                       }),
-                    ]
-                  : []),
-                ...makeWindowActions(paneId, signal, bind),
-              ]),
-            ],
-          ),
-          h("div", { class: "pane-body" }, [
-            h("span", {
-              class: "meta",
-              do: (el) =>
-                bind(() => {
-                  lmn(el, null, `${badge} · ${scope.orderId} · role=${wm.role}`);
+                  ],
                 }),
-            }),
-            h("div", { class: "field-row" }, [
-              h("label", null, "Customer Name (isolated instance state)"),
-              h("input", {
-                do: compose(
-                  on(
-                    "input",
-                    (e) => {
-                      state.customer = /** @type {HTMLInputElement} */ (e.target).value;
-                      state.dirty = true;
-                    },
-                    { signal },
-                  ),
-                  (inp) =>
-                    bind(() => {
-                      if (document.activeElement !== inp) inp.value = state.customer;
-                      inp.disabled = wm.role === "viewer";
-                    }),
+              );
+            }
+            actions[0].append(...makeWindowActions(paneId, signal, bind));
+
+            bind(() => lmn(meta, null, `${badge} · ${scope.orderId} · role=${wm.role}`));
+
+            lmn(customer, {
+              do: [
+                on(
+                  "input",
+                  (e) => {
+                    state.customer = /** @type {HTMLInputElement} */ (e.target).value;
+                    state.dirty = true;
+                  },
+                  { signal },
                 ),
-              }),
-            ]),
-            h("div", { class: "field-row" }, [
-              h("label", null, "Settlement Amount"),
-              h("input", {
-                do: compose(
-                  on(
-                    "input",
-                    (e) => {
-                      state.amount = /** @type {HTMLInputElement} */ (e.target).value;
-                      state.dirty = true;
-                    },
-                    { signal },
-                  ),
-                  (inp) =>
-                    bind(() => {
-                      if (document.activeElement !== inp) inp.value = state.amount;
-                      inp.disabled = wm.role === "viewer";
-                    }),
+                (inp) =>
+                  bind(() => {
+                    if (document.activeElement !== inp) inp.value = state.customer;
+                    inp.disabled = wm.role === "viewer";
+                  }),
+              ],
+            });
+
+            lmn(amount, {
+              do: [
+                on(
+                  "input",
+                  (e) => {
+                    state.amount = /** @type {HTMLInputElement} */ (e.target).value;
+                    state.dirty = true;
+                  },
+                  { signal },
                 ),
-              }),
-            ]),
-            h(
-              "button",
-              {
-                type: "button",
-                class: "primary",
-                do: compose(
-                  on(
-                    "click",
-                    () => {
-                      state.dirty = false;
-                      bus.emit("form:saved", { paneId, customer: state.customer });
-                    },
-                    { signal },
-                  ),
-                  (b) =>
-                    bind(() => {
-                      b.disabled = !state.dirty || wm.role === "viewer";
-                    }),
+                (inp) =>
+                  bind(() => {
+                    if (document.activeElement !== inp) inp.value = state.amount;
+                    inp.disabled = wm.role === "viewer";
+                  }),
+              ],
+            });
+
+            lmn(commit, {
+              do: [
+                on(
+                  "click",
+                  () => {
+                    state.dirty = false;
+                    bus.emit("form:saved", { paneId, customer: state.customer });
+                  },
+                  { signal },
                 ),
-              },
-              "Commit Draft",
-            ),
-          ]),
-        ]);
+                (b) =>
+                  bind(() => {
+                    b.disabled = !state.dirty || wm.role === "viewer";
+                  }),
+              ],
+            });
+          },
+        });
       };
 
     // 3. Scroll- & Cursor-Locked Diff Sync Container
     const syncDiffPane = (
       /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
         host,
-        lmn: h,
         bind,
         scope,
         expand,
@@ -429,18 +611,16 @@
           { signal },
         )(a);
 
-      /** @param {string[]} lines */
-      const renderCol = (lines) =>
-        h(
-          "div",
-          { class: "diff-col" },
-          lines.map((txt, idx) =>
-            h(
-              "div",
+      /** @param {HTMLElement} col @param {string[]} lines */
+      const fillCol = (col, lines) => {
+        for (let idx = 0; idx < lines.length; idx += 1) {
+          const txt = lines[idx];
+          col.append(
+            lmn(
+              "#tpl-diff-line",
               {
-                class: "diff-line",
                 "data-mod": txt.startsWith("+") ? "add" : txt.startsWith("-") ? "del" : "",
-                do: compose(
+                do: [
                   on(
                     "click",
                     () => {
@@ -452,223 +632,144 @@
                     bind(() => {
                       row.dataset.active = String(wm.diffLine === idx);
                     }),
-                ),
+                ],
               },
               `${String(idx + 1).padStart(2, "0")} │ ${txt}`,
             ),
-          ),
-        );
+          );
+        }
+      };
 
-      const colL = renderCol(leftLines);
-      const colR = renderCol(rightLines);
-      lockScroll(colL, colR);
-      lockScroll(colR, colL);
-
-      return h("div", { class: "pane-shell" }, [
-        h("div", { class: "pane-chrome" }, [
-          h("strong", {
-            do: (el) =>
-              bind(() => {
-                lmn(el, null, `⇄ Sync Diff (${scope.orderId} · L${wm.diffLine + 1})`);
-              }),
-          }),
-          h("div", { class: "pane-actions" }, [
-            h(
-              "button",
-              {
-                type: "button",
-                title: "Expand left across Orders Rail (ctx.expand)",
-                do: on("click", () => expand("left"), { signal }),
-              },
-              "⤢",
-            ),
-            ...makeWindowActions("diff", signal, bind),
-          ]),
-        ]),
-        h("div", { class: "diff-grid" }, [colL, colR]),
-      ]);
+      return lmn("#tpl-diff", {
+        do(_el, { title, actions, expand: expBtn, colL, colR }) {
+          bind(() => lmn(title, null, `⇄ Sync Diff (${scope.orderId} · L${wm.diffLine + 1})`));
+          lmn(expBtn, { do: on("click", () => expand("left"), { signal }) });
+          actions[0].append(...makeWindowActions("diff", signal, bind));
+          fillCol(/** @type {HTMLElement} */ (colL[0]), leftLines);
+          fillCol(/** @type {HTMLElement} */ (colR[0]), rightLines);
+          lockScroll(/** @type {HTMLElement} */ (colL[0]), /** @type {HTMLElement} */ (colR[0]));
+          lockScroll(/** @type {HTMLElement} */ (colR[0]), /** @type {HTMLElement} */ (colL[0]));
+        },
+      });
     };
 
-    // 4. Supervisor Audit Pane (injected as right-hand split via stage.morph role uplift)
+    // 4. Supervisor Audit Pane
     const auditPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, lmn: h, bind, signal },
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, bind, signal },
     ) => {
       bindSpatialHost(host, "audit", bind);
-      return h("div", { class: "pane-shell" }, [
-        h("div", { class: "pane-chrome" }, [
-          h("strong", null, "🛡 Supervisor Audit Split"),
-          h("div", { class: "pane-actions" }, makeWindowActions("audit", signal, bind)),
-        ]),
-        h("div", { class: "pane-body" }, [
-          h(
-            "span",
-            { class: "meta" },
-            "Docked dynamically on Role Uplift without remounting surviving panes.",
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "danger",
-              do: on("click", () => stageRef?.kill("diff", "supervisor-halt"), { signal }),
-            },
-            "Kill Sync-Diff Pane",
-          ),
-        ]),
-      ]);
+      return lmn("#tpl-audit", {
+        do(_el, { actions, kill }) {
+          actions[0].append(...makeWindowActions("audit", signal, bind));
+          lmn(kill, {
+            do: on("click", () => stageRef?.kill("diff", "supervisor-halt"), { signal }),
+          });
+        },
+      });
     };
 
-    // 5. Signage View Panes (Branch Queue TV + Regional Weather + Live RSS/Promo Ticker)
+    // 5. Signage View Panes (Queue TV + Weather + Live RSS)
     const queueBoardPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
-        host,
-        lmn: h,
-        state,
-        bind,
-        signal,
-      },
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, state, bind, signal },
     ) => {
       bindSpatialHost(host, "queue", bind);
-      return h("div", { class: "pane-shell" }, [
-        h("div", { class: "pane-chrome" }, [
-          h("strong", null, "📺 Queue & Counter Signage"),
-          h("div", { class: "pane-actions" }, [
-            h(
-              "button",
-              {
-                type: "button",
-                do: on(
-                  "click",
-                  () => {
-                    const nextNum = state.seq + 1;
-                    state.seq = nextNum;
-                    state.current = `A-${String(nextNum).padStart(3, "0")}`;
-                    state.counter = `Counter 0${(nextNum % 4) + 1}`;
-                    state.waiting = [
-                      `A-${String(nextNum + 1).padStart(3, "0")} · Counter 02`,
-                      `B-${String(104 + (nextNum % 9)).padStart(3, "0")} · Priority`,
-                      `A-${String(nextNum + 2).padStart(3, "0")} · Counter 04`,
-                      `C-${String(41 + (nextNum % 7)).padStart(3, "0")} · Pickup`,
-                    ];
-                  },
-                  { signal },
-                ),
+      return lmn("#tpl-queue", {
+        do(_el, { actions, next, ticket, counter, list }) {
+          lmn(next, {
+            do: on(
+              "click",
+              () => {
+                const nextNum = state.seq + 1;
+                state.seq = nextNum;
+                state.current = `A-${String(nextNum).padStart(3, "0")}`;
+                state.counter = `Counter 0${(nextNum % 4) + 1}`;
+                state.waiting = [
+                  `A-${String(nextNum + 1).padStart(3, "0")} · Counter 02`,
+                  `B-${String(104 + (nextNum % 9)).padStart(3, "0")} · Priority`,
+                  `A-${String(nextNum + 2).padStart(3, "0")} · Counter 04`,
+                  `C-${String(41 + (nextNum % 7)).padStart(3, "0")} · Pickup`,
+                ];
               },
-              "Call Next",
+              { signal },
             ),
-            ...makeWindowActions("queue", signal, bind),
-          ]),
-        ]),
-        h("div", { class: "pane-body" }, [
-          h("div", { class: "q-hero" }, [
-            h("span", { class: "meta" }, "NOW SERVING · TANAH ABANG HUB"),
-            h("div", {
-              class: "q-ticket",
-              do: (el) => bind(() => lmn(el, null, state.current)),
-            }),
-            h("strong", {
-              do: (el) => bind(() => lmn(el, null, `Proceed to ${state.counter}`)),
-            }),
-          ]),
-          h("span", { class: "meta" }, "UPCOMING TICKETS"),
-          h("div", {
-            class: "q-list",
-            do: (box) =>
-              bind(() => {
-                lmn.list(
-                  box,
-                  state.waiting,
-                  (item) => item,
-                  (item) => {
-                    const [code, desk] = String(item).split(" · ");
-                    return h("div", { class: "q-card" }, [
-                      h("strong", null, code),
-                      h("span", { class: "meta" }, desk),
-                    ]);
+          });
+          actions[0].append(...makeWindowActions("queue", signal, bind));
+          bind(() => lmn(ticket, null, state.current));
+          bind(() => lmn(counter, null, `Proceed to ${state.counter}`));
+          bind(() => {
+            lmn.list(
+              /** @type {HTMLElement} */ (list[0]),
+              state.waiting,
+              (item) => item,
+              (item) => {
+                const [codeVal, deskVal] = String(item).split(" · ");
+                return lmn("#tpl-q-card", {
+                  do(_card, { code, desk }) {
+                    lmn(code, null, codeVal);
+                    lmn(desk, null, deskVal);
                   },
-                );
-              }),
-          }),
-        ]),
-      ]);
+                });
+              },
+            );
+          });
+        },
+      });
     };
 
     const weatherPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
-        host,
-        lmn: h,
-        state,
-        bind,
-        signal,
-      },
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, state, bind, signal },
     ) => {
       bindSpatialHost(host, "weather", bind);
-      return h("div", { class: "pane-shell" }, [
-        h("div", { class: "pane-chrome" }, [
-          h("strong", null, "🌦 Regional Weather & Air Quality"),
-          h("div", { class: "pane-actions" }, makeWindowActions("weather", signal, bind)),
-        ]),
-        h("div", { class: "pane-body" }, [
-          h("div", {
-            class: "wx-grid",
-            do: (box) =>
-              bind(() => {
-                lmn.list(
-                  box,
-                  state.cities,
-                  (c) => c.city,
-                  (c) =>
-                    h("div", { class: "wx-city" }, [
-                      h("small", { class: "meta" }, c.city),
-                      h("div", { class: "wx-temp" }, `${c.temp}°C`),
-                      h("small", { class: "meta" }, c.cond),
-                    ]),
-                  (el, c) => {
-                    const kids = el.children;
-                    if (kids[1]) kids[1].textContent = `${c.temp}°C`;
-                    if (kids[2]) kids[2].textContent = c.cond;
+      return lmn("#tpl-weather", {
+        do(_el, { actions, grid }) {
+          actions[0].append(...makeWindowActions("weather", signal, bind));
+          bind(() => {
+            lmn.list(
+              /** @type {HTMLElement} */ (grid[0]),
+              state.cities,
+              (c) => c.city,
+              (c) =>
+                lmn("#tpl-wx-city", {
+                  do(_card, { city, temp, cond }) {
+                    lmn(city, null, c.city);
+                    lmn(temp, null, `${c.temp}°C`);
+                    lmn(cond, null, c.cond);
                   },
-                );
-              }),
-          }),
-        ]),
-      ]);
+                }),
+              (el, c) => {
+                const kids = el.children;
+                if (kids[1]) kids[1].textContent = `${c.temp}°C`;
+                if (kids[2]) kids[2].textContent = c.cond;
+              },
+            );
+          });
+        },
+      });
     };
 
     const rssPromoPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
-        host,
-        lmn: h,
-        state,
-        bind,
-        signal,
-      },
+      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, state, bind, signal },
     ) => {
       bindSpatialHost(host, "rss", bind);
-      return h("div", { class: "pane-shell" }, [
-        h("div", { class: "pane-chrome" }, [
-          h("strong", null, "📰 Live RSS & Promotional Bulletin"),
-          h("div", { class: "pane-actions" }, makeWindowActions("rss", signal, bind)),
-        ]),
-        h("div", { class: "pane-body" }, [
-          h("div", {
-            class: "rss-feed",
-            do: (box) =>
-              bind(() => {
-                lmn.list(
-                  box,
-                  state.items,
-                  (it) => it.tag + it.headline,
-                  (it) =>
-                    h("div", { class: "rss-item" }, [
-                      h("small", { class: "meta" }, `${it.tag} · ${it.time}`),
-                      h("strong", null, it.headline),
-                    ]),
-                );
-              }),
-          }),
-        ]),
-      ]);
+      return lmn("#tpl-rss", {
+        do(_el, { actions, feed }) {
+          actions[0].append(...makeWindowActions("rss", signal, bind));
+          bind(() => {
+            lmn.list(
+              /** @type {HTMLElement} */ (feed[0]),
+              state.items,
+              (it) => it.tag + it.headline,
+              (it) =>
+                lmn("#tpl-rss-item", {
+                  do(_card, { meta, headline }) {
+                    lmn(meta, null, `${it.tag} · ${it.time}`);
+                    lmn(headline, null, it.headline);
+                  },
+                }),
+            );
+          });
+        },
+      });
     };
 
     const MOUNTS = {
@@ -712,9 +813,8 @@
 
     const buildSpec = () => ({
       views: {
-        // 1. /shape/-style flush tiled splits with draggable 1px sashes
         workbench: {
-          rail: { index: 0 },
+          rail: { index: 0, size: "220px" },
           formA: { index: 1, split: "right", of: "rail", ratio: 0.2, min: 170 },
           diff: { index: 2, split: "down", of: "formA", ratio: 0.54, min: 150 },
           ...(wm.forked
@@ -724,13 +824,15 @@
             ? { audit: { index: 4, split: "down", of: "rail", ratio: 0.65, min: 140 } }
             : {}),
         },
-        // 2. Signage / Queue TV + Weather + RSS Feed (tiled 3-zone display inheriting theme)
         signage: {
           queue: { index: 0 },
           weather: { index: 1, split: "right", of: "queue", ratio: 0.56, min: 240 },
           rss: { index: 2, split: "down", of: "weather", ratio: 0.44, min: 160 },
         },
-        // 3. Classic padded card grid (no `split` -> auto-fit grid!)
+        nested: {
+          rail: { index: 0, size: "220px" },
+          nestedStage: { index: 1, split: "right", of: "rail", min: 280 },
+        },
         kiosk: {
           queue: { index: 0 },
           weather: { index: 1 },
@@ -773,6 +875,51 @@
             ],
           },
         },
+        nestedStage: {
+          mount: {
+            views: {
+              sub: {
+                subA: { index: 0 },
+                subB: { index: 1, split: "down", of: "subA", ratio: 0.5, min: 110 },
+              },
+            },
+            panes: {
+              subA: {
+                mount: ({ scope, bind, signal }) =>
+                  lmn("#tpl-nested-a", {
+                    do(_el, { status, mutate }) {
+                      bind(() =>
+                        lmn(status, null, `Active parent scope.orderId = ${scope.orderId}`),
+                      );
+                      lmn(mutate, {
+                        do: on(
+                          "click",
+                          () => {
+                            scope.orderId = "ORD-9999";
+                          },
+                          { signal },
+                        ),
+                      });
+                    },
+                  }),
+              },
+              subB: {
+                mount: ({ scope, bind }) =>
+                  lmn("#tpl-nested-b", {
+                    do(_el, { status }) {
+                      bind(() =>
+                        lmn(
+                          status,
+                          null,
+                          `Mirroring scope.orderId = ${scope.orderId} · drag sash above without affecting parent rail.`,
+                        ),
+                      );
+                    },
+                  }),
+              },
+            },
+          },
+        },
         rss: {
           mount: MOUNTS.rss,
           state: { items: RSS_POOL.slice(0, 4) },
@@ -783,7 +930,6 @@
     const stage = lay(
       buildSpec(),
       {
-        // Auto-hibernate signage tickers automatically when viewing `workbench`!
         queue: ar(
           ({ state }) => {
             const nextNum = state.seq + 1;
@@ -814,6 +960,7 @@
         view: "workbench",
         scope: { orderId: "ORD-8841" },
         fit: "viewport",
+        layout: loadSavedLayout(),
         transitions: true,
         announce: true,
       },
@@ -837,9 +984,8 @@
         (id) => id,
         (id) =>
           lmn(
-            "button",
+            "#tpl-tray-btn",
             {
-              type: "button",
               do: on("click", () => {
                 const next = { ...wm.minimized };
                 delete next[id];
@@ -903,6 +1049,51 @@
         wm.absorbed = false;
         wm.freeFormB = !wm.freeFormB;
       }),
+    });
+    lmn("#btn-swap", { do: on("click", () => stage.swap("formA", "formB")) });
+    lmn("#btn-equalize", { do: on("click", () => stage.equalize()) });
+    lmn("#btn-undo", { do: on("click", () => stage.undo()) });
+    lmn("#btn-redo", { do: on("click", () => stage.redo()) });
+    lmn("#btn-copy-json", {
+      do: on("click", () => {
+        const json = JSON.stringify(stage.serialize());
+        navigator.clipboard?.writeText(json).catch(() => {});
+        wm.lastBus = `copied layout (${json.length} B): ${json.slice(0, 64)}...`;
+      }),
+    });
+    lmn("#btn-reset", {
+      do: on("click", () => {
+        localStorage.removeItem(LAYOUT_KEY);
+        stage.reset();
+      }),
+    });
+
+    lmn(stage, {
+      do: on("lay:layout", (ev) => {
+        try {
+          localStorage.setItem(LAYOUT_KEY, JSON.stringify(/** @type {CustomEvent} */ (ev).detail));
+        } catch {}
+      }),
+    });
+
+    window.addEventListener("keydown", (ev) => {
+      const tag = ev.target instanceof HTMLElement ? ev.target.tagName : "";
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if (ev.altKey && !typing) {
+        const map = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+        const dir = map[/** @type {keyof typeof map} */ (ev.key)];
+        if (dir) {
+          ev.preventDefault();
+          stage.focus(/** @type {import("../layar/src/layar.d.ts").SplitDir} */ (dir));
+        } else if (ev.key.toLowerCase() === "z") {
+          ev.preventDefault();
+          stage.zoom(stage.dataset.zoomed || stage.dataset.focused || "formA");
+        }
+      } else if ((ev.ctrlKey || ev.metaKey) && !typing && ev.key.toLowerCase() === "z") {
+        ev.preventDefault();
+        if (ev.shiftKey) stage.redo();
+        else stage.undo();
+      }
     });
     </script>
   </body>

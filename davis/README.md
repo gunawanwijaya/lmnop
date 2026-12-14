@@ -1,8 +1,8 @@
 # davis (`da` + `vis`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Data%20%26%20Vis-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-11.39KB%20da%20%7C%2018.42KB%20vis%20%7C%2028.89KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
-[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-98.3%25%20da%20%7C%2099.2%25%20vis-brightgreen)](../QUALITY.md)
+[![Brotli](https://img.shields.io/badge/brotli-11.39KB%20da%20%7C%2018.41KB%20vis%20%7C%2028.91KB%20davis-brightgreen)](#benchmarks-coverage--bundle-budgets)
+[![V8 Coverage](https://img.shields.io/badge/V8%20coverage-98.3%25%20da%20%7C%2099.1%25%20vis-brightgreen)](../QUALITY.md)
 [![Kernel Deps](https://img.shields.io/badge/kernel%20deps-dom%20%2B%20op%20%2B%20a11y%20(0%20external)-blue)](#why-davis-philosophy--kernel-dependencies)
 
 Streaming columnar DAG data engine (`lmnop/da`) and multi-tier SVG/Canvas visual governor (`lmnop/vis`), exported together from `lmnop/davis`.
@@ -40,8 +40,8 @@ High-frequency analytical UIs fail when raw JSON rows allocate millions of short
 | Module                   | Runtime Realm                           | Kernel Imports (`src/`)     | Peer Imports (`da` <-> `vis`) | Brotli Q11 (Budget)             | V8 Coverage (Lines)               |
 | :----------------------- | :-------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------ | :-------------------------------- |
 | **`lmnop/da`**           | Any JS runtime (Browser, Workers, Node) | `src/op.js` (**`0`** DOM)   | **`0`**                       | **`11,392 B`** (`<= 54,000 B`)  | **`95.78–99.80%`** (Node V8)      |
-| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/a11y.js` | **`0`**                       | **`18,416 B`** (`<= 66,000 B`)  | **`98.46–100.00%`** (CDP V8)      |
-| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`          | Barrel only                   | **`28,886 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
+| **`lmnop/vis`**          | Browser / DOM (`<da-vis>`)              | `src/dom.js`, `src/a11y.js` | **`0`**                       | **`18,410 B`** (`<= 66,000 B`)  | **`98.45–100.00%`** (CDP V8)      |
+| **`lmnop/davis`**        | Browser / DOM (barrel re-export)        | `da.js` + `vis.js`          | Barrel only                   | **`28,908 B`** (`<= 114,000 B`) | Covered via `da` + `vis`          |
 | **`extensions/davis/*`** | App / Static ESM (outside npm tarball)  | **`0`** (injected `via`)    | **`0`**                       | ~`0.5–1.5 KB` each              | Verified in `davis-unit.test.mjs` |
 
 `da` and `vis` exchange typed `Frame` slabs and global backpressure quotas through shared protocol symbols (`FRAME_TAG`, `QUOTA_TAG`, `OPEN_TAG`) without importing one another.
@@ -228,7 +228,7 @@ Dangling adapters live outside the npm tarball (shipped as standalone `.min.js` 
 | **1. JSON-Serializable `PlanSpec` AST (Zero `eval`)**            | Allows plans to be stored, diffed, validated, and shipped from servers or LLM tools safely under strict `CSP`. | Deterministic `da.validate()` diagnostics; safe multi-tenant query plans; zero `new Function` / `eval`.             | Expressions use prefix tuple AST (`["gte", "$latency", 10]`) rather than arbitrary inline JS closures.       |
 | **2. Shared `Frame` Typed-Array Slabs + `release()`**            | Eliminates per-row JS object allocation and GC pauses between data ingestion and chart rendering.              | Zero-copy handoff from `da` `pack` to `<da-vis>`; predictable memory under `10M`-point global quota caps.           | Consumers mutating raw `frame.data` buffers in place must respect slab ownership before calling `release()`. |
 | **3. Automatic SVG/Canvas Tiering + LRU Interactive Cap**        | DOM SVG excels at small interactive charts (`< 1k` pts) while Canvas handles `100k+` points at `60fps`.        | Crisp vector accessibility at low counts; automatic `8 ms` frame-budget protection on dense telemetry walls.        | Custom CSS styling of internal SVG paths does not apply once a chart promotes above `svgCeiling` to Canvas.  |
-| **4. Zero Cross-Import Protocol Symbols (`FRAME_TAG`, `QUOTA`)** | Keeps `lmnop/da` usable in Node.js/Workers without pulling `<da-vis>` DOM/Canvas rendering code.               | `11.39 KB` standalone `da` in Workers/Node; `18.42 KB` standalone `vis` fed by `da.frame()` or custom typed arrays. | Cross-bundle pairing relies on matching symbol protocol shapes defined in `davis.d.ts`.                      |
+| **4. Zero Cross-Import Protocol Symbols (`FRAME_TAG`, `QUOTA`)** | Keeps `lmnop/da` usable in Node.js/Workers without pulling `<da-vis>` DOM/Canvas rendering code.               | `11.39 KB` standalone `da` in Workers/Node; `18.41 KB` standalone `vis` fed by `da.frame()` or custom typed arrays. | Cross-bundle pairing relies on matching symbol protocol shapes defined in `davis.d.ts`.                      |
 
 ---
 
@@ -262,18 +262,18 @@ Dangling adapters live outside the npm tarball (shipped as standalone `.min.js` 
 | Entry                                |   Minified |  Gzip (L9) |   Brotli (Q11) |         Budget | V8 Coverage (Lines)             |
 | :----------------------------------- | ---------: | ---------: | -------------: | -------------: | :------------------------------ |
 | `lmnop/da` (`davis/src/da.js`)       | `36,377 B` | `12,665 B` | **`11,392 B`** |  `<= 54,000 B` | `95.78–99.80%` (`da*.js` Node)  |
-| `lmnop/vis` (`davis/src/vis.js`)     | `57,839 B` | `20,755 B` | **`18,416 B`** |  `<= 66,000 B` | `98.46–100.00%` (`vis*.js` CDP) |
-| `lmnop/davis` (`davis/src/davis.js`) | `94,352 B` | `32,751 B` | **`28,886 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`)  |
+| `lmnop/vis` (`davis/src/vis.js`)     | `57,915 B` | `20,758 B` | **`18,410 B`** |  `<= 66,000 B` | `98.45–100.00%` (`vis*.js` CDP) |
+| `lmnop/davis` (`davis/src/davis.js`) | `94,428 B` | `32,759 B` | **`28,908 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`)  |
 
 Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QUALITY.md).
 
 ### Node Columnar & Backpressure Gates (`bench-davis-da.md`)
 
 <!-- bench-davis-da.md -->
-| Gate                               | Status | Detail                                          |
-| :--------------------------------- | :----- | :---------------------------------------------- |
-| 1. Node 500k fixed:4 + Slab Stream | PASS   | 385ms \| sum=5000000.0000 \| heapDelta=9.17 MiB |
-| 2. Node Backpressure + 100x Abort  | PASS   | 38ms \| stalls=4 \| leaked=0                    |
+| Gate                               | Status | Detail                                           |
+| :--------------------------------- | :----- | :----------------------------------------------- |
+| 1. Node 500k fixed:4 + Slab Stream | PASS   | 440ms \| sum=5000000.0000 \| heapDelta=11.53 MiB |
+| 2. Node Backpressure + 100x Abort  | PASS   | 41ms \| stalls=4 \| leaked=0                     |
 <!-- /bench-davis-da.md -->
 
 ### Chromium CDP Governor, Leak & Frame-P95 Gates (`bench-davis-vis.md`)
@@ -281,8 +281,8 @@ Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QU
 <!-- bench-davis-vis.md -->
 | Gate                                  | Status | Detail                                       |
 | :------------------------------------ | :----- | :------------------------------------------- |
-| 1. CDP 60x16 Compaction Teardown Race | PASS   | 746ms \| compactions=876 \| leaked=0         |
-| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1693ms \| peak=9,369,138/10M \| tiers=12/6   |
-| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 541ms \| listeners=+0 \| heapDelta=0.06 MiB  |
-| 4. CDP Sliding Idle + Frame P95       | PASS   | 886ms \| idleRetained=300->300 \| p95=7.59ms |
+| 1. CDP 60x16 Compaction Teardown Race | PASS   | 935ms \| compactions=876 \| leaked=0         |
+| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1730ms \| peak=9,369,138/10M \| tiers=12/6   |
+| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 494ms \| listeners=+0 \| heapDelta=0.08 MiB  |
+| 4. CDP Sliding Idle + Frame P95       | PASS   | 885ms \| idleRetained=300->300 \| p95=7.82ms |
 <!-- /bench-davis-vis.md -->

@@ -1,7 +1,9 @@
 // @ts-check
 
 const ESBUILD_VERSION = "0.28.2";
-const KERNEL_EXTERNALS = ["dom", "lmn", "op", "ssr", "a11y"].map((k) => `--external:./${k}.min.js`);
+const KERNEL_EXTERNALS = ["dom", "lmn", "op", "ssr", "hints", "loop", "gesture"].map(
+  (k) => `--external:./${k}.min.js`,
+);
 
 /**
  * Keep `name` and plain-digit `budget` keys intact — parsed by `readCanonicalBudgets()` in `sync-readme.mjs`.
@@ -13,7 +15,15 @@ const ENTRIES = [
   { name: "lmn", spec: "lmnop/lmn", entry: "src/lmn.js", out: "lmn.min.js", budget: 6600 },
   { name: "op", spec: "lmnop/op", entry: "src/op.js", out: "op.min.js", budget: 5700 },
   { name: "ssr", spec: "lmnop/ssr", entry: "src/ssr.js", out: "ssr.min.js", budget: 5700 },
-  { name: "a11y", spec: "lmnop/a11y", entry: "src/a11y.js", out: "a11y.min.js", budget: 4500 },
+  { name: "hints", spec: "lmnop/hints", entry: "src/hints.js", out: "hints.min.js", budget: 1500 },
+  { name: "loop", spec: "lmnop/loop", entry: "src/loop.js", out: "loop.min.js", budget: 2500 },
+  {
+    name: "gesture",
+    spec: "lmnop/gesture",
+    entry: "src/gesture.js",
+    out: "gesture.min.js",
+    budget: 3000,
+  },
   {
     name: "layar",
     spec: "lmnop/layar",
@@ -28,7 +38,7 @@ const ENTRIES = [
     entry: "layar/src/lay.js",
     out: "lay.min.js",
     sibling: true,
-    budget: 7800,
+    budget: 20000,
   },
   {
     name: "ar",
@@ -90,7 +100,7 @@ export async function verifyBundles(
   };
 
   const root = await import(new URL("lmnop.min.js", bundleDir).href);
-  const { a11y } = await import(new URL("a11y.min.js", bundleDir).href);
+  const { loop } = await import(new URL("loop.min.js", bundleDir).href);
   const { op } = await import(new URL("op.min.js", bundleDir).href);
   const { ssr } = await import(new URL("ssr.min.js", bundleDir).href);
   const { ar } = await import(new URL("ar.min.js", bundleDir).href);
@@ -100,12 +110,14 @@ export async function verifyBundles(
     typeof root.lmn === "function" &&
       typeof root.op === "function" &&
       typeof root.ssr === "function" &&
-      typeof root.a11y === "object",
-    "lmnop.min.js barrel exports lmn, op, ssr, a11y",
+      typeof root.hints === "object" &&
+      typeof root.loop === "object" &&
+      typeof root.gesture === "function",
+    "lmnop.min.js barrel exports lmn, op, ssr, hints, loop, gesture",
   );
 
-  assert(a11y.pressure(2) === 2 && a11y.inspect().pressure === 2, "a11y.min.js pressure + inspect");
-  assert(a11y.pressure(0) === 0, "a11y.min.js pressure reset");
+  assert(loop.pressure(2) === 2 && loop.inspect().pressure === 2, "loop.min.js pressure + inspect");
+  assert(loop.pressure(0) === 0, "loop.min.js pressure reset");
 
   const st = op.state({ a: 2, b: 3 });
   const sum = op.computed(() => st.a + st.b);
@@ -203,7 +215,7 @@ export async function buildBundles(customOutDir) {
       if (!f.endsWith(".js")) continue;
       const raw = fs.readFileSync(path.join(srcSub, f), "utf8");
       const rewritten = raw.replace(
-        /(from\s+["'])(?:\.\.\/)+src\/(dom|lmn|op|ssr|a11y)\.js(["'])/g,
+        /(from\s+["'])(?:\.\.\/)+src\/(dom|lmn|op|ssr|hints|loop|gesture)\.js(["'])/g,
         "$1./$2.min.js$3",
       );
       fs.writeFileSync(path.join(dstSub, f), rewritten, "utf8");

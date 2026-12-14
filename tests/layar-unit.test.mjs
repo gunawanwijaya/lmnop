@@ -810,6 +810,243 @@ function layBrowserUnit({ ar, lay }) {
       rotStage.reset();
       assertEq(rotStage.swap("a", "b"), false, "swap after destroy returns false");
 
+      // equalize(), zoom(), focus(), hitTest(), serialize()/restore() & undo()/redo()
+      stage.equalize();
+      assertEq(stage.zoom("left"), "left", "zoom maximizes left pane");
+      assertEq(stage.dataset.zoomed, "left", "root marks data-zoomed");
+      assertEq(stage.zoom("missing"), "left", "zooming unknown pane keeps current zoom");
+      assertEq(
+        /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.zoom(),
+        null,
+        "ctx.zoom toggles off zoom",
+      );
+
+      // Spatial focus in all 4 directions + invalid dir TypeError
+      let badFocusDir = false;
+      try {
+        stage.focus(/** @type {any} */ ("diag"));
+      } catch (e) {
+        badFocusDir = e instanceof TypeError;
+      }
+      assertEq(badFocusDir, true, "invalid focus dir throws TypeError");
+      const rightFocus = stage.focus("right", "left");
+      assertEq(typeof rightFocus, "string", "focus right from left finds neighbor");
+      assertEq(
+        typeof (
+          /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.focus(
+            "right",
+          )
+        ),
+        "string",
+        "ctx.focus delegates to stage.focus",
+      );
+      stage.focus("left", rightFocus ?? undefined);
+      stage.focus("down", "right");
+      stage.focus("up", "bottom");
+      assertEq(stage.focus("left", "left"), null, "focus left from left edge returns null");
+
+      // Magnetic drag-to-dock hitTest (edges + center + out of bounds)
+      const stBox = stage.getBoundingClientRect();
+      assertEq(
+        stage.hitTest(stBox.left - 10, stBox.top - 10),
+        null,
+        "out-of-bounds hitTest returns null",
+      );
+      const leftBox = /** @type {HTMLElement} */ (
+        stage.querySelector('[data-pane="left"]')
+      ).getBoundingClientRect();
+      const edgeHit = stage.hitTest(leftBox.left + 4, leftBox.top + leftBox.height / 2);
+      assertEq(edgeHit?.zone, "left", "left edge hitTest returns left zone");
+      const centerHit = stage.hitTest(
+        stBox.left + stBox.width * 0.15,
+        stBox.top + stBox.height * 0.5,
+      );
+      assertEq(Boolean(centerHit?.paneId), true, "interior hitTest resolves paneId");
+
+      // Serialize, corrupt snapshot guard, schema-drift restore, undo/redo, and boot hydration
+      const snap = stage.serialize();
+      assertEq(snap.v, 1, "snapshot version is 1");
+      assertEq(
+        stage.restore(/** @type {any} */ ({ v: 99, trees: {} })),
+        false,
+        "invalid version rejected",
+      );
+
+      stage.swap("left", "right");
+      assertEq(stage.undo(), true, "undo reverts swap");
+      assertEq(stage.redo(), true, "redo reapplies swap");
+      assertEq(stage.redo(), false, "redo at tip returns false");
+
+      // Restore snapshot with free-float + minimized + zoom + schema-drift (pruned unknown + adopted missing)
+      const driftSnap = {
+        v: /** @type {const} */ (1),
+        view: stage.view,
+        trees: { [stage.view]: ["x", 0.4, "left", "ghostRemovedPane"] },
+        free: { right: { x: "40px", y: "50px", w: "220px", h: "160px" } },
+        minimized: ["bottom"],
+        zoomed: "left",
+      };
+      assertEq(
+        stage.restore(/** @type {any} */ (driftSnap)),
+        true,
+        "drift snapshot restores cleanly",
+      );
+      assertEq(stage.restore(snap), true, "original snapshot restores cleanly");
+
+      // Boot-time hydration via options.layout
+      const bootStage = lay(
+        {
+          views: {
+            v: {
+              a: { index: 0 },
+              b: { index: 1, split: "right", of: "a", ratio: 0.5 },
+            },
+          },
+          panes: {
+            a: { mount: ({ lmn }) => lmn("div", null, "A") },
+            b: { mount: ({ lmn }) => lmn("div", null, "B") },
+          },
+        },
+        undefined,
+        { layout: { v: 1, view: "v", trees: { v: ["x", 0.3, "b", "a"] } } },
+      );
+      assertEq(bootStage.serialize().v, 1, "boot-hydrated stage serializes");
+      bootStage.destroy();
+      assertEq(bootStage.undo(), false, "undo after destroy returns false");
+      assertEq(bootStage.zoom("a"), null, "zoom after destroy returns null");
+      assertEq(bootStage.focus("right"), null, "focus after destroy returns null");
+      assertEq(bootStage.hitTest(10, 10), null, "hitTest after destroy returns null");
+      bootStage.equalize();
+
+      // Fixed-unit splits (size: "220px" / "10rem"), stage.pin(), ctx.pin() & tuple serialization
+      const fixedStage = lay(
+        {
+          views: {
+            v: {
+              rail: { index: 0, size: "180px" },
+              main: { index: 1, split: "right", of: "rail", min: 100 },
+              drawer: { index: 2, split: "right", of: "main", size: "10rem", min: 80 },
+            },
+          },
+          panes: {
+            rail: { mount: ({ lmn }) => lmn("div", null, "Rail") },
+            main: { mount: ({ lmn }) => lmn("div", null, "Main") },
+            drawer: { mount: ({ lmn }) => lmn("div", null, "Drawer") },
+          },
+        },
+        undefined,
+        { view: "v" },
+      );
+      box.append(fixedStage);
+      fixedStage.style.cssText = "display:block;position:relative;width:800px;height:400px;";
+      fixedStage.layout();
+
+      const fixedSnap = fixedStage.serialize();
+      assertEq(
+        JSON.stringify(fixedSnap.trees.v).includes('"180px"'),
+        true,
+        "serialize encodes leading fixed size",
+      );
+      assertEq(
+        JSON.stringify(fixedSnap.trees.v).includes('"-10rem"'),
+        true,
+        "serialize encodes trailing fixed size with leading minus",
+      );
+
+      fixedStage.equalize();
+      assertEq(fixedStage.pin("rail", "bad"), false, "invalid unit rejected by pin()");
+      assertEq(fixedStage.pin("rail", null), true, "pin(id, null) unpins pane");
+      assertEq(fixedStage.pin("rail"), true, "pin(id) locks current pixel size");
+      assertEq(fixedStage.pin("rail"), true, "pin(id) toggles off when already pinned");
+      fixedStage.split("main", "extra", "down", "120px");
+      assertEq(fixedStage.restore(fixedSnap), true, "restore rehydrates fixed-unit tuple tree");
+
+      fixedStage.destroy();
+      assertEq(fixedStage.pin("rail", "200px"), false, "pin after destroy returns false");
+
+      // lay.icon(): built-in SVG, cached clone, and custom paths override
+      const ic1 = lay.icon("pin");
+      const ic2 = lay.icon("pin");
+      assertEq(ic1.tagName.toLowerCase(), "svg", "lay.icon returns an SVG element");
+      assertEq(ic1 !== ic2, true, "lay.icon returns a fresh clone each call");
+      const customIc = lay.icon("custom-test", ["M0 0h16v16H0Z"]);
+      assertEq(customIc.querySelectorAll("path").length, 1, "lay.icon registers custom paths");
+      const unknownIc = lay.icon("nonexistent-icon");
+      assertEq(unknownIc.querySelectorAll("path").length, 0, "lay.icon handles unknown name");
+
+      // stage.dock(): magnetic drag-to-dock (center swap + edge split + guard + destroy)
+      const dockStage = lay(
+        {
+          views: {
+            v: {
+              a: { index: 0 },
+              b: { index: 1, split: "right", of: "a", ratio: 0.5, min: 80 },
+            },
+          },
+          panes: {
+            a: { mount: ({ lmn }) => lmn("div", null, "A") },
+            b: { mount: ({ lmn }) => lmn("div", null, "B") },
+          },
+        },
+        undefined,
+        { view: "v" },
+      );
+      box.append(dockStage);
+      dockStage.style.cssText = "display:block;position:relative;width:600px;height:300px;";
+      dockStage.layout();
+
+      // Non-primary button ignored
+      dockStage.dock("a", new PointerEvent("pointerdown", { button: 2 }));
+
+      // Drag "a" onto center of "b" -> swaps panes
+      const bRect = /** @type {HTMLElement} */ (
+        dockStage.querySelector('[data-pane="b"]')
+      ).getBoundingClientRect();
+      dockStage.dock("a", new PointerEvent("pointerdown", { button: 0, cancelable: true }));
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          clientX: bRect.left + bRect.width / 2,
+          clientY: bRect.top + bRect.height / 2,
+        }),
+      );
+      window.dispatchEvent(new PointerEvent("pointerup"));
+
+      // Drag "a" onto right edge of "b" -> splits right
+      const bRectR = /** @type {HTMLElement} */ (
+        dockStage.querySelector('[data-pane="b"]')
+      ).getBoundingClientRect();
+      dockStage.dock("a", new PointerEvent("pointerdown", { button: 0, cancelable: true }));
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          clientX: bRectR.right - 4,
+          clientY: bRectR.top + bRectR.height / 2,
+        }),
+      );
+      window.dispatchEvent(new PointerEvent("pointerup"));
+
+      // Drag "a" onto bottom edge of "b" -> splits down
+      const bRect2 = /** @type {HTMLElement} */ (
+        dockStage.querySelector('[data-pane="b"]')
+      ).getBoundingClientRect();
+      dockStage.dock("a", new PointerEvent("pointerdown", { button: 0, cancelable: true }));
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          clientX: bRect2.left + bRect2.width / 2,
+          clientY: bRect2.bottom - 4,
+        }),
+      );
+      window.dispatchEvent(new PointerEvent("pointerup"));
+
+      // Dragging over self hides ghost & no-ops; destroy during drag cleans up
+      const aRect = /** @type {HTMLElement} */ (
+        dockStage.querySelector('[data-pane="a"]')
+      ).getBoundingClientRect();
+      dockStage.dock("a", new PointerEvent("pointerdown", { button: 0, cancelable: true }));
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: aRect.left + 10, clientY: aRect.top + 10 }),
+      );
+      dockStage.destroy();
+
       // Switching to 3-pane non-tiled view clears sashes, then stage.split auto-seeds all 3 panes
       stage.view = "cards";
       assertEq(stage.dataset.tiled, undefined, "non-tiled view clears data-tiled");

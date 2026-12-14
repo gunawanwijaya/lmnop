@@ -1,23 +1,33 @@
 export type {
-  A11yFeatures,
-  A11yNamespace,
-  A11ySnapshot,
-  A11ySupportKind,
   AnnounceOptions,
-  FrameOptions,
-  FramePriority,
+  LmnAttrs,
+  LmnFn,
+  LmnMap,
+  LmnNode,
+  LmnTargets,
+} from "./dom.d.ts";
+export { lmn } from "./dom.d.ts";
+export type {
+  GestureBounds,
   GestureHandlers,
   GestureOptions,
   GesturePan,
   GesturePoint,
   GestureZoom,
+} from "./gesture.d.ts";
+export { gesture } from "./gesture.d.ts";
+export type { HintFeatures, HintSupportKind, HintsNamespace } from "./hints.d.ts";
+export { hints } from "./hints.d.ts";
+export type {
+  FrameOptions,
+  FramePriority,
+  LoopNamespace,
+  LoopSnapshot,
   PressureLevel,
   WatchOptions,
   WatchState,
-} from "./a11y.d.ts";
-export { a11y } from "./a11y.d.ts";
-export type { LmnAttrs, LmnFn, LmnMap, LmnNode, LmnTargets } from "./dom.d.ts";
-export { lmn } from "./dom.d.ts";
+} from "./loop.d.ts";
+export { loop } from "./loop.d.ts";
 export type {
   BindDispose,
   BindFn,

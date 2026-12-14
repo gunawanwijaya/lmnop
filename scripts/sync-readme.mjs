@@ -112,7 +112,9 @@ function readCanonicalBudgets() {
   return {
     dom: pick("dom"),
     op: pick("op"),
-    a11y: pick("a11y"),
+    hints: pick("hints"),
+    loop: pick("loop"),
+    gesture: pick("gesture"),
     lmnop: pick("lmnop"),
     lay: pick("lay"),
     ar: pick("ar"),
@@ -255,7 +257,17 @@ function generateRepoFragments() {
 
   /** @type {Array<[string, string[]]>} */
   const defGroups = [
-    ["doc-definitions-lmnop.md", ["src/dom.d.ts", "src/op.d.ts", "src/ssr.d.ts", "src/a11y.d.ts"]],
+    [
+      "doc-definitions-lmnop.md",
+      [
+        "src/dom.d.ts",
+        "src/op.d.ts",
+        "src/ssr.d.ts",
+        "src/hints.d.ts",
+        "src/loop.d.ts",
+        "src/gesture.d.ts",
+      ],
+    ],
     ["doc-definitions-layar.md", ["layar/src/layar.d.ts"]],
     ["doc-definitions-davis.md", ["davis/src/davis.d.ts"]],
   ];
@@ -375,7 +387,7 @@ function syncExertBudgets(budgets, write) {
   const lines = raw.trim().split("\n");
   const expectedRule =
     `Minified+brotli bundles must stay <= ${budgets.lmnop} B (lmnop), <= ${budgets.dom} B (dom), ` +
-    `<= ${budgets.op} B (op), <= ${budgets.a11y} B (a11y), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), ` +
+    `<= ${budgets.op} B (op), <= ${budgets.hints} B (hints), <= ${budgets.loop} B (loop), <= ${budgets.gesture} B (gesture), <= ${budgets.layar} B (layar), <= ${budgets.lay} B (lay), ` +
     `<= ${budgets.ar} B (ar), <= ${budgets.davis} B (davis), <= ${budgets.da} B (da), ` +
     `and <= ${budgets.vis} B (vis) with external source maps under node_modules/.cache/lmnop/bundle/.`;
 
@@ -465,7 +477,7 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
     const expectedX03 =
       `- **\`X03\` Brotli Budgets & External Maps:** ` +
       `\`lmnop <= ${budgets.lmnop.toLocaleString()} B\`, \`dom <= ${budgets.dom.toLocaleString()} B\`, ` +
-      `\`op <= ${budgets.op.toLocaleString()} B\`, \`a11y <= ${budgets.a11y.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, ` +
+      `\`op <= ${budgets.op.toLocaleString()} B\`, \`hints <= ${budgets.hints.toLocaleString()} B\`, \`loop <= ${budgets.loop.toLocaleString()} B\`, \`gesture <= ${budgets.gesture.toLocaleString()} B\`, \`layar <= ${budgets.layar.toLocaleString()} B\`, ` +
       `\`lay <= ${budgets.lay.toLocaleString()} B\`, \`ar <= ${budgets.ar.toLocaleString()} B\`, ` +
       `\`davis <= ${budgets.davis.toLocaleString()} B\`, \`da <= ${budgets.da.toLocaleString()} B\`, ` +
       `\`vis <= ${budgets.vis.toLocaleString()} B\` (minified + Brotli Q11) with external \`.map\` files under \`node_modules/.cache/lmnop/bundle/\`.`;
@@ -517,13 +529,19 @@ function syncDocMetadata(docs, budgets, sizes, cov, write) {
         (k) => /^(?:src\/)?(?:lmn|op|ssr)\.js$/.test(k),
         1,
       );
-      const kernelCdpRange = formatCovRange(cov.cdp, (k) => /^src\/(?:dom|a11y)\.js$/.test(k), 1);
+      const kernelCdpRange = formatCovRange(
+        cov.cdp,
+        (k) => /^src\/(?:dom|hints|loop|gesture)\.js$/.test(k),
+        1,
+      );
       const kernelCovCell =
         kernelNodeRange && kernelCdpRange
           ? `\`>= 95%\` (**\`${kernelNodeRange}\`** Node · **\`${kernelCdpRange}\`** CDP)`
           : `\`>= 95%\` lines Node + CDP`;
 
-      const a11yNote = sizes.a11y ? `, \`a11y ${formatFixedKB(sizes.a11y.brotli)}\`` : "";
+      const a11yNote = sizes.loop
+        ? `, \`hints ${formatFixedKB(sizes.hints.brotli)}\`, \`loop ${formatFixedKB(sizes.loop.brotli)}\`, \`gesture ${formatFixedKB(sizes.gesture.brotli)}\``
+        : "";
       const expectedKernelRow =
         `| **Kernel (\`src/\`)** _(this doc)_ | \`lmnop\`, \`dom\`, \`op\`, \`ssr\`, \`a11y\` | \`0\` external (\`dom\`/\`ssr\` -> \`./lmn.js\`) | ` +
         `**\`${formatFixedKB(sizes.lmnop.brotli)} KB\`** / \`<= ${formatFixedKB(budgets.lmnop)} KB\` (\`dom ${formatFixedKB(sizes.dom.brotli)}\`, \`op ${formatFixedKB(sizes.op.brotli)}\`${a11yNote}) | ` +

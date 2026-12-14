@@ -29,9 +29,17 @@
       "types": "./src/ssr.d.ts",
       "import": "./src/ssr.js"
     },
-    "./a11y": {
-      "types": "./src/a11y.d.ts",
-      "import": "./src/a11y.js"
+    "./hints": {
+      "types": "./src/hints.d.ts",
+      "import": "./src/hints.js"
+    },
+    "./loop": {
+      "types": "./src/loop.d.ts",
+      "import": "./src/loop.js"
+    },
+    "./gesture": {
+      "types": "./src/gesture.d.ts",
+      "import": "./src/gesture.js"
     },
     "./layar": {
       "types": "./layar/src/layar.d.ts",

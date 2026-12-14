@@ -10,11 +10,19 @@ export type LmnTargets<T extends Element = Element> = Readonly<Record<string, re
 /** Flat 1:1 attribute dictionary plus optional `do(el, targets)` lifecycle callback. */
 export interface LmnAttrs<T extends Element = Element> {
   /** Sync or async setup callback invoked once 1:1 attributes and `[data-lmn]` targets are applied. */
-  do?: (el: T, targets: LmnTargets<T>) => unknown;
+  do?:
+    | ((el: T, targets: LmnTargets<T>) => unknown)
+    | ReadonlyArray<((el: T, targets: LmnTargets<T>) => unknown) | false | null | undefined>;
   [attr: string]: unknown;
 }
 
-/** Callable signature for `lmn(source, attrs?, content?)` plus `lmn.list()` keyed reconciler. */
+/** Politeness and throttle options for `lmn.announce()`. */
+export interface AnnounceOptions {
+  readonly politeness?: "polite" | "assertive";
+  readonly cooldownMs?: number;
+}
+
+/** Callable signature for `lmn(source, attrs?, content?)` plus `lmn.list()`, `lmn.define()`, and `lmn.announce()`. */
 export interface LmnFn {
   <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -49,6 +57,10 @@ export interface LmnFn {
     createFn: (item: TItem, index: number) => TRow,
     updateFn?: (el: TRow, item: TItem, index: number) => void,
   ): TParent;
+  /** Register a reparent-safe Custom Element with microtask-deferred `_teardown()` cleanup. */
+  define(tagName: string): void;
+  /** Announce a status message through a rate-limited singleton `aria-live` region. */
+  announce(text: string, opts?: AnnounceOptions): void;
 }
 
 /** Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator (`lmnop/dom`). */

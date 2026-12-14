@@ -35,14 +35,14 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | File                     |     Line % |   Branch % |    Funcs % | Uncovered Lines                                   |
 | :----------------------- | ---------: | ---------: | ---------: | :------------------------------------------------ |
 | `davis/src/vis-geo.js`   |    100.00% |     89.47% |    100.00% | —                                                 |
-| `davis/src/vis-gov.js`   |     98.48% |     72.73% |     95.45% | 217-218 447-449                                   |
+| `davis/src/vis-gov.js`   |     98.48% |     72.73% |     95.45% | 218-219 448-450                                   |
 | `davis/src/vis-part.js`  |     99.77% |     78.24% |    100.00% | 416                                               |
 | `davis/src/vis-store.js` |     98.51% |     84.58% |    100.00% | 299-300 336-337 349-350                           |
 | `davis/src/vis-xy.js`    |     99.69% |     86.58% |    100.00% | 281-282                                           |
-| `davis/src/vis.js`       |     98.46% |     81.94% |     95.16% | 850-851 863-864 870 881-882 921-925 947 1127-1128 |
-| `layar/src/lay.js`       |    100.00% |     93.36% |     97.50% | —                                                 |
-| `src/dom.js`             |     98.70% |     90.75% |    100.00% | 360 490 777-779 782-783                           |
-| **all cdp files**        | **99.09%** | **85.35%** | **97.51%** | —                                                 |
+| `davis/src/vis.js`       |     98.45% |     81.94% |     95.16% | 846-847 859-860 866 877-878 917-921 943 1123-1124 |
+| `layar/src/lay.js`       |     99.06% |     90.19% |     96.84% | 420 791-792 977-978 1242-1245 1323 1429           |
+| `src/dom.js`             |     98.83% |     90.22% |    100.00% | 360 377 793-795 798-799                           |
+| **all cdp files**        | **99.02%** | **86.11%** | **97.36%** | —                                                 |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -50,19 +50,21 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- bench-size.md -->
 | Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `37,049 B` | `13,425 B` | **`12,111 B`** | `164,181 B` |  `<= 16,350 B` |
-| `lmnop/dom` (`src/dom.js`)             | `11,634 B` |  `4,565 B` |  **`4,101 B`** |  `53,025 B` |   `<= 6,600 B` |
+| `lmnop` (`src/lmnop.js`)               | `36,770 B` | `13,399 B` | **`12,088 B`** | `163,387 B` |  `<= 16,350 B` |
+| `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
 | `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
 | `lmnop/op` (`src/op.js`)               |  `5,564 B` |  `2,456 B` |  **`2,256 B`** |  `33,295 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
-| `lmnop/a11y` (`src/a11y.js`)           | `11,801 B` |  `4,551 B` |  **`4,117 B`** |  `47,179 B` |   `<= 4,500 B` |
-| `lmnop/layar` (`layar/src/layar.js`)   | `14,127 B` |  `5,687 B` |  **`5,138 B`** |  `64,193 B` |  `<= 13,200 B` |
-| `lmnop/lay` (`layar/src/lay.js`)       |  `9,385 B` |  `3,859 B` |  **`3,486 B`** |  `40,486 B` |   `<= 7,800 B` |
+| `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
+| `lmnop/loop` (`src/loop.js`)           |  `3,047 B` |  `1,387 B` |  **`1,267 B`** |  `13,559 B` |   `<= 2,500 B` |
+| `lmnop/gesture` (`src/gesture.js`)     |  `6,658 B` |  `2,584 B` |  **`2,359 B`** |  `34,266 B` |   `<= 3,000 B` |
+| `lmnop/layar` (`layar/src/layar.js`)   | `31,646 B` | `12,083 B` | **`10,841 B`** | `139,228 B` |  `<= 13,200 B` |
+| `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
 | `lmnop/ar` (`layar/src/ar.js`)         |  `4,714 B` |  `2,166 B` |  **`1,968 B`** |  `23,770 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`davis/src/davis.js`)   | `94,352 B` | `32,751 B` | **`28,886 B`** | `397,930 B` | `<= 114,000 B` |
+| `lmnop/davis` (`davis/src/davis.js`)   | `94,428 B` | `32,759 B` | **`28,908 B`** | `397,942 B` | `<= 114,000 B` |
 | `lmnop/da` (`davis/src/da.js`)         | `36,377 B` | `12,665 B` | **`11,392 B`** | `161,884 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)       | `57,839 B` | `20,755 B` | **`18,416 B`** | `236,235 B` |  `<= 66,000 B` |
-| `layar.css` (`layar/styles/layar.css`) |    `898 B` |    `412 B` |    **`352 B`** |   `2,211 B` |   `<= 2,000 B` |
+| `lmnop/vis` (`davis/src/vis.js`)       | `57,915 B` | `20,758 B` | **`18,410 B`** | `236,257 B` |  `<= 66,000 B` |
+| `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,162 B`** |   `9,738 B` |   `<= 2,000 B` |
 | `davis.css` (`davis/styles/davis.css`) |  `2,576 B` |  `1,057 B` |    **`898 B`** |   `5,520 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
 
@@ -76,10 +78,10 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | Phase                                 |       Throughput |     Elapsed |  Nodes | Listeners |     Heap | Layouts |
 | :------------------------------------ | ---------------: | ----------: | -----: | --------: | -------: | ------: |
 | 0. Baseline (idle)                    |                — |           — |      7 |         0 | 0.54 MiB |       0 |
-| 1. Burst prepend (25,000 rows)        |  `30,375 rows/s` | `823.04 ms` | 175008 |         0 | 1.64 MiB |       1 |
-| 2. async do(el) stream (100,000 rows) | `761,470 rows/s` | `131.33 ms` |  35008 |         1 | 1.11 MiB |       2 |
-| 3. State + do() click (10,000x10)     |  `668,226 upd/s` | `149.65 ms` |  20007 |     10001 | 6.58 MiB |       1 |
-| 4. Async race storm (2,500 ops)       |   `39,787 ops/s` |  `62.83 ms` |      8 |         3 | 0.82 MiB |       2 |
+| 1. Burst prepend (25,000 rows)        |  `28,827 rows/s` | `867.25 ms` | 175008 |         0 | 1.64 MiB |       1 |
+| 2. async do(el) stream (100,000 rows) | `767,813 rows/s` | `130.24 ms` |  35008 |         1 | 1.11 MiB |       2 |
+| 3. State + do() click (10,000x10)     |  `718,236 upd/s` | `139.23 ms` |  20007 |     10001 | 6.58 MiB |       1 |
+| 4. Async race storm (2,500 ops)       |   `35,268 ops/s` |  `70.88 ms` |      8 |         3 | 0.82 MiB |       2 |
 | 5. Post-teardown + GC                 |                — |           — |      7 |         0 | 0.81 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
@@ -88,28 +90,28 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
 | Operation        |       lmnop |     Vanilla |   Ratio |
 | :--------------- | ----------: | ----------: | ------: |
-| `create1k`       |  `16.20 ms` |  `16.09 ms` | `1.00x` |
-| `replace1k`      |  `19.21 ms` |  `19.00 ms` | `1.00x` |
-| `partialUpdate`  |   `2.42 ms` |   `2.07 ms` | `1.17x` |
-| `selectRow`      |   `0.12 ms` |   `0.05 ms` | `1.00x` |
-| `swapRows`       |   `1.61 ms` |   `1.43 ms` | `1.00x` |
-| `removeRow`      |   `1.43 ms` |   `1.27 ms` | `1.00x` |
-| `append1k`       |  `21.43 ms` |  `16.43 ms` | `1.30x` |
-| `clear`          |   `4.51 ms` |   `3.38 ms` | `1.34x` |
-| `create10k`      | `173.11 ms` | `201.29 ms` | `0.86x` |
-| `Geometric mean` |           — |           — | `1.06x` |
+| `create1k`       |  `16.00 ms` |  `15.13 ms` | `1.06x` |
+| `replace1k`      |  `16.82 ms` |  `19.19 ms` | `0.88x` |
+| `partialUpdate`  |   `1.83 ms` |   `2.03 ms` | `1.00x` |
+| `selectRow`      |   `0.09 ms` |   `0.04 ms` | `1.00x` |
+| `swapRows`       |   `1.41 ms` |   `1.58 ms` | `1.00x` |
+| `removeRow`      |   `1.09 ms` |   `1.27 ms` | `1.00x` |
+| `append1k`       |  `18.08 ms` |  `17.09 ms` | `1.06x` |
+| `clear`          |   `3.27 ms` |   `3.31 ms` | `1.00x` |
+| `create10k`      | `221.54 ms` | `178.68 ms` | `1.24x` |
+| `Geometric mean` |           — |           — | `1.02x` |
 
 #### Keyed List & SSR Hydration
 
 | Workload                         |            lmnop |    Vanilla |   Ratio | Detail                                |
 | :------------------------------- | ---------------: | ---------: | ------: | :------------------------------------ |
-| lmn.list: mount1k                |       `13.78 ms` | `16.49 ms` | `0.84x` | `1,000 keyed rows (DocumentFragment)` |
-| lmn.list: swapEnds (1k)          |        `0.57 ms` |  `0.59 ms` | `0.96x` | `2-node outer swap fast-path`         |
-| lmn.list: reverse1k              |       `12.47 ms` | `14.21 ms` | `0.88x` | `worst-case LIS reorder`              |
-| lmn.list: shuffle1k (seeded)     |       `12.06 ms` | `14.44 ms` | `0.84x` | `LIS minimal insertBefore moves`      |
-| lmn.list: filter20% (1k -> 200)  |        `3.72 ms` |  `4.35 ms` | `0.86x` | `keyed node reuse verified`           |
-| lmn.list: clear                  |        `0.34 ms` |  `0.41 ms` | `0.83x` | `textContent fast-clear`              |
-| ssr -> lmn hydrate (2,000 cards) | `66,667 cards/s` |          — |       — | <code>30.00 ms &#124; Nodes=+0</code> |
+| lmn.list: mount1k                |       `14.12 ms` | `14.14 ms` | `1.00x` | `1,000 keyed rows (DocumentFragment)` |
+| lmn.list: swapEnds (1k)          |        `0.90 ms` |  `0.58 ms` | `1.55x` | `2-node outer swap fast-path`         |
+| lmn.list: reverse1k              |       `12.80 ms` | `13.01 ms` | `0.98x` | `worst-case LIS reorder`              |
+| lmn.list: shuffle1k (seeded)     |       `11.75 ms` | `13.64 ms` | `0.86x` | `LIS minimal insertBefore moves`      |
+| lmn.list: filter20% (1k -> 200)  |        `3.72 ms` |  `4.21 ms` | `0.88x` | `keyed node reuse verified`           |
+| lmn.list: clear                  |        `0.33 ms` |  `0.33 ms` | `0.98x` | `textContent fast-clear`              |
+| ssr -> lmn hydrate (2,000 cards) | `93,502 cards/s` |          — |       — | <code>21.39 ms &#124; Nodes=+0</code> |
 <!-- /bench-lmnop-lmn.md -->
 
 ### Stage (`lay` + `ar`) — CDP
@@ -117,12 +119,12 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- bench-layar-lay.md -->
 | Phase                        |        Throughput |    Elapsed | Nodes | Listeners |     Heap | Layouts |
 | :--------------------------- | ----------------: | ---------: | ----: | --------: | -------: | ------: |
-| 0. Baseline (idle)           |                 — |          — |     6 |         0 | 0.64 MiB |       0 |
-| 1. Mount stage (1,000 panes) |  `24,480 panes/s` | `40.85 ms` |  3008 |      2004 | 3.18 MiB |       1 |
-| 2. Scope fan-out (1,000x10)  |   `529,661 upd/s` | `18.88 ms` | 13007 |      2004 | 7.05 MiB |       1 |
-| 3. View morph (1,000 -> 500) | `136,054 panes/s` |  `7.35 ms` | 13008 |      2504 | 8.60 MiB |       1 |
-| 4. ar race storm (500 ops)   |    `45,977 ops/s` | `10.88 ms` | 13011 |      4524 | 7.52 MiB |       1 |
-| 5. Post-teardown + GC        |                 — |          — |     6 |         0 | 0.92 MiB |       1 |
+| 0. Baseline (idle)           |                 — |          — |     6 |         0 | 0.65 MiB |       0 |
+| 1. Mount stage (1,000 panes) |  `21,432 panes/s` | `46.66 ms` |  3008 |      2004 | 3.22 MiB |       1 |
+| 2. Scope fan-out (1,000x10)  |   `527,287 upd/s` | `18.96 ms` | 13007 |      2004 | 7.22 MiB |       1 |
+| 3. View morph (1,000 -> 500) | `105,319 panes/s` |  `9.50 ms` | 13008 |      2504 | 8.86 MiB |       1 |
+| 4. ar race storm (500 ops)   |    `45,746 ops/s` | `10.93 ms` | 13011 |      4524 | 7.58 MiB |       1 |
+| 5. Post-teardown + GC        |                 — |          — |     6 |         0 | 0.95 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /bench-layar-lay.md -->
@@ -132,34 +134,34 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- bench-lmnop-op.md -->
 | Workload                                         |          Throughput |    Elapsed | Detail                        |
 | :----------------------------------------------- | ------------------: | ---------: | :---------------------------- |
-| 1. Wide fan-out (1->1000 x 50)                   |   `4,186,095 upd/s` | `11.94 ms` | `sink=1275000`                |
-| 2. Diamond coalescing (4->1 x 2000)              |   `792,612 ticks/s` |  `2.52 ms` | `evals=2000/2000, last=20000` |
-| 3. Dynamic branch switch (5000 ticks)            | `1,261,281 ticks/s` |  `3.96 ms` | `last=5000`                   |
-| 4. Scope create/bind/abort (5000)                |     `258,300 ops/s` | `19.36 ms` | `heapDelta=-30.64 MiB`        |
-| 5. Keyed race storm (5000 ops, 4 lanes)          |     `283,987 ops/s` | `17.61 ms` | `stale=0`                     |
-| 6. Derived memo skip (1000 x 100)                |   `5,749,089 chk/s` | `17.39 ms` | `applies=199/199`             |
-| 7. Standalone state/bind/dispose (10000)         |   `2,264,222 ops/s` |  `4.42 ms` | `heapDelta=-14.39 MiB`        |
-| 8. op.computed deep chain (100-deep x 1000)      |    `50,940 ticks/s` | `19.63 ms` | `last=1100`                   |
-| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `59,342 ticks/s` | `16.85 ms` | `applies=4000`                |
+| 1. Wide fan-out (1->1000 x 50)                   |   `4,261,433 upd/s` | `11.73 ms` | `sink=1275000`                |
+| 2. Diamond coalescing (4->1 x 2000)              |   `820,208 ticks/s` |  `2.44 ms` | `evals=2000/2000, last=20000` |
+| 3. Dynamic branch switch (5000 ticks)            | `1,388,080 ticks/s` |  `3.60 ms` | `last=5000`                   |
+| 4. Scope create/bind/abort (5000)                |     `284,485 ops/s` | `17.58 ms` | `heapDelta=-31.50 MiB`        |
+| 5. Keyed race storm (5000 ops, 4 lanes)          |     `334,236 ops/s` | `14.96 ms` | `stale=0`                     |
+| 6. Derived memo skip (1000 x 100)                |   `5,198,099 chk/s` | `19.24 ms` | `applies=199/199`             |
+| 7. Standalone state/bind/dispose (10000)         |   `2,796,331 ops/s` |  `3.58 ms` | `heapDelta=16.85 MiB`         |
+| 8. op.computed deep chain (100-deep x 1000)      |    `51,702 ticks/s` | `19.34 ms` | `last=1100`                   |
+| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `55,350 ticks/s` | `18.07 ms` | `applies=4000`                |
 <!-- /bench-lmnop-op.md -->
 
 <!-- bench-lmnop-ssr.md -->
 | Workload                                     |          Throughput |   Elapsed | Detail                      |
 | :------------------------------------------- | ------------------: | --------: | :-------------------------- |
-| 1. Template table render (1000 rows x 10)    |  `1,683,818 rows/s` | `5.94 ms` | `bytes=135,703`             |
-| 2. Clean text tree (10,000 nodes)            | `1,908,318 nodes/s` | `5.24 ms` | `bytes=648,899`             |
-| 3. XSS-escaped tree (10,000 nodes)           | `1,484,916 nodes/s` | `6.73 ms` | `bytes=1,238,899`           |
-| 4. Async op + ssr track() (2,000 reqs)       |     `308,055 req/s` | `6.49 ms` | `bytes=105`                 |
-| 5. ssr.stream() progressive TTFB (1000 rows) |    `952,546 rows/s` | `1.05 ms` | `ttfb=0.01ms, bytes=67,810` |
+| 1. Template table render (1000 rows x 10)    |  `1,607,098 rows/s` | `6.22 ms` | `bytes=135,703`             |
+| 2. Clean text tree (10,000 nodes)            | `2,399,142 nodes/s` | `4.17 ms` | `bytes=648,899`             |
+| 3. XSS-escaped tree (10,000 nodes)           | `1,487,692 nodes/s` | `6.72 ms` | `bytes=1,238,899`           |
+| 4. Async op + ssr track() (2,000 reqs)       |     `271,992 req/s` | `7.35 ms` | `bytes=105`                 |
+| 5. ssr.stream() progressive TTFB (1000 rows) |  `1,066,835 rows/s` | `0.94 ms` | `ttfb=0.00ms, bytes=67,810` |
 <!-- /bench-lmnop-ssr.md -->
 
 <!-- bench-layar-ar.md -->
 | Workload                                       |         Throughput |    Elapsed | Detail               |
 | :--------------------------------------------- | -----------------: | ---------: | :------------------- |
-| 1. Cold hydrate + commit (1,000 panes)         |   `63,380 panes/s` | `15.78 ms` | `last=999`           |
-| 2. Pool-shaped refresh (500 panes, limit=16)   |   `75,131 beats/s` |  `6.66 ms` | `peakInflight=16/16` |
-| 3. AsyncIterable stream (2,500 chunks)         | `968,899 chunks/s` |  `2.58 ms` | `final=2500`         |
-| 4. url extension parse & coerce (2,000 cycles) |     `76,215 ops/s` | `26.24 ms` | `limit=50`           |
+| 1. Cold hydrate + commit (1,000 panes)         |   `63,950 panes/s` | `15.64 ms` | `last=999`           |
+| 2. Pool-shaped refresh (500 panes, limit=16)   |   `69,468 beats/s` |  `7.20 ms` | `peakInflight=16/16` |
+| 3. AsyncIterable stream (2,500 chunks)         | `879,244 chunks/s` |  `2.84 ms` | `final=2500`         |
+| 4. url extension parse & coerce (2,000 cycles) |     `71,210 ops/s` | `28.09 ms` | `limit=50`           |
 <!-- /bench-layar-ar.md -->
 
 ### Davis (`da` + `vis`) — Stress & Leak Gates
@@ -167,17 +169,17 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- bench-davis-vis.md -->
 | Gate                                  | Status | Detail                                       |
 | :------------------------------------ | :----- | :------------------------------------------- |
-| 1. CDP 60x16 Compaction Teardown Race | PASS   | 746ms \| compactions=876 \| leaked=0         |
-| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1693ms \| peak=9,369,138/10M \| tiers=12/6   |
-| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 541ms \| listeners=+0 \| heapDelta=0.06 MiB  |
-| 4. CDP Sliding Idle + Frame P95       | PASS   | 886ms \| idleRetained=300->300 \| p95=7.59ms |
+| 1. CDP 60x16 Compaction Teardown Race | PASS   | 935ms \| compactions=876 \| leaked=0         |
+| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1730ms \| peak=9,369,138/10M \| tiers=12/6   |
+| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 494ms \| listeners=+0 \| heapDelta=0.08 MiB  |
+| 4. CDP Sliding Idle + Frame P95       | PASS   | 885ms \| idleRetained=300->300 \| p95=7.82ms |
 <!-- /bench-davis-vis.md -->
 
 <!-- bench-davis-da.md -->
-| Gate                               | Status | Detail                                          |
-| :--------------------------------- | :----- | :---------------------------------------------- |
-| 1. Node 500k fixed:4 + Slab Stream | PASS   | 385ms \| sum=5000000.0000 \| heapDelta=9.17 MiB |
-| 2. Node Backpressure + 100x Abort  | PASS   | 38ms \| stalls=4 \| leaked=0                    |
+| Gate                               | Status | Detail                                           |
+| :--------------------------------- | :----- | :----------------------------------------------- |
+| 1. Node 500k fixed:4 + Slab Stream | PASS   | 440ms \| sum=5000000.0000 \| heapDelta=11.53 MiB |
+| 2. Node Backpressure + 100x Abort  | PASS   | 41ms \| stalls=4 \| leaked=0                     |
 <!-- /bench-davis-da.md -->
 
 ## 6. Test & Audit Matrix (Positive / Negative / Edge Cases)
@@ -211,6 +213,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | CDP     | Edge / Race / Scale | positive/edge: batch cloning, SVG/table namespaces & cache eviction   |
 | CDP     | Edge / Race / Scale | positive/edge: shimmer hydration & cross-realm iframe                 |
 | CDP     | Edge / Race / Scale | positive/edge: lmn.list keyed reconciler (swap, LIS, replace & clear) |
+| CDP     | Positive            | positive: lmn.define() reparent-safe CE & lmn.announce() live regions |
 | CDP     | Negative / Guard    | negative: console.warn guards on invalid children & attrs             |
 <!-- /unit-lmnop-lmn.md -->
 
@@ -235,12 +238,13 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /unit-layar-ar.md -->
 
 <!-- unit-layar-lay.md -->
-| Runtime | Category            | Verified Case                                                             |
-| :------ | :------------------ | :------------------------------------------------------------------------ |
-| CDP     | Negative / Guard    | negative: empty sources, non-object source, empty refresh & kill guards   |
-| CDP     | Edge / Race / Scale | positive: sync lifecycle, morph, kill, inspect, computed & CSS --lay-view |
-| CDP     | Edge / Race / Scale | edge: IntersectionObserver off-screen hibernation & animation pause       |
-| CDP     | Edge / Race / Scale | edge: SSR host adoption & 1,000-pane scale mount & teardown               |
+| Runtime | Category            | Verified Case                                                                 |
+| :------ | :------------------ | :---------------------------------------------------------------------------- |
+| CDP     | Negative / Guard    | negative: empty sources, non-object source, empty refresh & kill guards       |
+| CDP     | Edge / Race / Scale | positive: sync lifecycle, morph, kill, inspect, computed & CSS --lay-view     |
+| CDP     | Edge / Race / Scale | positive/edge: flat-DOM split tiling, sash pointer/keyboard resize & collapse |
+| CDP     | Edge / Race / Scale | edge: IntersectionObserver off-screen hibernation & animation pause           |
+| CDP     | Edge / Race / Scale | edge: SSR host adoption & 1,000-pane scale mount & teardown                   |
 <!-- /unit-layar-lay.md -->
 
 ### Data & Visualization (`davis`)

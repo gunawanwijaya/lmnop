@@ -453,6 +453,37 @@ function lmnBrowserUnit({ lmn, op }) {
       assertEq(ul.children.length, 0);
     },
 
+    async defineAndAnnounce() {
+      lmn.define("x-dom-probe");
+      lmn.define("x-dom-probe");
+
+      let tornDown = 0;
+      const probe = /** @type {any} */ (document.createElement("x-dom-probe"));
+      probe._teardown = () => {
+        tornDown += 1;
+      };
+      const wrap = document.createElement("div");
+      document.body.append(probe, wrap);
+      wrap.append(probe);
+      await Promise.resolve();
+      assertEq(tornDown, 0, "reparenting does not trigger _teardown");
+
+      wrap.remove();
+      await Promise.resolve();
+      assertEq(tornDown, 1, "genuine removal triggers _teardown");
+
+      lmn.announce("first polite", { cooldownMs: 5000 });
+      lmn.announce("throttled polite", { cooldownMs: 5000 });
+      lmn.announce("urgent alert", { politeness: "assertive" });
+      lmn.announce("urgent alert 2", { politeness: "assertive" });
+      await Promise.resolve();
+
+      const polite = document.querySelector('[aria-live="polite"]');
+      const assertive = document.querySelector('[aria-live="assertive"]');
+      assertEq(polite?.textContent, "first polite", "polite live region updated");
+      assertEq(assertive?.textContent, "urgent alert 2", "assertive live region updated");
+    },
+
     async consoleWarningsSerial() {
       /** @type {string[]} */
       const childWarnings = [];
@@ -1286,6 +1317,10 @@ test("lmnop (unit)", async (t) => {
         [
           "positive/edge: lmn.list keyed reconciler (swap, LIS, replace & clear)",
           "keyedListReconciler",
+        ],
+        [
+          "positive: lmn.define() reparent-safe CE & lmn.announce() live regions",
+          "defineAndAnnounce",
         ],
         ["negative: console.warn guards on invalid children & attrs", "consoleWarningsSerial"],
       ]);

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>lmnop/dom — Templates, Slots &amp; Animated SVG</title>
+    <title>lmnop/dom — Templates, Slots, SVG, Custom Elements &amp; Live Announcer</title>
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
@@ -11,6 +11,7 @@
     <main>
       <div id="svg-mount"></div>
       <div id="tpl-mount"></div>
+      <div id="ce-mount"></div>
     </main>
 
     <template id="item-tpl">
@@ -144,6 +145,64 @@
           [input, lmn("button", { type: "submit" }, "Add")],
         ),
         list,
+      ]),
+    );
+
+    // 3. Reparent-safe Custom Element (lmn.define) & Live Announcer (lmn.announce)
+    lmn.define("x-lmn-probe");
+    let reparentCount = 0;
+    let teardownCount = 0;
+    const probeMeta = lmn("div", { class: "meta" }, "Reparent moves=0 · _teardown() calls=0");
+    const syncProbeMeta = () =>
+      lmn(probeMeta, null, `Reparent moves=${reparentCount} · _teardown() calls=${teardownCount}`);
+
+    const slotA = lmn("div", { class: "probe-slot" });
+    const slotB = lmn("div", { class: "probe-slot" });
+    const probe = /** @type {HTMLElement & { _teardown?: () => void }} */ (
+      lmn("x-lmn-probe", { class: "probe-chip" }, "Reparent-safe <x-lmn-probe>")
+    );
+    probe._teardown = () => {
+      teardownCount += 1;
+      syncProbeMeta();
+    };
+    slotA.append(probe);
+
+    document.getElementById("ce-mount").replaceWith(
+      lmn("section", { class: "panel" }, [
+        lmn(
+          "strong",
+          null,
+          "3. Reparent-Safe Custom Element (lmn.define) & Live Announcer (lmn.announce)",
+        ),
+        lmn("div", { class: "bar" }, [
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: (b) =>
+                b.addEventListener("click", () => {
+                  const target = probe.parentElement === slotA ? slotB : slotA;
+                  target.append(probe);
+                  reparentCount += 1;
+                  syncProbeMeta();
+                }),
+            },
+            "Reparent <x-lmn-probe>",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: (b) =>
+                b.addEventListener("click", () =>
+                  lmn.announce(`Polite status ping at ${new Date().toLocaleTimeString()}`),
+                ),
+            },
+            "Announce Polite Status",
+          ),
+        ]),
+        lmn("div", { class: "probe-row" }, [slotA, slotB]),
+        probeMeta,
       ]),
     );
     </script>

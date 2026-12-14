@@ -1,5 +1,7 @@
 // @ts-check
-export { a11y } from "./a11y.js";
 export { lmn } from "./dom.js";
+export { gesture } from "./gesture.js";
+export { hints } from "./hints.js";
+export { loop } from "./loop.js";
 export { op } from "./op.js";
 export { ssr } from "./ssr.js";
