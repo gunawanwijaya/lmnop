@@ -407,11 +407,11 @@ export const telemetry = Object.assign(telemetryBus, {
   async *stream(opts = {}) {
     const metric = opts.metric ?? "points";
     const sampleMs = Math.max(16, opts.sampleMs ?? 120);
-    const heartbeatMs = Math.max(sampleMs, opts.heartbeatMs ?? 1000);
+    const heartbeatMs = Math.max(sampleMs + 16, opts.heartbeatMs ?? 1000);
     const t0 = Date.now();
     /** @type {Array<ReturnType<typeof readTelemetrySnapshot>>} */
     const queue = [readTelemetrySnapshot()];
-    /** @type {(() => void) | null} */
+    /** @type {((v?: undefined) => void) | null} */
     let wake = null;
 
     const onSample = (/** @type {Event} */ ev) => {
@@ -446,7 +446,7 @@ export const telemetry = Object.assign(telemetryBus, {
       while (!opts.signal?.aborted) {
         if (queue.length === 0) {
           await new Promise((r) => {
-            wake = () => r(undefined);
+            wake = r;
           });
         }
         if (opts.signal?.aborted || queue.length === 0) continue;
