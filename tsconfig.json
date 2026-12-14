@@ -20,6 +20,8 @@
     "src/**/*.d.ts",
     "layar/src/**/*.js",
     "layar/src/**/*.d.ts",
+    "davis/src/**/*.js",
+    "davis/src/**/*.d.ts",
     "extensions/**/*.js",
     "scripts/**/*.mjs",
     "tests/**/*.mjs"

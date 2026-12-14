@@ -36,7 +36,7 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | File                     |      Line % |   Branch % |     Funcs % | Uncovered Lines |
 | :----------------------- | ----------: | ---------: | ----------: | :-------------- |
 | `davis/src/vis-geo.js`   |     100.00% |     97.52% |     100.00% | —               |
-| `davis/src/vis-gov.js`   |     100.00% |     90.83% |     100.00% | —               |
+| `davis/src/vis-gov.js`   |     100.00% |     91.67% |     100.00% | —               |
 | `davis/src/vis-part.js`  |     100.00% |     96.26% |     100.00% | —               |
 | `davis/src/vis-store.js` |     100.00% |     95.40% |     100.00% | —               |
 | `davis/src/vis-xy.js`    |     100.00% |     92.69% |     100.00% | —               |
@@ -46,7 +46,7 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `src/gesture.js`         |     100.00% |     96.15% |     100.00% | —               |
 | `src/hints.js`           |     100.00% |     90.63% |     100.00% | —               |
 | `src/loop.js`            |     100.00% |     94.59% |     100.00% | —               |
-| **all cdp files**        | **100.00%** | **93.44%** | **100.00%** | —               |
+| **all cdp files**        | **100.00%** | **93.48%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
