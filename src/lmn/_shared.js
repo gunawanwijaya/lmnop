@@ -1,56 +1,46 @@
 // @ts-check
+export { collectTargetPaths, fail, hopChildPath, isPlainMap } from "../_shared.js";
+
+/** @type {WeakMap<Document | ShadowRoot, Map<string, CSSStyleSheet>>} */
+const adoptedByRoot = new WeakMap();
 
 /**
- * True for plain objects (`{}` or `Object.create(null)`), rejecting primitives,
- * arrays, dates/maps, and realm nodes so they never masquerade as a map.
- * @param {unknown} val
- * @param {(v: unknown) => boolean} isRealmNode
- * @returns {val is Record<string, unknown>}
+ * Private Constructable Stylesheet adopter for layar and davis (never exported by lmnop).
+ * Safe under strict CSP (`style-src 'self'`) without inline style tags.
+ * @param {string} cssText
+ * @param {Document | ShadowRoot} [root]
  */
-export function isPlainMap(val, isRealmNode) {
-  if (!val || typeof val !== "object" || isRealmNode(val) || Array.isArray(val)) return false;
-  const proto = Object.getPrototypeOf(val);
-  return proto === null || proto === Object.prototype;
-}
-
-/**
- * Walk a node tree once to record child-index paths for all descendant `[data-lmn]` elements.
- * @param {any} root
- * @param {(node: any) => boolean} isEl
- * @param {(el: any, name: string) => string | null} readAttr
- * @param {boolean} rootIsSingleEl
- * @returns {Array<{ key: string, path: number[] }>}
- */
-export function collectTargetPaths(root, isEl, readAttr, rootIsSingleEl) {
-  /** @type {Array<{ key: string, path: number[] }>} */
-  const targets = [];
-  /** @param {any} cur @param {number[]} path @param {boolean} isRoot */
-  const walk = (cur, path, isRoot) => {
-    if (!isRoot && isEl(cur)) {
-      const key = readAttr(cur, "data-lmn");
-      if (key !== null) targets.push({ key, path });
-    }
-    const kids = cur.childNodes;
-    if (!kids) return;
-    for (let i = 0; i < kids.length; i += 1) {
-      const k = kids[i];
-      if (isEl(k)) walk(k, [...path, i], false);
-    }
-  };
-  walk(root, [], rootIsSingleEl);
-  return targets;
-}
-
-/**
- * Follow a precomputed integer `childNodes` path from `root` in O(depth).
- * @param {any} root
- * @param {readonly number[]} path
- * @returns {any}
- */
-export function hopChildPath(root, path) {
-  let cur = root;
-  for (let i = 0; i < path.length; i += 1) {
-    cur = cur.childNodes[path[i]];
+export function adoptCss(cssText, root = globalThis.document) {
+  if (!root || typeof CSSStyleSheet !== "function" || !("adoptedStyleSheets" in root)) return;
+  let map = adoptedByRoot.get(root);
+  if (!map) {
+    map = new Map();
+    adoptedByRoot.set(root, map);
   }
-  return cur;
+  if (map.has(cssText)) return;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(cssText);
+  root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  map.set(cssText, sheet);
+}
+
+/**
+ * Toggle a space-delimited state token inside a `data-*` attribute (e.g. `data-layar`, `data-davis`).
+ * @param {Element} el
+ * @param {string} attr
+ * @param {string} token
+ * @param {boolean} active
+ */
+export function setToken(el, attr, token, active) {
+  const raw = el.getAttribute(attr);
+  const parts = raw ? raw.split(/\s+/).filter(Boolean) : [];
+  const idx = parts.indexOf(token);
+  if (active && idx === -1) {
+    parts.push(token);
+    el.setAttribute(attr, parts.join(" "));
+  } else if (!active && idx !== -1) {
+    parts.splice(idx, 1);
+    if (parts.length === 0) el.removeAttribute(attr);
+    else el.setAttribute(attr, parts.join(" "));
+  }
 }

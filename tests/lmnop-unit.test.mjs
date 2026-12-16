@@ -79,6 +79,92 @@ function kernelBrowserUnit({ hints, loop, gesture }) {
       } finally {
         globalThis.CSS = origCss;
       }
+
+      const bounds = { width: 360, height: 640 };
+      const fm1 = hints.float({
+        x: 100,
+        y: 200,
+        width: 80,
+        height: 24,
+        bounds,
+        pointerType: "mouse",
+      });
+      assertEq(fm1.placement, "top");
+      const fm2 = hints.float({
+        x: 340,
+        y: 10,
+        width: 80,
+        height: 24,
+        bounds,
+        pointerType: "mouse",
+        offsetPx: 10,
+      });
+      assertEq(fm2.placement, "bottom");
+      const ft1 = hints.float({
+        x: 180,
+        y: 300,
+        width: 80,
+        height: 24,
+        bounds,
+        pointerType: "touch",
+        touchOffsetPx: 52,
+      });
+      assertEq(ft1.placement, "top");
+      const ft2 = hints.float({
+        x: 40,
+        y: 20,
+        width: 80,
+        height: 24,
+        bounds,
+        pointerType: "touch",
+        touchHeadroomPx: 64,
+      });
+      assertEq(ft2.placement, "right");
+      const ft3 = hints.float({
+        x: 320,
+        y: 20,
+        width: 80,
+        height: 24,
+        bounds,
+        pointerType: "touch",
+      });
+      assertEq(ft3.placement, "left");
+
+      const ab = new AbortController();
+      ab.abort();
+      hints.shortcut(window, { k: () => {} }, { signal: ab.signal })();
+      let hits = 0;
+      const scCtrl = new AbortController();
+      const stopSc = hints.shortcut(
+        document.body,
+        {
+          "[": () => {
+            hits += 1;
+          },
+        },
+        { signal: scCtrl.signal },
+      );
+      const inp = document.createElement("input");
+      document.body.append(inp);
+      inp.dispatchEvent(new KeyboardEvent("keydown", { key: "[", bubbles: true }));
+      assertEq(hits, 0);
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "[", bubbles: true }));
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+      assertEq(hits, 1);
+      stopSc();
+      inp.remove();
+
+      const aEl = document.createElement("div");
+      hints.aria(aEl, {
+        role: "status",
+        "aria-live": "polite",
+        hidden: true,
+        expanded: false,
+        label: null,
+      });
+      assertEq(aEl.getAttribute("role"), "status");
+      assertEq(aEl.getAttribute("aria-hidden"), "true");
+      assertEq(aEl.hasAttribute("aria-expanded"), false);
     },
 
     async loopFramePressureWatchAndInspect() {

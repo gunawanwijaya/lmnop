@@ -29,9 +29,17 @@
       "types": "./src/lmn/hints.d.ts",
       "import": "./src/lmn/hints.js"
     },
+    "./lmn/resize": {
+      "types": "./src/lmn/resize.d.ts",
+      "import": "./src/lmn/resize.js"
+    },
     "./lmn/ssr": {
       "types": "./src/lmn/ssr.d.ts",
       "import": "./src/lmn/ssr.js"
+    },
+    "./lmn/template": {
+      "types": "./src/lmn/template.d.ts",
+      "import": "./src/lmn/template.js"
     },
     "./op": {
       "types": "./src/op/op.d.ts",
@@ -41,6 +49,15 @@
       "types": "./src/op/loop.d.ts",
       "import": "./src/op/loop.js"
     },
+    "./op/scheduler": {
+      "types": "./src/op/scheduler.d.ts",
+      "import": "./src/op/scheduler.js"
+    },
+    "./op/stream": {
+      "types": "./src/op/stream.d.ts",
+      "import": "./src/op/stream.js"
+    },
+    "./layar/layar.css": "./src/layar/layar.css",
     "./layar": {
       "types": "./src/layar/layar.d.ts",
       "import": "./src/layar/layar.js"
@@ -53,6 +70,11 @@
       "types": "./src/layar/ar/ar.d.ts",
       "import": "./src/layar/ar/ar.js"
     },
+    "./layar/ar/solver": {
+      "types": "./src/layar/ar/solver.d.ts",
+      "import": "./src/layar/ar/solver.js"
+    },
+    "./davis/davis.css": "./src/davis/davis.css",
     "./davis": {
       "types": "./src/davis/davis.d.ts",
       "import": "./src/davis/davis.js"
@@ -61,46 +83,68 @@
       "types": "./src/davis/da/da.d.ts",
       "import": "./src/davis/da/da.js"
     },
+    "./davis/da/align": {
+      "types": "./src/davis/da/align.d.ts",
+      "import": "./src/davis/da/align.js"
+    },
     "./davis/da/col": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/da/col.d.ts",
       "import": "./src/davis/da/col.js"
     },
+    "./davis/da/decimate": {
+      "types": "./src/davis/da/decimate.d.ts",
+      "import": "./src/davis/da/decimate.js"
+    },
     "./davis/da/expr": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/da/expr.d.ts",
       "import": "./src/davis/da/expr.js"
     },
     "./davis/da/ops": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/da/ops.d.ts",
       "import": "./src/davis/da/ops.js"
+    },
+    "./davis/da/ring": {
+      "types": "./src/davis/da/ring.d.ts",
+      "import": "./src/davis/da/ring.js"
+    },
+    "./davis/da/topology": {
+      "types": "./src/davis/da/topology.d.ts",
+      "import": "./src/davis/da/topology.js"
     },
     "./davis/vis": {
       "types": "./src/davis/vis/vis.d.ts",
       "import": "./src/davis/vis/vis.js"
     },
+    "./davis/vis/cursor": {
+      "types": "./src/davis/vis/cursor.d.ts",
+      "import": "./src/davis/vis/cursor.js"
+    },
     "./davis/vis/geo": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/vis/geo.d.ts",
       "import": "./src/davis/vis/geo.js"
     },
     "./davis/vis/gov": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/vis/gov.d.ts",
       "import": "./src/davis/vis/gov.js"
     },
+    "./davis/vis/graph": {
+      "types": "./src/davis/vis/graph.d.ts",
+      "import": "./src/davis/vis/graph.js"
+    },
     "./davis/vis/part": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/vis/part.d.ts",
       "import": "./src/davis/vis/part.js"
     },
     "./davis/vis/store": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/vis/store.d.ts",
       "import": "./src/davis/vis/store.js"
     },
     "./davis/vis/xy": {
-      "types": "./src/davis/davis.d.ts",
+      "types": "./src/davis/vis/xy.d.ts",
       "import": "./src/davis/vis/xy.js"
     },
     "./schemas/layar.v1.json": "./schemas/layar.v1.json",
-    "./schemas/davis.v1.json": "./schemas/davis.v1.json",
-    "./layar/layar.css": "./src/layar/layar.css",
-    "./davis/davis.css": "./src/davis/davis.css"
+    "./schemas/davis.v1.json": "./schemas/davis.v1.json"
   },
   "files": [
     "src",
