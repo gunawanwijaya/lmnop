@@ -1,10 +1,10 @@
 // @ts-check
 
-import { lmn } from "../../src/dom.js";
-import { gesture } from "../../src/gesture.js";
-import { features as hintsFeatures } from "../../src/hints.js";
-import { pressure as loopPressure, watch as loopWatch } from "../../src/loop.js";
-import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./vis-geo.js";
+import { gesture } from "../../lmn/gesture.js";
+import { features as hintsFeatures } from "../../lmn/hints.js";
+import { lmn } from "../../lmn/lmn.js";
+import { pressure as loopPressure, watch as loopWatch } from "../../op/loop.js";
+import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./geo.js";
 import {
   allocChartId,
   backfillInteractiveSlots,
@@ -26,10 +26,10 @@ import {
   unschedulePaint,
   inspect as visInspect,
   stream as visStream,
-} from "./vis-gov.js";
-import { buildPartSvg, hitTestPart, paintPartCanvas } from "./vis-part.js";
-import { bisectNearest, createChartStore, fmtNum, infer, isVisFrame } from "./vis-store.js";
-import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } from "./vis-xy.js";
+} from "./gov.js";
+import { buildPartSvg, hitTestPart, paintPartCanvas } from "./part.js";
+import { bisectNearest, createChartStore, fmtNum, infer, isVisFrame } from "./store.js";
+import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } from "./xy.js";
 
 export { FRAME_TAG, infer, OPEN_TAG, QUOTA_TAG };
 
@@ -47,9 +47,9 @@ function isLayarContext(v) {
 }
 
 /**
- * @param {import("./vis-gov.js").VisMode} requestedMode
+ * @param {import("./gov.js").VisMode} requestedMode
  * @param {any} inputOrCtx
- * @param {import("./vis-gov.js").VisOptions} [options]
+ * @param {import("./gov.js").VisOptions} [options]
  * @returns {any}
  */
 function mountVis(requestedMode, inputOrCtx, options = {}) {
@@ -83,17 +83,17 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   let destroyed = false;
 
   const maxInter = Atomics.load(atomics, Q_MAX_INTERACTIVE_CHARTS);
-  let tier = /** @type {import("./vis-gov.js").VisTier} */ ("passive");
+  let tier = /** @type {import("./gov.js").VisTier} */ ("passive");
   if (Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE) < maxInter) {
     Atomics.add(atomics, Q_VIS_CHARTS_INTERACTIVE, 1);
     tier = "interactive";
   }
   Atomics.add(atomics, Q_VIS_CHARTS_MOUNTED, 1);
 
-  /** @type {Exclude<import("./vis-gov.js").VisMode, "auto">} */
+  /** @type {Exclude<import("./gov.js").VisMode, "auto">} */
   let mode = requestedMode === "auto" ? "line" : requestedMode;
   const modeLocked = requestedMode !== "auto";
-  /** @type {((m: Exclude<import("./vis-gov.js").VisMode, "auto">) => void) | undefined} */
+  /** @type {((m: Exclude<import("./gov.js").VisMode, "auto">) => void) | undefined} */
   let resolveMode;
   const modePromise = new Promise((r) => {
     resolveMode = r;
@@ -104,20 +104,20 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     options.host && options.host.nodeType === 1 ? /** @type {HTMLElement} */ (options.host) : null;
   const chrome = options.chrome !== false && hostEl?.dataset?.chrome !== "false";
   const interactiveOpt = options.interactive !== false;
-  const geoProjection = /** @type {import("./davis.d.ts").GeoProjection | undefined} */ (
+  const geoProjection = /** @type {import("../davis.d.ts").GeoProjection | undefined} */ (
     options.projection ?? hostEl?.dataset?.projection
   );
   if (requestedMode === "geo") assertGeoProjection(geoProjection);
 
-  /** @param {import("./vis-gov.js").VisFrame} f */
+  /** @param {import("./gov.js").VisFrame} f */
   const cloneGeoFrame = (f) => ({
     ...f,
     data: f.data.slice(),
     origins: f.origins ? f.origins.slice() : new Float64Array(f.shape[0]),
   });
-  /** @type {import("./vis-gov.js").VisFrame | null} */
+  /** @type {import("./gov.js").VisFrame | null} */
   let lastGeoFrame = null;
-  /** @type {import("./vis-geo.js").GeoHitTarget[]} */
+  /** @type {import("./geo.js").GeoHitTarget[]} */
   let geoTargets = [];
   let geoHoverFeatId = -1;
   let geoTransform = { scale: 1, offX: 0, offY: 0 };
@@ -260,7 +260,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
         c.scale(dpr, dpr);
         c.clearRect(0, 0, gw, gh);
         const res = renderGeoCanvas(c, lastGeoFrame, {
-          projection: /** @type {import("./davis.d.ts").GeoProjection} */ (geoProjection),
+          projection: /** @type {import("../davis.d.ts").GeoProjection} */ (geoProjection),
           width: gw,
           height: gh,
           pad: chrome ? 8 : 0,
@@ -658,7 +658,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     schedulePaint(managed);
   };
 
-  /** @type {import("./vis-gov.js").ManagedChart} */
+  /** @type {import("./gov.js").ManagedChart} */
   const managed = {
     id,
     isSelf: store.isSelf,
@@ -1145,7 +1145,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     tier: { get: () => tier, enumerable: true },
     done: { value: done, enumerable: true },
     push: {
-      value: (/** @type {import("./vis-gov.js").VisFrame} */ frame) => {
+      value: (/** @type {import("./gov.js").VisFrame} */ frame) => {
         if (destroyed) {
           frame?.release?.();
           return;
@@ -1161,7 +1161,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       },
     },
     set: {
-      value: (/** @type {import("./vis-gov.js").VisFrame} */ frame) => {
+      value: (/** @type {import("./gov.js").VisFrame} */ frame) => {
         if (destroyed) {
           frame?.release?.();
           return;
@@ -1191,7 +1191,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       },
     },
     viewport: {
-      value: (/** @type {import("./davis.d.ts").ViewportPatch | undefined} */ patch) => {
+      value: (/** @type {import("../davis.d.ts").ViewportPatch | undefined} */ patch) => {
         if (patch?.domainX) {
           customDomainX = patch.domainX;
           lastDomainX = patch.domainX;
@@ -1233,7 +1233,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
 }
 
 export const vis = Object.assign(
-  (/** @type {any} */ input, /** @type {import("./vis-gov.js").VisOptions} */ opts) =>
+  (/** @type {any} */ input, /** @type {import("./gov.js").VisOptions} */ opts) =>
     mountVis("auto", input, opts),
   {
     infer,
@@ -1245,23 +1245,23 @@ export const vis = Object.assign(
     FRAME_TAG,
     QUOTA_TAG,
     OPEN_TAG,
-    bins: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    bins: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("bins", s, o),
-    pie: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    pie: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("pie", s, o),
-    line: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    line: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("line", s, o),
-    scatter: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    scatter: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("scatter", s, o),
-    area: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    area: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("area", s, o),
-    spans: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    spans: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("spans", s, o),
-    candle: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    candle: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("candle", s, o),
-    grid: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) =>
+    grid: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("grid", s, o),
-    geo: (/** @type {any} */ s, /** @type {import("./vis-gov.js").VisOptions} */ o) => {
+    geo: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) => {
       assertGeoProjection(o?.projection);
       return mountVis("geo", s, o);
     },

@@ -8,7 +8,7 @@ const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
  * @param {string} [pattern]
  * @param {TDefaults} [defaults]
  * @param {{ history?: "replace" | "push", url?: string | URL, passthrough?: boolean }} [options]
- * @returns {import("../../layar/src/layar.d.ts").ScopeTask<Record<string, any>>}
+ * @returns {import("../../src/layar/layar.d.ts").ScopeTask<Record<string, any>>}
  */
 export default function url(pattern, defaults = /** @type {TDefaults} */ ({}), options = {}) {
   const pat =

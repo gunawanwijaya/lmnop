@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * @param {import("../../layar/src/layar.d.ts").PaneContext<
+ * @param {import("../../src/layar/layar.d.ts").PaneContext<
  *   { service: string; up: boolean; rps: number },
  *   Record<string, unknown>,
  *   { index?: number; showTick?: boolean }

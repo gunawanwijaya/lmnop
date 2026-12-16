@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
-import { da, OPEN_TAG } from "../davis/src/da.js";
 import { beginFragment } from "../scripts/sync-readme.mjs";
+import { da, OPEN_TAG } from "../src/davis/da/da.js";
 import { cdpModule, flushBenchTables, recordReport, sleep, withBrowser } from "./_lib.test.mjs";
 
-/** @param {{ da: typeof import("../davis/src/da.js").da, vis: any }} deps */
+/** @param {{ da: typeof import("../src/davis/da/da.js").da, vis: any }} deps */
 function visBrowserStress({ da, vis }) {
   /** @param {number} ms */
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -227,7 +227,7 @@ test("davis (bench)", async (t) => {
     const pages = {
       "/__stress.html": '<!doctype html><meta charset="utf-8"><div id="stage"></div>',
       "/__cdp/davis-stress.mjs": cdpModule(visBrowserStress, {
-        "/davis/src/davis.js": ["da", "vis"],
+        "/src/davis/davis.js": ["da", "vis"],
       }),
     };
 

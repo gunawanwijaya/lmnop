@@ -1,12 +1,12 @@
 // @ts-check
 
-import { lmn } from "../../src/dom.js";
-import { features as hintsFeatures } from "../../src/hints.js";
+import { features as hintsFeatures } from "../../lmn/hints.js";
+import { lmn } from "../../lmn/lmn.js";
 import {
   frame as loopFrame,
   inspect as loopInspect,
   pressure as loopPressure,
-} from "../../src/loop.js";
+} from "../../op/loop.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
 export const QUOTA_TAG = Symbol.for("davis.quota");
@@ -59,8 +59,8 @@ const FRAME_RING = 64;
  *   windowX?: number,
  *   domainX?: readonly [number, number],
  *   domainY?: readonly [number, number],
- *   projection?: import("./davis.d.ts").GeoProjection,
- *   underlay?: (ctx: CanvasRenderingContext2D, view: import("./davis.d.ts").GeoUnderlayView) => void,
+ *   projection?: import("../davis.d.ts").GeoProjection,
+ *   underlay?: (ctx: CanvasRenderingContext2D, view: import("../davis.d.ts").GeoUnderlayView) => void,
  *   chrome?: boolean,
  *   interactive?: boolean,
  *   stopPropagation?: boolean,

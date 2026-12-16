@@ -1,5 +1,5 @@
 // @ts-check
-import { frame } from "./loop.js";
+import { frame } from "../op/loop.js";
 
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 

@@ -1,5 +1,5 @@
 // @ts-check
-import { op } from "../../src/op.js";
+import { op } from "../../op/op.js";
 import {
   batchToRows,
   clampI32,
@@ -21,9 +21,9 @@ import {
   Q_VIS_CHARTS_MOUNTED,
   Q_VIS_POINTS_RETAINED,
   QUOTA_TAG,
-} from "./da-col.js";
-import { validate } from "./da-expr.js";
-import { buildExecutionGraph } from "./da-ops.js";
+} from "./col.js";
+import { validate } from "./expr.js";
+import { buildExecutionGraph } from "./ops.js";
 
 export { FRAME_TAG, OPEN_TAG, QUOTA_TAG, validate };
 
@@ -62,7 +62,7 @@ function quota(limits) {
 
 /**
  * Return a JSON-safe camelCase snapshot of global `da` + `vis` quota telemetry.
- * @returns {import("./davis.d.ts").DaSnapshot}
+ * @returns {import("../davis.d.ts").DaSnapshot}
  */
 function inspect() {
   const { atomics, sharedMemory } = ensureQuotaLedger();
@@ -208,7 +208,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
     spec,
     report,
 
-    /** @returns {import("./davis.d.ts").PlanSnapshot} */
+    /** @returns {import("../davis.d.ts").PlanSnapshot} */
     inspect() {
       return Object.freeze({ activeRuns, emittedBatches, emittedRows, emittedFrames });
     },

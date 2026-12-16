@@ -9,7 +9,7 @@ import {
   readAsNumber,
   toFixedBigInt,
   UNSAFE_KEYS,
-} from "./da-col.js";
+} from "./col.js";
 
 const MAX_EXPR_DEPTH = 64;
 
@@ -462,9 +462,9 @@ export function validate(planTextOrObj) {
 /**
  * Evaluate a zero-`eval` prefix `Expr` over a `DaBatch` into a fresh `DaCol`.
  * @param {any} expr
- * @param {import("./da-col.js").DaBatch} batch
+ * @param {import("./col.js").DaBatch} batch
  * @param {Record<string, any>} params
- * @returns {import("./da-col.js").DaCol}
+ * @returns {import("./col.js").DaCol}
  */
 export function evalExpr(expr, batch, params) {
   const n = batch.rows;

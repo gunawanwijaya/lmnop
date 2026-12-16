@@ -17,8 +17,8 @@ Zero-dependency, zero-VDOM DOM/SVG construction (`lmn`), scoped async/reactive s
 | Suite & Manual                                    | Subpaths                            | Kernel Imports (`X01`)                             | Brotli Q11 (Actual / Budget)                                                                      | V8 Coverage Gate (Actual)                                  |
 | :------------------------------------------------ | :---------------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
 | **Kernel (`src/`)** _(this doc)_                  | `lmnop`, `dom`, `op`, `ssr`, `a11y` | `0` external (`dom`/`ssr` -> `./lmn.js`)           | **`12.07 KB`** / `<= 16.35 KB` (`dom 4.59`, `op 2.25`, `hints 0.65`, `loop 1.26`, `gesture 2.35`) | `>= 95%` (**`100.0%`** Node · **`100.0%`** CDP)            |
-| **Spatial Stage ([`layar/`](./layar/README.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.82 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.94`)                                            | `>= 95%` (**`100.0%`** `lay` CDP · **`100.0%`** `ar` Node) |
-| **Data & Vis ([`davis/`](./davis/README.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.93 KB`** / `<= 114.00 KB` (`da 11.43`, `vis 18.44`)                                         | `>= 95%` (**`100.0%`** `da` · **`100.0%`** `vis`)          |
+| **Spatial Stage ([`layar/`](./docs/layar.md))** | `layar`, `lay`, `ar`                | `lay` -> `dom` + `op` + `a11y` · `ar` -> `op` only | **`10.82 KB`** / `<= 13.20 KB` (`lay 9.18`, `ar 1.94`)                                            | `>= 95%` (**`100.0%`** `lay` CDP · **`100.0%`** `ar` Node) |
+| **Data & Vis ([`davis/`](./docs/davis.md))**    | `davis`, `da`, `vis`                | `da` -> `op` only · `vis` -> `dom` + `a11y`        | **`28.93 KB`** / `<= 114.00 KB` (`da 11.43`, `vis 18.44`)                                         | `>= 95%` (**`100.0%`** `da` · **`100.0%`** `vis`)          |
 
 - **1:1 deterministic parity:** Flat 1:1 HTML/SVG attributes, strict `source` validation (`TypeError` on invalid sources), strict 1:1 child array index parity (`console.warn` + empty `TextNode` on invalid array entries), and host-preserving `[data-lmn]` slot mounting.
 - **Full standalone & animated SVG support:** First-class HTML, Custom Elements, SVG, SMIL animation primitives (`<animate>`, `<animateTransform>`, `<animateMotion>`), and chart filter primitives (`<feGaussianBlur>`, `<feDropShadow>`, `<feMerge>`).
@@ -242,7 +242,7 @@ lmn("#card-42", {
 
 ## Exported Kernel API Contract (`1:1` with `src/lmnop.d.ts`)
 
-_(Layer-2 API contracts live in [`layar/README.md`](./layar/README.md) and [`davis/README.md`](./davis/README.md).)_
+_(Layer-2 API contracts live in [`layar/README.md`](./docs/layar.md) and [`davis/README.md`](./docs/davis.md).)_
 
 <!-- doc-definitions-lmnop.md -->
 | Symbol                                                                                | Kind        | Signature                                                                                                                                                                                                                                       | Description                                                                                                                   |
@@ -420,8 +420,8 @@ gesture(el, handlers, opts?) => () => void
 
 ## Layer-2 Suites: `layar` & `davis`
 
-- **[`layar/README.md`](./layar/README.md)** — Synchronous spatial screen stage (`lmnop/lay`: `<lay-ar>`, `lanes: true` progressive CSS masonry, `morph()`, `refresh()`, `kill()`, `inspect()`), scoped base stylesheet (`lmnop/layar.css` in `@layer lmnop`), zero-DOM attention-aware scheduler (`lmnop/ar`: `ar.limit()`, `ar.inspect()`, `AsyncIterable` streaming), and zero-import extensions (`extensions/layar/url.js`, `heartbeat-pill.js`, `chart-line.js`).
-- **[`davis/README.md`](./davis/README.md)** — Streaming columnar DAG data engine (`lmnop/da`: `fixed:0..18` decimal math, `window`/`groupBy`/`join`/`mux`, `da.geo()`, point-quota backpressure), multi-tier SVG/Canvas visual governor (`lmnop/vis`: `<da-vis>` 9-mode renderer, LRU interactive tiering, `8 ms` frame budget), scoped theme stylesheet (`lmnop/davis.css` with `light-dark()` tokens in `@layer lmnop`), and dangling adapters (`extensions/davis/{csv,sse,geo,lgtm,media,rum}.js`).
+- **[`layar/README.md`](./docs/layar.md)** — Synchronous spatial screen stage (`lmnop/lay`: `<lay-ar>`, `lanes: true` progressive CSS masonry, `morph()`, `refresh()`, `kill()`, `inspect()`), scoped base stylesheet (`lmnop/layar.css` in `@layer lmnop`), zero-DOM attention-aware scheduler (`lmnop/ar`: `ar.limit()`, `ar.inspect()`, `AsyncIterable` streaming), and zero-import extensions (`extensions/layar/url.js`, `heartbeat-pill.js`, `chart-line.js`).
+- **[`davis/README.md`](./docs/davis.md)** — Streaming columnar DAG data engine (`lmnop/da`: `fixed:0..18` decimal math, `window`/`groupBy`/`join`/`mux`, `da.geo()`, point-quota backpressure), multi-tier SVG/Canvas visual governor (`lmnop/vis`: `<da-vis>` 9-mode renderer, LRU interactive tiering, `8 ms` frame budget), scoped theme stylesheet (`lmnop/davis.css` with `light-dark()` tokens in `@layer lmnop`), and dangling adapters (`extensions/davis/{csv,sse,geo,lgtm,media,rum}.js`).
 
 ---
 

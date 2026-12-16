@@ -11,9 +11,9 @@ import {
   reclaimGlobalHeadroom,
   SELF_MAX_POINTS,
   SELF_TAG,
-} from "./vis-gov.js";
+} from "./gov.js";
 
-/** @param {unknown} v @returns {v is import("./vis-gov.js").VisFrame} */
+/** @param {unknown} v @returns {v is import("./gov.js").VisFrame} */
 export function isVisFrame(v) {
   if (!v || typeof v !== "object") return false;
   const f = /** @type {any} */ (v);
@@ -27,9 +27,9 @@ export function isVisFrame(v) {
 
 /**
  * Infer visual encoding strictly from a `VisFrame`'s rank and X-monotonicity.
- * @param {import("./vis-gov.js").VisFrame} frame
+ * @param {import("./gov.js").VisFrame} frame
  * @param {readonly string[] | undefined} [optLabels]
- * @returns {Exclude<import("./vis-gov.js").VisMode, "auto">}
+ * @returns {Exclude<import("./gov.js").VisMode, "auto">}
  */
 export function infer(frame, optLabels) {
   if (frame.kind === "grid") return "grid";
@@ -134,9 +134,9 @@ export function bisectNearest(xs, originX, len, targetX) {
  * Create a pure planar Float32Array store + hierarchical `bucketSpan` compactor for a chart.
  * @param {{
  *   id: number,
- *   getTier: () => import("./vis-gov.js").VisTier,
- *   getMode: () => Exclude<import("./vis-gov.js").VisMode, "auto">,
- *   setMode: (next: Exclude<import("./vis-gov.js").VisMode, "auto">) => void,
+ *   getTier: () => import("./gov.js").VisTier,
+ *   getMode: () => Exclude<import("./gov.js").VisMode, "auto">,
+ *   setMode: (next: Exclude<import("./gov.js").VisMode, "auto">) => void,
  *   getLabels: () => readonly string[],
  *   setLabels: (next: readonly string[]) => void,
  *   isDead: () => boolean,
@@ -327,7 +327,7 @@ export function createChartStore(hooks) {
     stageMaxVal = Number.NEGATIVE_INFINITY;
   };
 
-  /** @param {import("./vis-gov.js").VisFrame} frame */
+  /** @param {import("./gov.js").VisFrame} frame */
   const ingest = (frame) => {
     if (hooks.isDead()) {
       frame?.release?.();

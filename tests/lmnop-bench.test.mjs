@@ -4,7 +4,8 @@ import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import { beginFragment, writeFragment } from "../scripts/sync-readme.mjs";
-import { op, ssr } from "../src/lmnop.js";
+import { ssr } from "../src/lmn/ssr.js";
+import { op } from "../src/op/op.js";
 import {
   cdpModule,
   flush,
@@ -965,7 +966,7 @@ test("lmnop (bench)", async (t) => {
         await op(
           { key: "bench-comp-deep", state: { v: 0 } },
           async ({ state, computed, bind, abort }) => {
-            /** @type {import("../src/op.d.ts").ComputedSignal<number>} */
+            /** @type {import("../src/op/op.d.ts").ComputedSignal<number>} */
             let cur = computed(() => state.v + 1);
             for (let i = 1; i < depth; i += 1) {
               const prev = cur;

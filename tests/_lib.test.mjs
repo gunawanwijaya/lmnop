@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { renderMarkdownTable, syncFileMarkers, writeFragment } from "../scripts/sync-readme.mjs";
-import { op } from "../src/op.js";
+import { op } from "../src/op/op.js";
 
 export const ON_REFRESH = Symbol.for("layar.onRefresh");
 

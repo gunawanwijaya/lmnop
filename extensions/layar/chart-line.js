@@ -5,7 +5,7 @@ const PAD = 16;
 let chartUid = 0;
 
 /**
- * @param {import("../../layar/src/layar.d.ts").PaneContext<
+ * @param {import("../../src/layar/layar.d.ts").PaneContext<
  *   {
  *     title: string;
  *     unit?: string;

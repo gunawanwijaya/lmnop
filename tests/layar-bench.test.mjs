@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import urlExt from "../extensions/layar/url.js";
-import { ar } from "../layar/src/ar.js";
 import { beginFragment } from "../scripts/sync-readme.mjs";
-import { op } from "../src/op.js";
+import { ar } from "../src/layar/ar/ar.js";
+import { op } from "../src/op/op.js";
 import {
   arHarness,
   cdpModule,
@@ -42,9 +42,9 @@ async function benchMedian(fn) {
   return samples[3];
 }
 
-/** @param {typeof import("../layar/src/layar.js")} deps */
+/** @param {typeof import("../src/layar/layar.js")} deps */
 function layBrowserBench({ ar, lay }) {
-  /** @type {import("../layar/src/layar.d.ts").Stage<any> | null} */
+  /** @type {import("../src/layar/layar.d.ts").Stage<any> | null} */
   let activeStage = null;
 
   const getApp = () => {
@@ -66,11 +66,11 @@ function layBrowserBench({ ar, lay }) {
 
     /** @param {number} count */
     async mountStage(count) {
-      /** @type {Record<string, import("../layar/src/layar.d.ts").PaneSpec>} */
+      /** @type {Record<string, import("../src/layar/layar.d.ts").PaneSpec>} */
       const panes = {};
-      /** @type {import("../layar/src/layar.d.ts").ViewSpec} */
+      /** @type {import("../src/layar/layar.d.ts").ViewSpec} */
       const full = {};
-      /** @type {import("../layar/src/layar.d.ts").ViewSpec} */
+      /** @type {import("../src/layar/layar.d.ts").ViewSpec} */
       const half = {};
       const halfLimit = Math.floor(count / 2);
 
@@ -337,7 +337,7 @@ test("layar (bench)", async (t) => {
     beginFragment("bench-layar-lay.md");
     const pages = {
       "/lay-bench.html": '<!doctype html><html><body><div id="app"></div></body></html>',
-      "/__cdp/lay-bench.mjs": cdpModule(layBrowserBench, { "/layar/src/layar.js": ["ar", "lay"] }),
+      "/__cdp/lay-bench.mjs": cdpModule(layBrowserBench, { "/src/layar/layar.js": ["ar", "lay"] }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {

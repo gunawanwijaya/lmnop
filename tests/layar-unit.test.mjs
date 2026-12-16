@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import urlExt from "../extensions/layar/url.js";
-import { ar } from "../layar/src/ar.js";
-import { op } from "../src/op.js";
+import { ar } from "../src/layar/ar/ar.js";
+import { op } from "../src/op/op.js";
 import { arHarness, cdpModule, runCdpUnits, sleep, withBrowser } from "./_lib.test.mjs";
 
-/** @param {typeof import("../layar/src/layar.js")} deps */
+/** @param {typeof import("../src/layar/layar.js")} deps */
 function layBrowserUnit({ ar, lay }) {
   /**
    * @param {unknown} a
@@ -176,7 +176,7 @@ function layBrowserUnit({ ar, lay }) {
           ],
           pill: [
             (
-              /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+              /** @type {import("../src/layar/layar.d.ts").PaneContext} */ {
                 bind,
                 computed,
                 scope,
@@ -588,7 +588,7 @@ function layBrowserUnit({ ar, lay }) {
       box.style.width = "800px";
       box.style.height = "600px";
 
-      /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */
+      /** @type {import("../src/layar/layar.d.ts").PaneContext | null} */
       let capturedCtx = null;
 
       const stage = lay({
@@ -652,7 +652,7 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(samePane, true, "splitting pane with itself throws TypeError");
 
       // Runtime ctx.split("left", ...) dynamically mounts & splits + re-docks existing leaf
-      /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.split(
+      /** @type {import("../src/layar/layar.d.ts").PaneContext | null} */ (capturedCtx)?.split(
         "left",
         "extra",
         0.4,
@@ -750,7 +750,7 @@ function layBrowserUnit({ ar, lay }) {
         "boundary pane cannot expand further right",
       );
       assertEq(
-        /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.expand(
+        /** @type {import("../src/layar/layar.d.ts").PaneContext | null} */ (capturedCtx)?.expand(
           "left",
         ),
         false,
@@ -786,7 +786,7 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(stage.swap("left", "missing"), false, "swap with missing pane returns false");
       assertEq(stage.swap("left", "right"), true, "stage.swap exchanges two tiled leaves");
       assertEq(
-        /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.swap(
+        /** @type {import("../src/layar/layar.d.ts").PaneContext | null} */ (capturedCtx)?.swap(
           "right",
         ),
         true,
@@ -816,7 +816,7 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(stage.dataset.zoomed, "left", "root marks data-zoomed");
       assertEq(stage.zoom("missing"), "left", "zooming unknown pane keeps current zoom");
       assertEq(
-        /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.zoom(),
+        /** @type {import("../src/layar/layar.d.ts").PaneContext | null} */ (capturedCtx)?.zoom(),
         null,
         "ctx.zoom toggles off zoom",
       );
@@ -833,7 +833,7 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(typeof rightFocus, "string", "focus right from left finds neighbor");
       assertEq(
         typeof (
-          /** @type {import("../layar/src/layar.d.ts").PaneContext | null} */ (capturedCtx)?.focus(
+          /** @type {import("../src/layar/layar.d.ts").PaneContext | null} */ (capturedCtx)?.focus(
             "right",
           )
         ),
@@ -1916,7 +1916,7 @@ test("layar (unit)", async (t) => {
         qAc1.abort();
         ar.limit(prevLimit);
         // Cover pressureScale under loop.pressure(2) & loop.pressure(3) + refresh after abort (L13, L410)
-        const { loop } = await import("../src/loop.js");
+        const { loop } = await import("../src/op/loop.js");
         for (const lv of /** @type {const} */ ([2, 3])) {
           loop.pressure(lv);
           const pAc = new AbortController();
@@ -1937,11 +1937,11 @@ test("layar (unit)", async (t) => {
     const pages = {
       "/lay.html":
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><style id="dyn"></style></head><body><div id="app"></div></body></html>',
-      "/__cdp/lay.mjs": cdpModule(layBrowserUnit, { "/layar/src/layar.js": ["ar", "lay"] }),
+      "/__cdp/lay.mjs": cdpModule(layBrowserUnit, { "/src/layar/layar.js": ["ar", "lay"] }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
-      const tab = await openTab("/lay.html", { coverageInclude: /^\/layar\/src\/lay\.js$/ });
+      const tab = await openTab("/lay.html", { coverageInclude: /^\/src\/layar\/lay\/lay\.js$/ });
       await runCdpUnits(t, tab, "/__cdp/lay.mjs", [
         [
           "negative: empty sources, non-object source, empty refresh & kill guards",
@@ -1970,11 +1970,11 @@ test("layar (unit)", async (t) => {
       ]);
 
       const cov = await tab.closeTab();
-      const stats = cov["layar/src/lay.js"];
-      assert.ok(stats, "Expected V8 coverage entry for layar/src/lay.js");
+      const stats = cov["src/layar/lay/lay.js"];
+      assert.ok(stats, "Expected V8 coverage entry for src/layar/lay/lay.js");
       assert.ok(
         stats.linePct >= 100 && stats.funcPct >= 100 && stats.branchPct >= 91,
-        `layar/src/lay.js coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
+        `src/layar/lay/lay.js coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
       );
     });
   });

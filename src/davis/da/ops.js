@@ -19,8 +19,8 @@ import {
   rowsToBatch,
   toFixedBigInt,
   UNSAFE_KEYS,
-} from "./da-col.js";
-import { evalExpr } from "./da-expr.js";
+} from "./col.js";
+import { evalExpr } from "./expr.js";
 
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -31,11 +31,11 @@ const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Da
  * @param {number} start
  * @param {number} end
  * @param {Record<string, string> | undefined} schema
- * @returns {import("./da-col.js").DaBatch}
+ * @returns {import("./col.js").DaBatch}
  */
 function sliceColumnarBatch(table, keys, start, end, schema) {
   const n = end - start;
-  /** @type {Record<string, import("./da-col.js").DaCol>} */
+  /** @type {Record<string, import("./col.js").DaCol>} */
   const cols = Object.create(null);
 
   for (let kIdx = 0; kIdx < keys.length; kIdx += 1) {
@@ -476,7 +476,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const upstream = resolveStream(node.from);
       return {
         async *[Symbol.asyncIterator]() {
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
             if (ctx.signal.aborted) break;
@@ -497,10 +497,10 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const upstream = resolveStream(node.from);
       return {
         async *[Symbol.asyncIterator]() {
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
-            /** @type {Record<string, import("./da-col.js").DaCol>} */
+            /** @type {Record<string, import("./col.js").DaCol>} */
             const cols = Object.create(null);
             for (const c of node.cols) {
               if (!UNSAFE_KEYS.has(c) && batch.cols[c]) cols[c] = batch.cols[c];
@@ -515,10 +515,10 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const upstream = resolveStream(node.from);
       return {
         async *[Symbol.asyncIterator]() {
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
-            /** @type {Record<string, import("./da-col.js").DaCol>} */
+            /** @type {Record<string, import("./col.js").DaCol>} */
             const nextCols = Object.assign(Object.create(null), batch.cols);
             const working = { rows: batch.rows, cols: nextCols };
             for (const [colName, exprSpec] of Object.entries(node.cols)) {
@@ -536,7 +536,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const upstream = resolveStream(node.from);
       return {
         async *[Symbol.asyncIterator]() {
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
             const checkCols = node.cols ?? Object.keys(batch.cols);
@@ -568,10 +568,10 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
           /** @type {Record<string, { n: number, sum: number }>} */
           const running = Object.create(null);
 
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
-            /** @type {Record<string, import("./da-col.js").DaCol>} */
+            /** @type {Record<string, import("./col.js").DaCol>} */
             const cols = Object.create(null);
             for (const [k, src] of Object.entries(batch.cols)) {
               const isFloat = src.data instanceof Float64Array || src.data instanceof Float32Array;
@@ -627,7 +627,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
           const rings = Object.create(null);
           let seen = 0;
 
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
             /** @type {number[]} */
@@ -739,7 +739,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
         return { keyVals, states };
       };
 
-      /** @param {{ keyVals: unknown[], states: Record<string, any> }} entry @param {import("./da-col.js").DaBatch} batch @param {number} r */
+      /** @param {{ keyVals: unknown[], states: Record<string, any> }} entry @param {import("./col.js").DaBatch} batch @param {number} r */
       const stepEntry = (entry, batch, r) => {
         for (const [outName, [, ref]] of aggs) {
           const st = entry.states[outName];
@@ -826,7 +826,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             /** @type {Array<{ keyVals: unknown[], states: Record<string, any> }>} */
             let ready = [];
 
-            for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+            for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
               upstream
             )) {
               for (let r = 0; r < batch.rows; r += 1) {
@@ -857,7 +857,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
 
           /** @type {Map<string, { keyVals: unknown[], states: Record<string, any> }>} */
           const groups = new Map();
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
             for (let r = 0; r < batch.rows; r += 1) {
@@ -891,11 +891,11 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
       const desc = node.dir === "desc";
       return {
         async *[Symbol.asyncIterator]() {
-          /** @type {import("./da-col.js").DaBatch[]} */
+          /** @type {import("./col.js").DaBatch[]} */
           const batches = [];
           let totalRows = 0;
           const maxRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
             if (totalRows + batch.rows > maxRows) {
@@ -909,7 +909,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
           if (totalRows === 0) return;
 
           // Merge batches column-wise (zero row objects)
-          /** @type {Record<string, import("./da-col.js").DaCol>} */
+          /** @type {Record<string, import("./col.js").DaCol>} */
           const mergedCols = Object.create(null);
           const colNames = Object.keys(batches[0].cols);
           for (let c = 0; c < colNames.length; c += 1) {
@@ -985,7 +985,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
           const rightRows = [];
           /** @type {Record<string, string>} */
           const rightSchema = Object.create(null);
-          for await (const rBatch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const rBatch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             rightStream
           )) {
             if (ctx.signal.aborted) return;
@@ -1023,7 +1023,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             bucket.push(rr);
           }
 
-          for await (const lBatch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const lBatch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             leftStream
           )) {
             if (ctx.signal.aborted) return;
@@ -1142,7 +1142,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
         const inflightReleases = new Set();
 
         try {
-          for await (const batch of /** @type {AsyncIterable<import("./da-col.js").DaBatch>} */ (
+          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
             upstream
           )) {
             if (ctx.signal.aborted) break;
@@ -1214,7 +1214,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             };
             inflightReleases.add(release);
 
-            yield/** @type {import("./da-col.js").VisFrame} */ ({
+            yield/** @type {import("./col.js").VisFrame} */ ({
               [FRAME_TAG]: true,
               kind,
               shape: kind === "cols" ? [D, N] : [N, D],

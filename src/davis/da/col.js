@@ -371,7 +371,7 @@ export function frameFromArrays(colsOrRows, opts = {}) {
  * into a planar origin-anchored `Frame` (`kind: "geo"`, shape `[5, N]` = `[lon, lat, value, geomKind, featId]`).
  * `geomKind`: `1` = Point, `2` = LineString, `3` = Polygon; `NaN` rows delimit rings and multi-geometries.
  * @param {any} geojson
- * @param {import("./davis.d.ts").GeoOptions} [opts]
+ * @param {import("../davis.d.ts").GeoOptions} [opts]
  * @returns {VisFrame}
  */
 export function frameFromGeoJson(geojson, opts = {}) {

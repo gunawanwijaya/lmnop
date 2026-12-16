@@ -1,5 +1,5 @@
 // @ts-check
-import { isPlainMap } from "./lmn.js";
+import { isPlainMap } from "./_shared.js";
 
 const MAX_MARKUP_CACHE = 500;
 const VOID_TAGS = new Set(

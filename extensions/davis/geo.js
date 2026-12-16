@@ -161,7 +161,7 @@ export default { normalizeGeoStream, formatTileUrl, syncMapCamera };
  *   attribution?: string,
  *   signal?: AbortSignal,
  * }} [options]
- * @returns {(ctx: CanvasRenderingContext2D, view: import("../../davis/src/davis.d.ts").GeoUnderlayView) => void}
+ * @returns {(ctx: CanvasRenderingContext2D, view: import("../../src/davis/davis.d.ts").GeoUnderlayView) => void}
  */
 export function createTileUnderlay(options = {}) {
   const urlSpec = options.url ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png";

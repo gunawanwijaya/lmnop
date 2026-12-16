@@ -1,10 +1,10 @@
 // @ts-check
 
-import { lmn } from "../../src/dom.js";
-import { gesture } from "../../src/gesture.js";
-import { features as hintsFeatures } from "../../src/hints.js";
-import { frame as loopFrame, pressure as loopPressure, watch } from "../../src/loop.js";
-import { op } from "../../src/op.js";
+import { gesture } from "../../lmn/gesture.js";
+import { features as hintsFeatures } from "../../lmn/hints.js";
+import { lmn } from "../../lmn/lmn.js";
+import { frame as loopFrame, pressure as loopPressure, watch } from "../../op/loop.js";
+import { op } from "../../op/op.js";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SPLIT_DIRS = new Set(["left", "right", "up", "down"]);
@@ -37,7 +37,7 @@ const ICON_PATHS = {
 /** @type {Map<string, SVGSVGElement>} */
 const iconCache = new Map();
 
-/** @param {unknown} v @returns {v is import("./layar.d.ts").StageSpec} */
+/** @param {unknown} v @returns {v is import("../layar.d.ts").StageSpec} */
 const isStageSpec = (v) => typeof v === "object" && v !== null && "views" in v && "panes" in v;
 
 /** @param {Record<string, any> | undefined} src */
@@ -72,14 +72,14 @@ function cloneSeedState(src) {
 /**
  * Create a scoped `bind` helper bound to `signal`.
  * @param {AbortSignal} signal
- * @returns {import("../../src/lmnop.d.ts").BindFn}
+ * @returns {import("../../lmnop.d.ts").BindFn}
  */
 function makeScopedBind(signal) {
-  return /** @type {import("../../src/lmnop.d.ts").BindFn} */ (
+  return /** @type {import("../../lmnop.d.ts").BindFn} */ (
     (
       /** @type {() => any} */ g,
       /** @type {any} */ a,
-      /** @type {import("../../src/lmnop.d.ts").OpBindOptions | undefined} */ o,
+      /** @type {import("../../lmnop.d.ts").OpBindOptions | undefined} */ o,
     ) => {
       if (typeof a === "function") {
         const sig = o?.signal ? AbortSignal.any([signal, o.signal]) : signal;
@@ -99,7 +99,7 @@ function makeScopedComputed(signal) {
   /**
    * @template TVal
    * @param {() => TVal} g
-   * @param {import("../../src/lmnop.d.ts").OpSignalOptions} [o]
+   * @param {import("../../lmnop.d.ts").OpSignalOptions} [o]
    */
   return (g, o) => {
     const sig = o?.signal ? AbortSignal.any([signal, o.signal]) : signal;
@@ -109,14 +109,14 @@ function makeScopedComputed(signal) {
 
 /**
  * Synchronously merge one or more `StageSpec` overlays left-to-right.
- * @param {ReadonlyArray<import("./layar.d.ts").StageSpec>} list
- * @returns {import("./layar.d.ts").StageSpec}
+ * @param {ReadonlyArray<import("../layar.d.ts").StageSpec>} list
+ * @returns {import("../layar.d.ts").StageSpec}
  */
 function mergeSpecs(list) {
   if (list.length === 0) {
     throw new TypeError("lay(sources): at least one StageSpec is required");
   }
-  /** @type {import("./layar.d.ts").StageSpec} */
+  /** @type {import("../layar.d.ts").StageSpec} */
   const merged = { views: {}, panes: {} };
   for (let i = 0; i < list.length; i += 1) {
     const spec = list[i];
@@ -295,7 +295,7 @@ function findOwnerSplit(node, paneId) {
  * @param {SplitNode} node
  * @param {string} anchor
  * @param {string} id
- * @param {import("./layar.d.ts").SplitDir} dir
+ * @param {import("../layar.d.ts").SplitDir} dir
  * @param {number} defRatio
  * @param {number} min
  * @param {string} key
@@ -371,7 +371,7 @@ function swapSplitLeaves(node, a, b) {
  * @param {SplitNode} node
  * @param {(s: Extract<SplitNode, { kind: "split" }>) => number} readRatio
  * @param {(s: Extract<SplitNode, { kind: "split" }>) => { side: "a" | "b", size: string } | null} readFixed
- * @returns {import("./layar.d.ts").SerializedSplitNode}
+ * @returns {import("../layar.d.ts").SerializedSplitNode}
  */
 function encodeSplitTree(node, readRatio, readFixed) {
   if (node.kind === "leaf") return node.id;
@@ -393,7 +393,7 @@ function encodeSplitTree(node, readRatio, readFixed) {
  * Validate and decode a serialized split tuple into a SplitNode.
  * @param {unknown} raw
  * @param {string} viewName
- * @param {import("./layar.d.ts").ViewSpec} viewDef
+ * @param {import("../layar.d.ts").ViewSpec} viewDef
  * @param {string} path
  * @returns {SplitNode | null}
  */
@@ -468,7 +468,7 @@ function setTreeRatios(node, ratios, ratio, readFixed) {
  * Promote `paneId` across the nearest adjacent perpendicular split in `dir`; returns `[tree, moved]`.
  * @param {SplitNode} node
  * @param {string} paneId
- * @param {import("./layar.d.ts").SplitDir} dir
+ * @param {import("../layar.d.ts").SplitDir} dir
  * @returns {[SplitNode, boolean]}
  */
 function expandSplitLeaf(node, paneId, dir) {
@@ -494,12 +494,12 @@ function expandSplitLeaf(node, paneId, dir) {
 
 /**
  * @template {Record<string, any>} [TScope=Record<string, any>]
- * @param {import("./layar.d.ts").StageSpec | ReadonlyArray<import("./layar.d.ts").StageSpec>} sources
- * @param {import("./layar.d.ts").StageWiring<TScope>} [wiring]
- * @param {import("./layar.d.ts").StageOptions<TScope> & {
- *   _parentScope?: import("../../src/lmnop.d.ts").Stateful<TScope>
+ * @param {import("../layar.d.ts").StageSpec | ReadonlyArray<import("../layar.d.ts").StageSpec>} sources
+ * @param {import("../layar.d.ts").StageWiring<TScope>} [wiring]
+ * @param {import("../layar.d.ts").StageOptions<TScope> & {
+ *   _parentScope?: import("../../lmnop.d.ts").Stateful<TScope>
  * }} [options]
- * @returns {import("./layar.d.ts").Stage<TScope>}
+ * @returns {import("../layar.d.ts").Stage<TScope>}
  */
 export function lay(sources, wiring = {}, options = {}) {
   lmn.define("lay-ar");
@@ -517,7 +517,7 @@ export function lay(sources, wiring = {}, options = {}) {
     }
   }
 
-  const root = /** @type {import("./layar.d.ts").Stage<TScope> & { _teardown?: () => void }} */ (
+  const root = /** @type {import("../layar.d.ts").Stage<TScope> & { _teardown?: () => void }} */ (
     /** @type {unknown} */ (document.createElement("lay-ar"))
   );
 
@@ -546,10 +546,10 @@ export function lay(sources, wiring = {}, options = {}) {
    *   ctrl: AbortController,
    *   host: HTMLElement,
    *   mountRef: unknown,
-   *   viewProxy: import("../../src/lmnop.d.ts").Stateful<import("./layar.d.ts").PanePlacement>,
+   *   viewProxy: import("../../lmnop.d.ts").Stateful<import("../layar.d.ts").PanePlacement>,
    *   visible: boolean,
-   *   visState: import("../../src/lmnop.d.ts").Stateful<{ v: boolean }> | null,
-   *   statusBag: import("../../src/lmnop.d.ts").Stateful<import("./layar.d.ts").JobStatus> | null,
+   *   visState: import("../../lmnop.d.ts").Stateful<{ v: boolean }> | null,
+   *   statusBag: import("../../lmnop.d.ts").Stateful<import("../layar.d.ts").JobStatus> | null,
    *   killed: boolean,
    *   killReason: string | null,
    *   refreshers: Set<() => Promise<void>> | null,
@@ -584,9 +584,9 @@ export function lay(sources, wiring = {}, options = {}) {
   const leafRects = new Map();
   /** @type {string | null} */
   let zoomedPane = null;
-  /** @type {import("./layar.d.ts").LayoutSnapshot[]} */
+  /** @type {import("../layar.d.ts").LayoutSnapshot[]} */
   const undoStack = [];
-  /** @type {import("./layar.d.ts").LayoutSnapshot[]} */
+  /** @type {import("../layar.d.ts").LayoutSnapshot[]} */
   const redoStack = [];
   let historyLocked = false;
   let layoutQueued = false;
@@ -686,11 +686,11 @@ export function lay(sources, wiring = {}, options = {}) {
   /**
    * Build initial binary split tree for `viewName` if any pane in `viewDef` declares `split`.
    * @param {string} viewName
-   * @param {import("./layar.d.ts").ViewSpec} viewDef
+   * @param {import("../layar.d.ts").ViewSpec} viewDef
    * @returns {SplitNode | null}
    */
   const buildDeclarativeTree = (viewName, viewDef) => {
-    const entries = /** @type {Array<[string, import("./layar.d.ts").PanePlacement]>} */ (
+    const entries = /** @type {Array<[string, import("../layar.d.ts").PanePlacement]>} */ (
       Object.entries(viewDef).filter(([k, v]) => !UNSAFE_KEYS.has(k) && v !== undefined)
     ).sort((a, b) => (a[1].index ?? 9999) - (b[1].index ?? 9999));
 
@@ -706,7 +706,7 @@ export function lay(sources, wiring = {}, options = {}) {
       const [id, p] = entries[i];
       const dir =
         typeof p.split === "string" && SPLIT_DIRS.has(p.split)
-          ? /** @type {import("./layar.d.ts").SplitDir} */ (p.split)
+          ? /** @type {import("../layar.d.ts").SplitDir} */ (p.split)
           : "right";
       const anchor = typeof p.of === "string" ? p.of : lastId;
       const key = `${viewName}:${anchor}:${id}:${dir}`;
@@ -983,7 +983,7 @@ export function lay(sources, wiring = {}, options = {}) {
    * Imperatively split `targetId` in `dir` to dock `paneId` at `ratio`.
    * @param {string} targetId
    * @param {string} paneId
-   * @param {import("./layar.d.ts").SplitDir} dir
+   * @param {import("../layar.d.ts").SplitDir} dir
    * @param {number | string} [ratio]
    */
   const splitPane = (targetId, paneId, dir, ratio) => {
@@ -1048,7 +1048,7 @@ export function lay(sources, wiring = {}, options = {}) {
   /**
    * Promote `paneId` into adjacent space in `dir` by rotating the nearest perpendicular split.
    * @param {string} paneId
-   * @param {import("./layar.d.ts").SplitDir} dir
+   * @param {import("../layar.d.ts").SplitDir} dir
    * @returns {boolean}
    */
   const expandPane = (paneId, dir) => {
@@ -1123,7 +1123,7 @@ export function lay(sources, wiring = {}, options = {}) {
     if (!dropGhost)
       dropGhost = /** @type {HTMLDivElement} */ (lmn("div", { class: "lay-drop-ghost" }));
     if (!dropGhost.parentElement) root.append(dropGhost);
-    /** @type {import("./layar.d.ts").HitTestResult | null} */
+    /** @type {import("../layar.d.ts").HitTestResult | null} */
     let lastHit = null;
     const dragCtrl = new AbortController();
     const onAbort = () => {
@@ -1228,7 +1228,7 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /**
    * Move focus to the nearest adjacent tiled pane in `dir`.
-   * @param {import("./layar.d.ts").SplitDir} dir
+   * @param {import("../layar.d.ts").SplitDir} dir
    * @param {string} [fromId]
    * @returns {string | null}
    */
@@ -1295,7 +1295,7 @@ export function lay(sources, wiring = {}, options = {}) {
    * Map viewport coordinates to a tiled pane and magnetic drop zone.
    * @param {number} clientX
    * @param {number} clientY
-   * @returns {import("./layar.d.ts").HitTestResult | null}
+   * @returns {import("../layar.d.ts").HitTestResult | null}
    */
   const hitTest = (clientX, clientY) => {
     if (rootCtrl.signal.aborted || leafRects.size === 0) return null;
@@ -1309,7 +1309,7 @@ export function lay(sources, wiring = {}, options = {}) {
       if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
         const lx = r.w > 0 ? (px - r.x) / r.w : 0.5;
         const ly = r.h > 0 ? (py - r.y) / r.h : 0.5;
-        const edges = /** @type {Array<[import("./layar.d.ts").SplitDir, number]>} */ ([
+        const edges = /** @type {Array<[import("../layar.d.ts").SplitDir, number]>} */ ([
           ["left", lx],
           ["right", 1 - lx],
           ["up", ly],
@@ -1323,9 +1323,9 @@ export function lay(sources, wiring = {}, options = {}) {
     return null;
   };
 
-  /** @returns {import("./layar.d.ts").LayoutSnapshot} */
+  /** @returns {import("../layar.d.ts").LayoutSnapshot} */
   const serializeLayout = () => {
-    /** @type {Record<string, import("./layar.d.ts").SerializedSplitNode>} */
+    /** @type {Record<string, import("../layar.d.ts").SerializedSplitNode>} */
     const trees = {};
     for (const [vName, tree] of viewTrees.entries()) {
       if (tree) trees[vName] = encodeSplitTree(tree, getRatio, getFixed);
@@ -1359,7 +1359,7 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /**
    * Validate, reconcile, and apply a serialized layout snapshot.
-   * @param {import("./layar.d.ts").LayoutSnapshot} snap
+   * @param {import("../layar.d.ts").LayoutSnapshot} snap
    * @returns {boolean}
    */
   const restoreLayout = (snap) => {
@@ -1387,7 +1387,7 @@ export function lay(sources, wiring = {}, options = {}) {
       // Reconcile newly added panes present in spec.views[vName] but absent in saved tree
       const present = new Set();
       collectLeaves(decoded, present);
-      const declared = /** @type {Array<[string, import("./layar.d.ts").PanePlacement]>} */ (
+      const declared = /** @type {Array<[string, import("../layar.d.ts").PanePlacement]>} */ (
         Object.entries(viewDef).filter(
           ([k, v]) => !UNSAFE_KEYS.has(k) && v !== undefined && !present.has(k),
         )
@@ -1396,7 +1396,7 @@ export function lay(sources, wiring = {}, options = {}) {
       for (const [id, p] of declared) {
         const dir =
           typeof p.split === "string" && SPLIT_DIRS.has(p.split)
-            ? /** @type {import("./layar.d.ts").SplitDir} */ (p.split)
+            ? /** @type {import("../layar.d.ts").SplitDir} */ (p.split)
             : "right";
         const anchor =
           typeof p.of === "string" && present.has(p.of)
@@ -1539,7 +1539,7 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /**
    * @param {string} paneId
-   * @param {import("./layar.d.ts").PanePlacement} viewOpts
+   * @param {import("../layar.d.ts").PanePlacement} viewOpts
    * @param {Map<string, HTMLElement> | null} existingHosts
    * @param {DocumentFragment | null} batchFrag
    */
@@ -1581,7 +1581,7 @@ export function lay(sources, wiring = {}, options = {}) {
     const signal = paneCtrl.signal;
 
     const state = op.state(cloneSeedState(paneSpec.state), { signal });
-    const view = op.state(/** @type {import("./layar.d.ts").PanePlacement} */ ({ ...viewOpts }), {
+    const view = op.state(/** @type {import("../layar.d.ts").PanePlacement} */ ({ ...viewOpts }), {
       signal,
     });
 
@@ -1642,7 +1642,7 @@ export function lay(sources, wiring = {}, options = {}) {
     const bind = makeScopedBind(signal);
     const computed = makeScopedComputed(signal);
 
-    /** @type {import("./layar.d.ts").PaneContext & {
+    /** @type {import("../layar.d.ts").PaneContext & {
      *   [ON_REFRESH]: (fn: () => Promise<void>) => void,
      *   [ON_WAKE]: (fn: (visible: boolean) => void) => void,
      *   [ON_INSPECT]: (name: string, fn: () => unknown) => void,
@@ -1660,7 +1660,7 @@ export function lay(sources, wiring = {}, options = {}) {
       get status() {
         if (!entry.statusBag) {
           entry.statusBag = op.state(
-            /** @type {import("./layar.d.ts").JobStatus} */ ({
+            /** @type {import("../layar.d.ts").JobStatus} */ ({
               phase: "idle",
               busy: false,
               tick: 0,
@@ -1706,7 +1706,7 @@ export function lay(sources, wiring = {}, options = {}) {
     if (rawHandlers && paneId !== "$scope") {
       const list = Array.isArray(rawHandlers) ? rawHandlers : [rawHandlers];
       for (let i = 0; i < list.length; i += 1) {
-        /** @type {import("./layar.d.ts").PaneTask} */ (list[i])(ctx);
+        /** @type {import("../layar.d.ts").PaneTask} */ (list[i])(ctx);
       }
     }
 
@@ -1756,7 +1756,7 @@ export function lay(sources, wiring = {}, options = {}) {
     for (const id of activePaneIds) {
       mountPane(
         id,
-        /** @type {import("./layar.d.ts").PanePlacement} */ (viewDef[id] ?? {}),
+        /** @type {import("../layar.d.ts").PanePlacement} */ (viewDef[id] ?? {}),
         existingHosts,
         batchFrag,
       );
@@ -1786,9 +1786,9 @@ export function lay(sources, wiring = {}, options = {}) {
     applyView(nextView);
   };
 
-  /** @returns {import("./layar.d.ts").StageSnapshot} */
+  /** @returns {import("../layar.d.ts").StageSnapshot} */
   const buildSnapshot = () => {
-    /** @type {import("./layar.d.ts").PaneSnapshot[]} */
+    /** @type {import("../layar.d.ts").PaneSnapshot[]} */
     const panes = [];
     for (const entry of mounted.values()) {
       /** @type {Record<string, unknown>} */
@@ -1889,7 +1889,7 @@ export function lay(sources, wiring = {}, options = {}) {
     },
     morph: {
       value: (
-        /** @type {import("./layar.d.ts").StageSpec | ReadonlyArray<import("./layar.d.ts").StageSpec>} */ nextSources,
+        /** @type {import("../layar.d.ts").StageSpec | ReadonlyArray<import("../layar.d.ts").StageSpec>} */ nextSources,
       ) => {
         if (rootCtrl.signal.aborted) return;
         const list = Array.isArray(nextSources) ? nextSources : [nextSources];
@@ -1972,7 +1972,7 @@ export function lay(sources, wiring = {}, options = {}) {
     },
     [ON_INSPECT]: { value: () => buildSnapshot() },
     inspect: {
-      value: (/** @type {import("./layar.d.ts").InspectOptions | undefined} */ opts) => {
+      value: (/** @type {import("../layar.d.ts").InspectOptions | undefined} */ opts) => {
         if (!opts) return buildSnapshot();
         const sig = opts.signal ? AbortSignal.any([rootCtrl.signal, opts.signal]) : rootCtrl.signal;
         const snap = op.state(buildSnapshot(), { signal: sig });

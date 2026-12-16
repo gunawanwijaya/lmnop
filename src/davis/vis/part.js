@@ -1,6 +1,6 @@
 // @ts-check
-import { lmn } from "../../src/dom.js";
-import { fmtNum } from "./vis-store.js";
+import { lmn } from "../../lmn/lmn.js";
+import { fmtNum } from "./store.js";
 
 const TAU = Math.PI * 2;
 const PALETTE = ["#38bdf8", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#fb923c", "#f472b6"];

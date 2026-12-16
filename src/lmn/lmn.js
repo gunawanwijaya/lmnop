@@ -1,5 +1,5 @@
 // @ts-check
-import { collectTargetPaths, isPlainMap } from "./lmn.js";
+import { collectTargetPaths, isPlainMap } from "./_shared.js";
 
 const MAX_MARKUP_CACHE = 500;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -394,8 +394,8 @@ function runDoList(doList, el, targets) {
 
 /**
  * @param {CompiledBlueprint} bp
- * @param {import("./dom.d.ts").LmnAttrs<any> | null | undefined} attrs
- * @param {import("./dom.d.ts").LmnNode | import("./dom.d.ts").LmnMap | undefined} content
+ * @param {import("./lmn.d.ts").LmnAttrs<any> | null | undefined} attrs
+ * @param {import("./lmn.d.ts").LmnNode | import("./lmn.d.ts").LmnMap | undefined} content
  * @param {number} cloneOffset
  * @returns {Element}
  */
@@ -516,8 +516,8 @@ function instantiateBlueprint(bp, attrs, content, cloneOffset) {
 /**
  * @param {Element} rootEl
  * @param {boolean} isMutatingExisting
- * @param {import("./dom.d.ts").LmnAttrs<any> | null | undefined} attrs
- * @param {import("./dom.d.ts").LmnNode | import("./dom.d.ts").LmnMap | undefined} content
+ * @param {import("./lmn.d.ts").LmnAttrs<any> | null | undefined} attrs
+ * @param {import("./lmn.d.ts").LmnNode | import("./lmn.d.ts").LmnMap | undefined} content
  * @param {number} cloneOffset
  * @returns {Element}
  */
@@ -557,8 +557,8 @@ function mutateElement(rootEl, isMutatingExisting, attrs, content, cloneOffset) 
 
 /**
  * @param {unknown} source
- * @param {import("./dom.d.ts").LmnAttrs<any> | null | undefined} attrs
- * @param {import("./dom.d.ts").LmnNode | import("./dom.d.ts").LmnMap | undefined} content
+ * @param {import("./lmn.d.ts").LmnAttrs<any> | null | undefined} attrs
+ * @param {import("./lmn.d.ts").LmnNode | import("./lmn.d.ts").LmnMap | undefined} content
  * @param {number} [cloneOffset]
  * @returns {Element}
  */
@@ -924,7 +924,7 @@ function ensureLiveRegion(politeness) {
 /**
  * Announce a status string via a throttled live region so high-rate streams never flood AT.
  * @param {string} text
- * @param {import("./dom.d.ts").AnnounceOptions} [opts]
+ * @param {import("./lmn.d.ts").AnnounceOptions} [opts]
  */
 function announce(text, opts = {}) {
   const politeness = opts.politeness === "assertive" ? "assertive" : "polite";
@@ -944,14 +944,14 @@ function announce(text, opts = {}) {
 
 /**
  * Stateless DOM/SVG/template creator, in-place `Element | Element[]` mutator, and `lmn.list` reconciler.
- * @type {import("./dom.d.ts").LmnFn}
+ * @type {import("./lmn.d.ts").LmnFn}
  */
 export const lmn = /** @type {any} */ (
   Object.assign(
     function lmnBase(
       /** @type {unknown} */ source,
-      /** @type {import("./dom.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
-      /** @type {import("./dom.d.ts").LmnNode | import("./dom.d.ts").LmnMap | undefined} */ content,
+      /** @type {import("./lmn.d.ts").LmnAttrs<any> | null | undefined} */ attrs,
+      /** @type {import("./lmn.d.ts").LmnNode | import("./lmn.d.ts").LmnMap | undefined} */ content,
     ) {
       if (attrs == null && (typeof content === "string" || typeof content === "number")) {
         const el = Array.isArray(source) ? (source.length === 1 ? source[0] : null) : source;
@@ -976,7 +976,7 @@ export const lmn = /** @type {any} */ (
             attrs,
             content === undefined || mapMode
               ? content
-              : /** @type {import("./dom.d.ts").LmnNode} */ (cloneChildInput(content, i)),
+              : /** @type {import("./lmn.d.ts").LmnNode} */ (cloneChildInput(content, i)),
             i,
           );
         }

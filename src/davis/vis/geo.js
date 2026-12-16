@@ -7,7 +7,7 @@ const DEG2RAD = Math.PI / 180;
 /**
  * Validate `opts.projection` strictly for `vis.geo()`.
  * @param {unknown} projection
- * @returns {import("./davis.d.ts").GeoProjection}
+ * @returns {import("../davis.d.ts").GeoProjection}
  */
 export function assertGeoProjection(projection) {
   if (typeof projection !== "string" || !VALID_PROJECTIONS.has(projection)) {
@@ -15,14 +15,14 @@ export function assertGeoProjection(projection) {
       'vis.geo(): explicit projection ("mercator" | "equirect" | "planar") is required',
     );
   }
-  return /** @type {import("./davis.d.ts").GeoProjection} */ (projection);
+  return /** @type {import("../davis.d.ts").GeoProjection} */ (projection);
 }
 
 /**
  * Project `(lon, lat)` into degree-scaled 2D plane coordinates.
  * @param {number} lon
  * @param {number} lat
- * @param {import("./davis.d.ts").GeoProjection} projection
+ * @param {import("../davis.d.ts").GeoProjection} projection
  * @returns {readonly [number, number]}
  */
 export function projectGeo(lon, lat, projection) {
@@ -37,8 +37,8 @@ export function projectGeo(lon, lat, projection) {
 /**
  * Compute projected 2D bounding box + value range from a `geo` or `cols` (`D >= 2`) `Frame`.
  * Pads degenerate single-point bounds so aspect-locked transforms never divide by zero.
- * @param {import("./vis-gov.js").VisFrame} frame
- * @param {import("./davis.d.ts").GeoProjection} projection
+ * @param {import("./gov.js").VisFrame} frame
+ * @param {import("../davis.d.ts").GeoProjection} projection
  */
 export function computeGeoBounds(frame, projection) {
   const [D, N] = frame.shape;
@@ -118,16 +118,16 @@ export function computeGeoBounds(frame, projection) {
  * Render a geospatial `Frame` onto a 2D Canvas using native `Path2D` + `evenodd` holes.
  * Returns hit-test targets for `hitTestGeo()`.
  * @param {CanvasRenderingContext2D} ctx
- * @param {import("./vis-gov.js").VisFrame} frame
+ * @param {import("./gov.js").VisFrame} frame
  * @param {{
- *   projection: import("./davis.d.ts").GeoProjection,
+ *   projection: import("../davis.d.ts").GeoProjection,
  *   width: number,
  *   height: number,
  *   pad?: number,
  *   domainX?: readonly [number, number] | null,
  *   domainY?: readonly [number, number] | null,
  *   hoverFeatId?: number,
- *   underlay?: (ctx: CanvasRenderingContext2D, view: import("./davis.d.ts").GeoUnderlayView) => void,
+ *   underlay?: (ctx: CanvasRenderingContext2D, view: import("../davis.d.ts").GeoUnderlayView) => void,
  *   requestPaint?: () => void,
  * }} opts
  * @returns {{ targets: GeoHitTarget[], domainX: readonly [number, number], domainY: readonly [number, number], scale: number, offX: number, offY: number }}

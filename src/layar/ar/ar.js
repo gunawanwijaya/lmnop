@@ -1,5 +1,5 @@
 // @ts-check
-import { op } from "../../src/op.js";
+import { op } from "../../op/op.js";
 
 const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
 const ON_REFRESH = Symbol.for("layar.onRefresh");
@@ -113,7 +113,7 @@ function arLimit(max) {
   return poolMax;
 }
 
-/** @returns {import("./layar.d.ts").ArPoolSnapshot} */
+/** @returns {import("../layar.d.ts").ArPoolSnapshot} */
 function arInspect() {
   return { limit: poolMax, active: poolActive, queued: poolQueue.size };
 }
@@ -122,10 +122,10 @@ function arInspect() {
  * @template TRaw
  * @template {Record<string, any>} [TState=Record<string, any>]
  * @template {Record<string, any>} [TScope=Record<string, any>]
- * @template {import("./layar.d.ts").PanePlacement} [TView=import("./layar.d.ts").PanePlacement]
- * @param {import("./layar.d.ts").JobFn<TRaw, TState, TScope, TView>} job
- * @param {import("./layar.d.ts").JobOptions<TRaw, TState, TScope, TView>} [options]
- * @returns {import("./layar.d.ts").PaneTask<TState, TScope, TView>}
+ * @template {import("../layar.d.ts").PanePlacement} [TView=import("../layar.d.ts").PanePlacement]
+ * @param {import("../layar.d.ts").JobFn<TRaw, TState, TScope, TView>} job
+ * @param {import("../layar.d.ts").JobOptions<TRaw, TState, TScope, TView>} [options]
+ * @returns {import("../layar.d.ts").PaneTask<TState, TScope, TView>}
  */
 function arCore(job, options = {}) {
   if (typeof job !== "function") {
@@ -151,7 +151,7 @@ function arCore(job, options = {}) {
     let timer = null;
     /** @type {AbortController | null} */
     let beatCtrl = null;
-    /** @type {import("../../src/lmnop.d.ts").BindDispose | null} */
+    /** @type {import("../../lmnop.d.ts").BindDispose | null} */
     let stop = null;
     let halted = false;
     let holdsSlot = false;
@@ -161,7 +161,7 @@ function arCore(job, options = {}) {
     let queuedAction = null;
     /** @type {Array<() => void>} */
     let waiters = [];
-    /** @type {import("./layar.d.ts").ArPhase} */
+    /** @type {import("../layar.d.ts").ArPhase} */
     let phase = "idle";
     let ticks = 0;
     let errCount = 0;
@@ -268,7 +268,7 @@ function arCore(job, options = {}) {
 
     /**
      * @param {unknown} err
-     * @param {import("./layar.d.ts").JobContext<TState, TScope, TView>} runCtx
+     * @param {import("../layar.d.ts").JobContext<TState, TScope, TView>} runCtx
      */
     const handleFailure = (err, runCtx) => {
       errCount += 1;
@@ -282,7 +282,7 @@ function arCore(job, options = {}) {
         st.error = err;
       });
 
-      /** @type {void | import("./layar.d.ts").JobErrorDirective} */
+      /** @type {void | import("../layar.d.ts").JobErrorDirective} */
       let dir;
       try {
         dir = onError?.(err, runCtx);
@@ -308,7 +308,7 @@ function arCore(job, options = {}) {
         timeoutSig ? [paneSig, ctrl.signal, timeoutSig] : [paneSig, ctrl.signal],
       );
 
-      /** @type {import("./layar.d.ts").JobContext<TState, TScope, TView>} */
+      /** @type {import("../layar.d.ts").JobContext<TState, TScope, TView>} */
       const runCtx = Object.assign(Object.create(ctx), {
         signal: runSig,
         attempt: errCount + 1,
@@ -504,6 +504,6 @@ function arCore(job, options = {}) {
   };
 }
 
-export const ar = /** @type {import("./layar.d.ts").ArNamespace} */ (
+export const ar = /** @type {import("../layar.d.ts").ArNamespace} */ (
   Object.assign(arCore, { limit: arLimit, inspect: arInspect })
 );

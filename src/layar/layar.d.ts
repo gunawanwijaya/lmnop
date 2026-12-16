@@ -1,11 +1,5 @@
-import type { GestureHandlers, GestureOptions } from "../../src/gesture.d.ts";
-import type {
-  BindFn,
-  ComputedSignal,
-  LmnFn,
-  OpSignalOptions,
-  Stateful,
-} from "../../src/lmnop.d.ts";
+import type { GestureHandlers, GestureOptions } from "../lmn/gesture.d.ts";
+import type { BindFn, ComputedSignal, LmnFn, OpSignalOptions, Stateful } from "../lmnop.d.ts";
 
 /** Lifecycle phase for a pane and its scheduled jobs. */
 export type ArPhase = "idle" | "loading" | "ready" | "error" | "killed";

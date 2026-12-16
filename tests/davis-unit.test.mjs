@@ -1,12 +1,12 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
-import { da, OPEN_TAG, QUOTA_TAG } from "../davis/src/da.js";
+import { da, OPEN_TAG, QUOTA_TAG } from "../src/davis/da/da.js";
 import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
 
 /**
  * @param {{
- *   da: typeof import("../davis/src/da.js").da,
+ *   da: typeof import("../src/davis/da/da.js").da,
  *   vis: any,
  *   lmn: typeof import("../src/lmnop.js").lmn,
  * }} deps
@@ -430,7 +430,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       );
       vis.budget({ maxInteractiveCharts: 32, maxInteractivePoints: 250_000, svgCeiling: 512 });
       /** @type {string} */
-      const xyUrl = "/davis/src/vis-xy.js";
+      const xyUrl = "/src/davis/vis/xy.js";
       const { buildXySvg, paintXyCanvas } = /** @type {any} */ (await import(xyUrl));
       /**
        * @param {number} dimsCount
@@ -890,7 +890,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       line7.remove();
 
       /** @type {string} */
-      const xyModUrl = "/davis/src/vis-xy.js";
+      const xyModUrl = "/src/davis/vis/xy.js";
       const { buildXySvg } = /** @type {any} */ (await import(xyModUrl));
       buildXySvg({
         mode: "candle",
@@ -1483,7 +1483,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       bigTickVis.remove();
 
       // Direct vis-store, vis-part pie miss, vis-gov badge/LRU/deferral/metrics & ON_INSPECT coverage
-      const { niceAxis, createChartStore } = await import("../davis/src/vis-store.js");
+      const { niceAxis, createChartStore } = await import("../src/davis/vis/store.js");
       const invAxis = niceAxis(20, 0);
       if (invAxis.lo > 0 || invAxis.hi < 20) throw new Error("niceAxis inverted swap failed");
       const miniStore = createChartStore({
@@ -1619,9 +1619,9 @@ function visBrowserUnit({ da, vis, lmn }) {
       lruB.remove();
       lruC.remove();
 
-      const { arcPath } = await import("../davis/src/vis-part.js");
-      const { fmtNum, fmtTick } = await import("../davis/src/vis-store.js");
-      const { SELF_TAG } = await import("../davis/src/vis-gov.js");
+      const { arcPath } = await import("../src/davis/vis/part.js");
+      const { fmtNum, fmtTick } = await import("../src/davis/vis/store.js");
+      const { SELF_TAG } = await import("../src/davis/vis/gov.js");
       arcPath(0, 0, 0, 1);
       arcPath(0, 20, 0, Math.PI * 2);
       arcPath(10, 20, 0, Math.PI * 2);
@@ -2267,7 +2267,7 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       // 4c. Deep branch sweep across vis-geo, vis-part, vis-store, vis-xy, vis-gov & vis
       const { computeGeoBounds, renderGeoCanvas, hitTestGeo } = await import(
-        "../davis/src/vis-geo.js"
+        "../src/davis/vis/geo.js"
       );
       const b2d = computeGeoBounds(
         /** @type {any} */ ({
@@ -2364,7 +2364,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       }
 
       const { buildPartSvg, paintPartCanvas, hitTestPart } = await import(
-        "../davis/src/vis-part.js"
+        "../src/davis/vis/part.js"
       );
       const partCvs = document.createElement("canvas");
       partCvs.width = 240;
@@ -2501,7 +2501,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         isVisFrame,
         createChartStore: mkStore,
         fmtTick,
-      } = await import("../davis/src/vis-store.js");
+      } = await import("../src/davis/vis/store.js");
       if (isVisFrame(null) || isVisFrame({})) throw new Error("Expected false for non-VisFrame");
       if (vis.infer(da.frame([[10, 20]]), ["A", "B"]) !== "pie")
         throw new Error("infer pie failed");
@@ -2580,7 +2580,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       await nanArea.done;
       nanArea.destroy();
 
-      const { computeXyViewport, resolveVisThemeColor } = await import("../davis/src/vis-xy.js");
+      const { computeXyViewport, resolveVisThemeColor } = await import("../src/davis/vis/xy.js");
       if (
         resolveVisThemeColor(document.documentElement, "--vis-does-not-exist", "#123456") !==
         "#123456"
@@ -2802,7 +2802,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         ])
       );
       const { SELF_TAG: GOV_SELF_TAG, reclaimGlobalHeadroom } = await import(
-        "../davis/src/vis-gov.js"
+        "../src/davis/vis/gov.js"
       );
       selfRefundFrame[GOV_SELF_TAG] = true;
       refundStore.ingest(selfRefundFrame);
@@ -2873,7 +2873,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       govHost.remove();
 
       // --- vis-xy.js: non-finite & zero-span ticks, null scrub, seriesCount fallback, bearish/NaN candle & area scrub, Canvas out-of-bounds hx & right-edge pill flip
-      const { buildXySvg: xySvg, paintXyCanvas: xyCvs } = await import("../davis/src/vis-xy.js");
+      const { buildXySvg: xySvg, paintXyCanvas: xyCvs } = await import("../src/davis/vis/xy.js");
       const cEl = document.createElement("canvas");
       cEl.width = 260;
       cEl.height = 120;
@@ -3203,7 +3203,7 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       // --- vis.js: detached 0x0 fallback dims, loop.pressure(1) dpr=1, null geo inspect, planar geo zoom, unlabeled geo hover,
       //     initial grid ArrowUp/ArrowLeft, non-windowed minimap/pan guards, passive keydown/move no-ops, ctx.id title fallback
-      const { loop: visLoop } = await import("../src/loop.js");
+      const { loop: visLoop } = await import("../src/op/loop.js");
       // 1) Detached (unmounted) chart paint + scrub -> clientWidth=0 hits || figEl.clientWidth || 520 & || 210 (L287-288, L567-568)
       const detChart = vis.line(
         /** @type {any} */ ({
@@ -3669,10 +3669,15 @@ test("davis (unit)", async (t) => {
           outputs: { out1: "cycA", badOut: "nope" },
         });
         assert.equal(dagCheck.ok, false);
-        assert.ok(dagCheck.diagnostics.some((d) => d.message.includes("Cycle detected")));
-        assert.ok(dagCheck.diagnostics.some((d) => d.severity === "hint"));
+        assert.ok(
+          dagCheck.diagnostics.some((/** @type {any} */ d) => d.message.includes("Cycle detected")),
+        );
+        assert.ok(dagCheck.diagnostics.some((/** @type {any} */ d) => d.severity === "hint"));
 
-        assert.throws(() => da({ version: 2, nodes: {}, outputs: {} }, { sources: {} }), TypeError);
+        assert.throws(
+          () => da(/** @type {any} */ ({ version: 2, nodes: {}, outputs: {} }), { sources: {} }),
+          TypeError,
+        );
       },
     );
 
@@ -4073,7 +4078,9 @@ test("davis (unit)", async (t) => {
           outputs: { out: "constructor" },
         });
         assert.ok(
-          unsafeDiag.diagnostics.some((d) => d.stage === "schema" && d.nodeId === "constructor"),
+          unsafeDiag.diagnostics.some(
+            (/** @type {any} */ d) => d.stage === "schema" && d.nodeId === "constructor",
+          ),
         );
 
         assert.throws(
@@ -4136,11 +4143,13 @@ test("davis (unit)", async (t) => {
           yield [{ x: 1 }, { x: 2 }, { x: 3 }];
           yield [{ x: 4 }, { x: 5 }, { x: 6 }];
         }
-        const limited = await da(qSpec, { sources: { s: multiChunk() } })
+        const limited = await da(/** @type {any} */ (qSpec), { sources: { s: multiChunk() } })
           .peek("rows")
           .with({ limit: 2, batchRows: 2 });
         assert.ok(limited && limited.length >= 2);
-        const allRes = await da(qSpec, { sources: { s: [{ x: 1 }, { x: 2 }] } }).all();
+        const allRes = await da(/** @type {any} */ (qSpec), {
+          sources: { s: [{ x: 1 }, { x: 2 }] },
+        }).all();
         assert.ok(allRes);
         assert.equal(allRes.rows.length, 2);
         assert.equal(allRes.packed.length, 0);
@@ -4158,7 +4167,9 @@ test("davis (unit)", async (t) => {
         };
         ac.abort();
         await Promise.resolve(
-          da(rsSpec, { sources: { s: rs } }, { signal: ac.signal }).peek("out"),
+          da(/** @type {any} */ (rsSpec), { sources: { s: rs } }, { signal: ac.signal }).peek(
+            "out",
+          ),
         ).catch(() => {});
 
         async function* mixedSrc() {
@@ -4168,9 +4179,11 @@ test("davis (unit)", async (t) => {
           yield new Uint8Array([1, 2]);
           yield [{ x: 4 }, { x: 5 }, { x: 6 }];
         }
-        const mixedOut = await da(rsSpec, { sources: { s: mixedSrc() } }, { batchRows: 2 }).peek(
-          "out",
-        );
+        const mixedOut = await da(
+          /** @type {any} */ (rsSpec),
+          { sources: { s: mixedSrc() } },
+          { batchRows: 2 },
+        ).peek("out");
         assert.ok(mixedOut && mixedOut.length >= 5);
 
         const fanSpec = {
@@ -4187,14 +4200,19 @@ test("davis (unit)", async (t) => {
           throw new Error("boom-multicast");
         }
         await assert.rejects(
-          async () => await da(fanSpec, { sources: { s: failingSrc() } }).all(),
+          async () =>
+            await da(/** @type {any} */ (fanSpec), { sources: { s: failingSrc() } }).all(),
           /boom-multicast/,
         );
 
         async function* manyBatches() {
           for (let i = 1; i <= 12; i += 1) yield [{ x: i }];
         }
-        const fanOk = await da(fanSpec, { sources: { s: manyBatches() } }, { batchRows: 1 }).all();
+        const fanOk = await da(
+          /** @type {any} */ (fanSpec),
+          { sources: { s: manyBatches() } },
+          { batchRows: 1 },
+        ).all();
         assert.ok(fanOk);
         assert.equal(fanOk.a.length, 12);
 
@@ -4226,22 +4244,32 @@ test("davis (unit)", async (t) => {
           { k: "c", v: 3 },
           { k: null, v: 4 },
         ];
-        const ordOut = await da(aggSpec, { sources: { s: grpRows } }, { batchRows: 1 }).peek(
-          "gOrd",
-        );
+        const ordOut = await da(
+          /** @type {any} */ (aggSpec),
+          { sources: { s: grpRows } },
+          { batchRows: 1 },
+        ).peek("gOrd");
         assert.ok(ordOut);
         assert.equal(ordOut.length, 4);
-        const maxOut = await da(aggSpec, { sources: { s: grpRows } }).peek("gMax");
+        const maxOut = await da(/** @type {any} */ (aggSpec), { sources: { s: grpRows } }).peek(
+          "gMax",
+        );
         assert.ok(maxOut);
         assert.equal(maxOut.length, 4);
-        const srtOut = await da(aggSpec, { sources: { s: grpRows } }).peek("srt");
+        const srtOut = await da(/** @type {any} */ (aggSpec), { sources: { s: grpRows } }).peek(
+          "srt",
+        );
         assert.ok(srtOut);
         assert.equal(srtOut[0].k, "c");
 
         const bigRows = Array.from({ length: 20 }, (_, i) => ({ k: String(i), v: i }));
         await assert.rejects(
           async () =>
-            await da(aggSpec, { sources: { s: bigRows } }, { maxRamBytes: 128 }).peek("srt"),
+            await da(
+              /** @type {any} */ (aggSpec),
+              { sources: { s: bigRows } },
+              { maxRamBytes: 128 },
+            ).peek("srt"),
           RangeError,
         );
       },
@@ -4346,7 +4374,7 @@ test("davis (unit)", async (t) => {
         async function* burstBatches() {
           for (let i = 0; i < 24; i += 1) yield [{ x: i }];
         }
-        const hwmOut = await da(hwmSpec, {
+        const hwmOut = await da(/** @type {any} */ (hwmSpec), {
           sources: { s: burstBatches() },
           exts: { slowPass },
         }).all();
@@ -4362,7 +4390,7 @@ test("davis (unit)", async (t) => {
         setTimeout(() => closeAc.abort(), 10);
         await Promise.resolve(
           da(
-            hwmSpec,
+            /** @type {any} */ (hwmSpec),
             { sources: { s: slowBurst() }, exts: { slowPass } },
             { signal: closeAc.signal },
           ).all(),
@@ -4474,11 +4502,21 @@ test("davis (unit)", async (t) => {
           outputs: { o1: "f1", o2: "f2", o3: "f3", o4: "f4", o5: "a1", o6: "s1" },
         });
         assert.equal(astBad.ok, false);
-        assert.ok(astBad.diagnostics.some((d) => d.message.includes("maximum nesting depth")));
         assert.ok(
-          astBad.diagnostics.some((d) => d.message.includes("Unknown expression operator")),
+          astBad.diagnostics.some((/** @type {any} */ d) =>
+            d.message.includes("maximum nesting depth"),
+          ),
         );
-        assert.ok(astBad.diagnostics.some((d) => d.message.includes("expects 2..2 args")));
+        assert.ok(
+          astBad.diagnostics.some((/** @type {any} */ d) =>
+            d.message.includes("Unknown expression operator"),
+          ),
+        );
+        assert.ok(
+          astBad.diagnostics.some((/** @type {any} */ d) =>
+            d.message.includes("expects 2..2 args"),
+          ),
+        );
 
         // 3. Symbolic aliases, string ops (has/prefix/suffix), TypedArray columnar fast-path & BigInt sortBy
         const symPlan = da(
@@ -4658,11 +4696,13 @@ test("davis (unit)", async (t) => {
           },
           outputs: { out: "j" },
         };
-        const innerRes = await da(innerPlan, { sources: { l: leftRows, r: rightRows } }).all();
+        const innerRes = await da(/** @type {any} */ (innerPlan), {
+          sources: { l: leftRows, r: rightRows },
+        }).all();
         assert.ok(innerRes);
         assert.equal(innerRes.out.length, 3);
         assert.deepEqual(
-          innerRes.out.map((r) => [r.id, r.name, r.tag]),
+          innerRes.out.map((/** @type {any} */ r) => [r.id, r.name, r.tag]),
           [
             [1, "a", "x"],
             [2, "b", "y"],
@@ -4687,7 +4727,9 @@ test("davis (unit)", async (t) => {
           },
           outputs: { out: "j" },
         };
-        const leftRes = await da(leftPlan, { sources: { l: leftRows, r: rightRows } }).all();
+        const leftRes = await da(/** @type {any} */ (leftPlan), {
+          sources: { l: leftRows, r: rightRows },
+        }).all();
         assert.ok(leftRes);
         assert.equal(leftRes.out.length, 5);
         assert.deepEqual(Object.keys(leftRes.out[0]).sort(), ["id", "name", "tag"]);
@@ -4707,7 +4749,7 @@ test("davis (unit)", async (t) => {
           },
           outputs: { allCols: "jAll", selCols: "jSel" },
         };
-        const fixedRes = await da(fixedJoinPlan, {
+        const fixedRes = await da(/** @type {any} */ (fixedJoinPlan), {
           sources: {
             l: [{ id: 1, amt: "12.50" }],
             r: [{ id: 1, fee: "0.75" }],
@@ -4720,7 +4762,7 @@ test("davis (unit)", async (t) => {
         // 3. maxRamBytes cap on right side (> 16 rows with tiny maxRamBytes)
         const bigRight = Array.from({ length: 20 }, (_, i) => ({ id: i, tag: `t${i}` }));
         await assert.rejects(async () => {
-          await da(innerPlan, {
+          await da(/** @type {any} */ (innerPlan), {
             sources: { l: leftRows, r: bigRight },
           })
             .all()
@@ -4794,7 +4836,7 @@ test("davis (unit)", async (t) => {
                 op: "assign",
                 from: "s",
                 cols: {
-                  strLit: "const-tag",
+                  strLit: /** @type {any} */ ("const-tag"),
                   nullFixedCast: ["cast", "$fx", "fixed:4"],
                   badFixedCast: ["cast", "$sv", "fixed:2"],
                   hasNull: ["has", "$sv", "ok"],
@@ -4906,12 +4948,12 @@ test("davis (unit)", async (t) => {
         };
 
         const smallChunks = await da(
-          diffSpec,
+          /** @type {any} */ (diffSpec),
           { sources: { tx: seededRows, dim: dimRows } },
           { batchRows: 16 },
         ).all();
         const largeChunks = await da(
-          diffSpec,
+          /** @type {any} */ (diffSpec),
           { sources: { tx: seededRows, dim: dimRows } },
           { batchRows: 1024 },
         ).all();
@@ -4972,7 +5014,7 @@ test("davis (unit)", async (t) => {
         }
 
         // Direct createMulticast highWaterMark stall & all-subscribers-closed upstream.return()
-        const { createMulticast } = await import("../davis/src/da-ops.js");
+        const { createMulticast } = await import("../src/davis/da/ops.js");
         let upstreamReturned = 0;
         const [subFast, subSlow] = createMulticast(
           async function* () {
@@ -5069,8 +5111,8 @@ test("davis (unit)", async (t) => {
         assert.equal(exprNullRows?.[0].cmpNull, false);
 
         // 4c. Batch 1 precision branch closure for da-col.js, da-expr.js & da-ops.js
-        const { toFixedBigInt, rowsToBatch } = await import("../davis/src/da-col.js");
-        const { evalExpr } = await import("../davis/src/da-expr.js");
+        const { toFixedBigInt, rowsToBatch } = await import("../src/davis/da/col.js");
+        const { evalExpr } = await import("../src/davis/da/expr.js");
         assert.equal(toFixedBigInt(null, 2), null);
         assert.equal(toFixedBigInt("1.235", 2), 124n);
         assert.equal(rowsToBatch([], { x: "f64" }).rows, 0);
@@ -5218,15 +5260,15 @@ test("davis (unit)", async (t) => {
     const pages = {
       "/__vis_cov.html": '<!doctype html><meta charset="utf-8"><div id="root"></div>',
       "/__cdp/vis.mjs": cdpModule(visBrowserUnit, {
-        "/davis/src/da.js": ["da"],
-        "/davis/src/vis.js": ["vis"],
+        "/src/davis/da/da.js": ["da"],
+        "/src/davis/vis/vis.js": ["vis"],
         "/src/lmnop.js": ["lmn"],
       }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/__vis_cov.html", {
-        coverageInclude: /^\/davis\/src\/vis.*\.js$/,
+        coverageInclude: /^\/src\/davis\/vis\/[^/]+\.js$/,
       });
 
       await runCdpUnits(t, tab, "/__cdp/vis.mjs", [
@@ -5263,12 +5305,12 @@ test("davis (unit)", async (t) => {
       const cov = await tab.closeTab();
       /** @type {ReadonlyArray<[string, number]>} */
       const expected = [
-        ["davis/src/vis-geo.js", 97],
-        ["davis/src/vis-gov.js", 90],
-        ["davis/src/vis-store.js", 95],
-        ["davis/src/vis-xy.js", 92],
-        ["davis/src/vis-part.js", 96],
-        ["davis/src/vis.js", 95],
+        ["src/davis/vis/geo.js", 97],
+        ["src/davis/vis/gov.js", 90],
+        ["src/davis/vis/store.js", 95],
+        ["src/davis/vis/xy.js", 92],
+        ["src/davis/vis/part.js", 96],
+        ["src/davis/vis/vis.js", 95],
       ];
       for (const [file, minBranch] of expected) {
         const st = cov[file];

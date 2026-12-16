@@ -17,65 +17,93 @@
       "types": "./src/lmnop.d.ts",
       "import": "./src/lmnop.js"
     },
-    "./dom": {
-      "types": "./src/dom.d.ts",
-      "import": "./src/dom.js"
+    "./lmn": {
+      "types": "./src/lmn/lmn.d.ts",
+      "import": "./src/lmn/lmn.js"
+    },
+    "./lmn/gesture": {
+      "types": "./src/lmn/gesture.d.ts",
+      "import": "./src/lmn/gesture.js"
+    },
+    "./lmn/hints": {
+      "types": "./src/lmn/hints.d.ts",
+      "import": "./src/lmn/hints.js"
+    },
+    "./lmn/ssr": {
+      "types": "./src/lmn/ssr.d.ts",
+      "import": "./src/lmn/ssr.js"
     },
     "./op": {
-      "types": "./src/op.d.ts",
-      "import": "./src/op.js"
+      "types": "./src/op/op.d.ts",
+      "import": "./src/op/op.js"
     },
-    "./ssr": {
-      "types": "./src/ssr.d.ts",
-      "import": "./src/ssr.js"
-    },
-    "./hints": {
-      "types": "./src/hints.d.ts",
-      "import": "./src/hints.js"
-    },
-    "./loop": {
-      "types": "./src/loop.d.ts",
-      "import": "./src/loop.js"
-    },
-    "./gesture": {
-      "types": "./src/gesture.d.ts",
-      "import": "./src/gesture.js"
+    "./op/loop": {
+      "types": "./src/op/loop.d.ts",
+      "import": "./src/op/loop.js"
     },
     "./layar": {
-      "types": "./layar/src/layar.d.ts",
-      "import": "./layar/src/layar.js"
+      "types": "./src/layar/layar.d.ts",
+      "import": "./src/layar/layar.js"
     },
-    "./lay": {
-      "types": "./layar/src/layar.d.ts",
-      "import": "./layar/src/lay.js"
+    "./layar/lay": {
+      "types": "./src/layar/lay/lay.d.ts",
+      "import": "./src/layar/lay/lay.js"
     },
-    "./ar": {
-      "types": "./layar/src/layar.d.ts",
-      "import": "./layar/src/ar.js"
+    "./layar/ar": {
+      "types": "./src/layar/ar/ar.d.ts",
+      "import": "./src/layar/ar/ar.js"
     },
-    "./layar.css": "./layar/styles/layar.css",
     "./davis": {
-      "types": "./davis/src/davis.d.ts",
-      "import": "./davis/src/davis.js"
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/davis.js"
     },
-    "./da": {
-      "types": "./davis/src/davis.d.ts",
-      "import": "./davis/src/da.js"
+    "./davis/da": {
+      "types": "./src/davis/da/da.d.ts",
+      "import": "./src/davis/da/da.js"
     },
-    "./vis": {
-      "types": "./davis/src/davis.d.ts",
-      "import": "./davis/src/vis.js"
+    "./davis/da/col": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/da/col.js"
     },
-    "./davis.css": "./davis/styles/davis.css",
+    "./davis/da/expr": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/da/expr.js"
+    },
+    "./davis/da/ops": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/da/ops.js"
+    },
+    "./davis/vis": {
+      "types": "./src/davis/vis/vis.d.ts",
+      "import": "./src/davis/vis/vis.js"
+    },
+    "./davis/vis/geo": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/vis/geo.js"
+    },
+    "./davis/vis/gov": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/vis/gov.js"
+    },
+    "./davis/vis/part": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/vis/part.js"
+    },
+    "./davis/vis/store": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/vis/store.js"
+    },
+    "./davis/vis/xy": {
+      "types": "./src/davis/davis.d.ts",
+      "import": "./src/davis/vis/xy.js"
+    },
     "./schemas/layar.v1.json": "./schemas/layar.v1.json",
-    "./schemas/davis.v1.json": "./schemas/davis.v1.json"
+    "./schemas/davis.v1.json": "./schemas/davis.v1.json",
+    "./layar/layar.css": "./src/layar/layar.css",
+    "./davis/davis.css": "./src/davis/davis.css"
   },
   "files": [
     "src",
-    "layar/src",
-    "layar/styles",
-    "davis/src",
-    "davis/styles",
     "schemas"
   ],
   "scripts": {
@@ -84,7 +112,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test tests/*-unit.test.mjs",
-    "test:cov": "node tests/_lib.test.mjs --clean && (set -o pipefail; CDP_COV_SUMMARY=1 FORCE_COLOR=1 node --test --experimental-test-coverage --test-coverage-include=\"src/lmn.js\" --test-coverage-include=\"src/op.js\" --test-coverage-include=\"src/ssr.js\" --test-coverage-include=\"layar/src/ar.js\" --test-coverage-include=\"davis/src/da*.js\" --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 tests/*-unit.test.mjs 2>&1 | node tests/_lib.test.mjs --tee-node-cov; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
+    "test:cov": "node tests/_lib.test.mjs --clean && (set -o pipefail; CDP_COV_SUMMARY=1 FORCE_COLOR=1 node --test --experimental-test-coverage --test-coverage-include=\"src/lmn/_shared.js\" --test-coverage-include=\"src/op/op.js\" --test-coverage-include=\"src/lmn/ssr.js\" --test-coverage-include=\"src/layar/ar/ar.js\" --test-coverage-include=\"src/davis/da/*.js\" --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 tests/*-unit.test.mjs 2>&1 | node tests/_lib.test.mjs --tee-node-cov; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "size": "node scripts/builder.mjs --check",
     "bench": "node tests/_lib.test.mjs --clean && (BENCH_SUMMARY=1 node --test --test-concurrency=1 tests/*-bench.test.mjs; ec=$?; node tests/_lib.test.mjs --report; exit $ec)",
     "sync": "node scripts/sync-readme.mjs --write",

@@ -1,9 +1,9 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collectTargetPaths, hopChildPath } from "../src/lmn.js";
-import { op, ssr } from "../src/lmnop.js";
-import { lmn as ssrLmn } from "../src/ssr.js";
+import { collectTargetPaths, hopChildPath } from "../src/lmn/_shared.js";
+import { ssr, lmn as ssrLmn } from "../src/lmn/ssr.js";
+import { op } from "../src/op/op.js";
 import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
 
 /** @param {number} seed */
@@ -20,9 +20,9 @@ function mulberry32(seed) {
 
 /**
  * @param {{
- *   hints: typeof import("../src/hints.js").hints,
- *   loop: typeof import("../src/loop.js").loop,
- *   gesture: typeof import("../src/gesture.js").gesture,
+ *   hints: typeof import("../src/lmn/hints.js").hints,
+ *   loop: typeof import("../src/op/loop.js").loop,
+ *   gesture: typeof import("../src/lmn/gesture.js").gesture,
  * }} deps
  */
 function kernelBrowserUnit({ hints, loop, gesture }) {
@@ -1527,8 +1527,8 @@ test("lmnop (unit)", async (t) => {
         const tree = { tag: "div", childNodes: [{ tag: "span", attr: "a", childNodes: [] }] };
         const paths = collectTargetPaths(
           tree,
-          (n) => Boolean(n.tag),
-          (n) => n.attr ?? null,
+          (/** @type {any} */ n) => Boolean(n.tag),
+          (/** @type {any} */ n) => n.attr ?? null,
           true,
         );
         assert.equal(hopChildPath(tree, paths[0].path), tree.childNodes[0]);
@@ -2010,7 +2010,7 @@ test("lmnop (unit)", async (t) => {
     assert.deepEqual(
       collectTargetPaths(
         { tag: "div" },
-        (n) => Boolean(n.tag),
+        (/** @type {any} */ n) => Boolean(n.tag),
         () => null,
         true,
       ),
@@ -2100,15 +2100,15 @@ test("lmnop (unit)", async (t) => {
   </body></html>`,
       "/__cdp/lmn.mjs": cdpModule(lmnBrowserUnit, { "/src/lmnop.js": ["lmn", "op"] }),
       "/__cdp/runtime.mjs": cdpModule(kernelBrowserUnit, {
-        "/src/hints.js": ["hints"],
-        "/src/loop.js": ["loop"],
-        "/src/gesture.js": ["gesture"],
+        "/src/lmn/hints.js": ["hints"],
+        "/src/op/loop.js": ["loop"],
+        "/src/lmn/gesture.js": ["gesture"],
       }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/lmn.html", {
-        coverageInclude: /^\/src\/(?:dom|hints|loop|gesture)\.js$/,
+        coverageInclude: /^\/src\/(?:lmn\/(?:lmn|hints|gesture)|op\/loop)\.js$/,
       });
       await runCdpUnits(t, tab, "/__cdp/lmn.mjs", [
         ["negative: source validation & batch guards", "sourceValidationAndBatchGuards"],
@@ -2154,10 +2154,10 @@ test("lmnop (unit)", async (t) => {
       const cov = await tab.closeTab();
       /** @type {ReadonlyArray<[string, number]>} */
       const kernelExpected = [
-        ["src/dom.js", 92],
-        ["src/hints.js", 90],
-        ["src/loop.js", 94],
-        ["src/gesture.js", 96],
+        ["src/lmn/lmn.js", 92],
+        ["src/lmn/hints.js", 90],
+        ["src/op/loop.js", 94],
+        ["src/lmn/gesture.js", 96],
       ];
       for (const [file, minBranch] of kernelExpected) {
         const stats = cov[file];

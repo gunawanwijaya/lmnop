@@ -1,6 +1,6 @@
 // @ts-check
-import { lmn } from "../../src/dom.js";
-import { bisectNearest, fmtNum, fmtTick, niceAxis } from "./vis-store.js";
+import { lmn } from "../../lmn/lmn.js";
+import { bisectNearest, fmtNum, fmtTick, niceAxis } from "./store.js";
 
 const TAU = Math.PI * 2;
 const SERIES_PALETTE = ["#38bdf8", "#34d399", "#f472b6", "#c084fc", "#fb923c", "#22d3ee"];

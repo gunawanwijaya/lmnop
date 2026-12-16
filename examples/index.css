@@ -1,5 +1,5 @@
-@import "../layar/styles/layar.css";
-@import "../davis/styles/davis.css";
+@import "../src/layar/layar.css";
+@import "../src/davis/davis.css";
 
 :root {
   font-family: system-ui, -apple-system, sans-serif;
