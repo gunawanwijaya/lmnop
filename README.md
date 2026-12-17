@@ -642,7 +642,7 @@ Repository invariants enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI
 - **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, zero cross-imports between `lay` & `ar` or `da` & `vis`, and zero-DOM headless modules.
 - **`X02` Browser-Safe Sources:** `src/**/*.js` and `extensions/**/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
 - **`X03` Brotli Budgets & External Maps:** `lmnop <= 8,500 B`, `lmn <= 6,000 B`, `op <= 3,000 B`, `ssr <= 3,600 B`, `hints <= 1,800 B`, `scheduler <= 1,800 B`, `gesture <= 3,200 B`, `layar <= 14,500 B`, `lay <= 14,000 B`, `ar <= 2,600 B`, `davis <= 36,000 B`, `da <= 14,000 B`, `vis <= 24,000 B`, `layar-css <= 2,500 B`, `davis-css <= 1,400 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
-- **`X04` V8 Coverage Gates:** `100%` lines and `100%` functions across all `28` gated modules (`11` Node V8 + `17` Chromium CDP V8), `>= 95%` Node branches, and `>= 90%–97%` per-file CDP branch floors.
+- **`X04` V8 Coverage Gates:** `100%` lines and `100%` functions across all `30` gated modules (`12` Node V8 + `18` Chromium CDP V8), `>= 95%` Node branches, and `>= 90%–97%` per-file CDP branch floors.
 - **`X05` Formatting, LF & Strict TS 7:** LF-only line endings, Biome `--error-on-warnings` clean (read-only on `check`/`ci`/`pre-push`), and strict TypeScript across `tsconfig.json`, `tsconfig.headless.json`, and `tsconfig.js.json` (`noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`).
 - **`X06` SHA-Pinned Workflows:** External GitHub Actions pinned to 40-char commit SHAs (`npm run actions:check`).
 - **`X07` Clean Workspace Root:** Ephemeral fragments, bundles, maps, and coverage artifacts stay under `node_modules/.cache/lmnop/`.

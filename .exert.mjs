@@ -641,11 +641,28 @@ function runCapture(bin, args, opts = {}) {
   return { status: res.status ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}`.trim() };
 }
 
+/** @param {string} text */
+function stripAnsi(text) {
+  const esc = String.fromCharCode(27);
+  if (!text.includes(esc)) return text;
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === esc && text[i + 1] === "[") {
+      i += 2;
+      while (i < text.length && !(text[i] >= "@" && text[i] <= "~")) i += 1;
+      continue;
+    }
+    out += text[i];
+  }
+  return out;
+}
+
 /** @param {string} stage @param {string} code @param {string} output @returns {ExertErrorItem[]} */
 function parseStageErrors(stage, code, output) {
+  const clean = stripAnsi(output);
   /** @type {ExertErrorItem[]} */
   const items = [];
-  for (const line of output.split("\n")) {
+  for (const line of clean.split("\n")) {
     const tsMatch = line.match(/^([^(\s]+)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*(.+)$/);
     const tsColon = line.match(/^([^:\s]+):(\d+):(\d+)\s*-\s*error\s+(TS\d+):\s*(.+)$/);
     const m = tsMatch ?? tsColon;
@@ -658,12 +675,32 @@ function parseStageErrors(stage, code, output) {
     }
   }
   if (items.length > 0) return items;
-  const tail = output
+  const lines = clean
     .split("\n")
     .map((l) => l.trimEnd())
-    .filter(Boolean)
-    .slice(-12)
-    .join("\n");
+    .filter(Boolean);
+  if (stage === "cov" || stage === "test") {
+    const failIdx = lines.findIndex((l) => l.includes("failing tests:"));
+    const covIdx = lines.findIndex((l) => l.includes("start of coverage report"));
+    /** @type {string[]} */
+    const parts = [];
+    if (failIdx !== -1) {
+      const covLines = lines.filter((l) => l.startsWith("[cdp:cov]"));
+      if (covLines.length > 0 && lines.slice(failIdx).some((l) => l.includes("target gate"))) {
+        parts.push(...covLines);
+      }
+      parts.push(...lines.slice(failIdx, failIdx + 40));
+    } else if (covIdx !== -1) {
+      const covSlice = lines.slice(covIdx);
+      parts.push(
+        ...(covSlice.length <= 45 ? covSlice : [...covSlice.slice(0, 35), ...covSlice.slice(-10)]),
+      );
+    }
+    if (parts.length > 0) {
+      return [{ message: parts.join("\n"), path: [stage], extensions: { code } }];
+    }
+  }
+  const tail = lines.slice(-25).join("\n");
   return [{ message: tail || `${stage} failed`, path: [stage], extensions: { code } }];
 }
 

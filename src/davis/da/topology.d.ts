@@ -23,6 +23,7 @@ export interface PositionedNode {
   readonly height: number;
   readonly rank: number;
   readonly order: number;
+  readonly label?: string;
 }
 
 /** Routed edge output from `topology()`. */
@@ -33,6 +34,7 @@ export interface RoutedEdge {
   readonly backEdge: boolean;
   readonly selfLoop: boolean;
   readonly points: ReadonlyArray<readonly [number, number]>;
+  readonly label?: string;
 }
 
 /** Spatial hash grid for O(1) hit-testing against positioned graph nodes. */
@@ -55,6 +57,7 @@ export interface TopologyLayout {
   readonly edges: readonly RoutedEdge[];
   readonly bounds: { readonly width: number; readonly height: number };
   readonly hitGrid: HitGrid;
+  readonly direction?: "LR" | "TB";
 }
 
 /** Cyclic-safe Sugiyama-lite DAG/FSA layout solver + spatial `HitGrid` (`lmnop/davis/da/topology`). */

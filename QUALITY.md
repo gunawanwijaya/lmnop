@@ -24,13 +24,14 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `da.js`            |     100.00% |     97.30% |     100.00% | —               |
 | `expr.js`          |     100.00% |     95.59% |     100.00% | —               |
 | `ops.js`           |     100.00% |     95.38% |     100.00% | —               |
+| `topology.js`      |     100.00% |     97.40% |     100.00% | —               |
 | `ar.js`            |     100.00% |     96.47% |     100.00% | —               |
 | `ssr.js`           |     100.00% |     96.75% |     100.00% | —               |
 | `shared.js`        |     100.00% |    100.00% |     100.00% | —               |
 | `op.js`            |     100.00% |    100.00% |     100.00% | —               |
 | `scope.js`         |     100.00% |    100.00% |     100.00% | —               |
 | `signal.js`        |     100.00% |     96.97% |     100.00% | —               |
-| **all node files** | **100.00%** | **96.51%** | **100.00%** | —               |
+| **all node files** | **100.00%** | **96.62%** | **100.00%** | —               |
 <!-- /unit-cover-node.md -->
 
 ## 3. Browser V8 Coverage (CDP)
@@ -44,6 +45,7 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `src/davis/vis/cursor.js` |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/geo.js`    |     100.00% |     98.85% |     100.00% | —               |
 | `src/davis/vis/gov.js`    |     100.00% |     90.57% |     100.00% | —               |
+| `src/davis/vis/graph.js`  |     100.00% |     93.02% |     100.00% | —               |
 | `src/davis/vis/line.js`   |     100.00% |     96.55% |     100.00% | —               |
 | `src/davis/vis/part.js`   |     100.00% |     97.20% |     100.00% | —               |
 | `src/davis/vis/spark.js`  |     100.00% |    100.00% |     100.00% | —               |
@@ -59,7 +61,7 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `src/lmn/hints.js`        |     100.00% |     96.00% |     100.00% | —               |
 | `src/lmn/lmn.js`          |     100.00% |    100.00% |     100.00% | —               |
 | `src/op/scheduler.js`     |     100.00% |     95.06% |     100.00% | —               |
-| **all cdp files**         | **100.00%** | **95.94%** | **100.00%** | —               |
+| **all cdp files**         | **100.00%** | **95.81%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -287,6 +289,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Negative / Guard, Edge / Race / Scale | positive/negative: join (inner, left, tuple on, select projection & maxRamBytes cap)                              |
 | Node    | Negative / Guard, Edge / Race / Scale | edge/fuzz: seeded chunk-split invariance, join/expr validation guards & zero-leak quota gate                      |
 | Node    | Edge / Race / Scale                   | positive/edge: da/{ring,align,decimate,topology} & vis/cursor sync + mobile thumb clearance                       |
+| Node    | Negative / Guard, Edge / Race / Scale | positive/edge: topology multi-rank dummies, ports, TB direction, guards & hitGrid cell miss                       |
 <!-- /unit-davis-da.md -->
 
 <!-- unit-davis-vis.md -->
@@ -299,4 +302,5 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | CDP     | Negative / Guard                      | positive/negative: vis.geo(), underlay adoption, viewport/set/reset & vis.inspect()                 |
 | CDP     | Edge / Race / Scale                   | positive/edge: H/M/L & N-line tooltips, formatX, 1 vs 2-finger touch, LIVE pill & tile underlay     |
 | CDP     | Edge / Race / Scale                   | edge/leak: off-screen hibernation, geo 360-wrap pan/zoom, Canvas part scrub, self-LRU & 0-leak gate |
+| CDP     | Edge / Race / Scale                   | positive/edge: vis/graph hybrid SVG/Canvas LOD, HitGrid & 5-rule event arbitration                  |
 <!-- /unit-davis-vis.md -->

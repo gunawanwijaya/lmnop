@@ -35,6 +35,15 @@ function smoothEdgePath(pts, dir) {
   return d;
 }
 
+/** @param {readonly (readonly [number, number])[]} pts */
+function edgeLabelPos(pts) {
+  const mid = pts.length >> 1;
+  if (pts.length % 2 === 1) return pts[mid];
+  const a = pts[mid - 1];
+  const b = pts[mid];
+  return /** @type {const} */ ([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]);
+}
+
 /** @param {import("./graph.d.ts").GraphInput} input @param {import("./graph.d.ts").GraphOptions} opts */
 function resolveLayout(input, opts) {
   if (input && typeof input === "object" && "hitGrid" in input && "bounds" in input) {
@@ -51,9 +60,7 @@ function resolveLayout(input, opts) {
  */
 export function graph(input, opts = {}) {
   const doc = globalThis.document;
-  if (!doc) {
-    throw new Error("vis.graph(): requires a browser Document");
-  }
+  if (!doc) throw new Error("vis.graph(): requires a browser Document");
   ensureDavisCss(doc);
 
   const ctrl = new AbortController();
@@ -119,8 +126,9 @@ export function graph(input, opts = {}) {
   let dirty = false;
   let disposed = false;
 
-  const dir = opts.direction === "TB" ? "TB" : "LR";
+  const layoutDir = () => layout.direction ?? (opts.direction === "TB" ? "TB" : "LR");
   const rebuildEdges = () => {
+    const dir = layoutDir();
     while (edgeGroup.firstChild) edgeGroup.removeChild(edgeGroup.firstChild);
     for (let i = 0; i < layout.edges.length; i += 1) {
       const e = layout.edges[i];
@@ -146,6 +154,21 @@ export function graph(input, opts = {}) {
 
       g.appendChild(halo);
       g.appendChild(path);
+      if (e.label && e.points.length > 0) {
+        const [lx, ly] = edgeLabelPos(e.points);
+        const lbl = doc.createElementNS(SVG_NS, "text");
+        lbl.setAttribute("data-davis", "edge-label");
+        lbl.setAttribute("x", String(lx));
+        lbl.setAttribute("y", String(ly - 4));
+        lbl.setAttribute("text-anchor", "middle");
+        lbl.setAttribute("font-size", "11");
+        lbl.setAttribute("fill", "var(--davis-ink, #cbd5e1)");
+        lbl.setAttribute("stroke", "var(--davis-bg, #0b0f17)");
+        lbl.setAttribute("stroke-width", "3");
+        lbl.setAttribute("paint-order", "stroke");
+        lbl.textContent = e.label;
+        g.appendChild(lbl);
+      }
       edgeGroup.appendChild(g);
     }
   };
@@ -227,7 +250,10 @@ export function graph(input, opts = {}) {
       el.style.width = `${n.width}px`;
       el.style.height = `${n.height}px`;
       if (opts.patchNode) opts.patchNode(el, n);
-      else if (!el.textContent) el.textContent = n.id;
+      else {
+        const text = n.label ?? n.id;
+        if (el.textContent !== text) el.textContent = text;
+      }
       if (el.parentNode !== nodeLayer) nodeLayer.appendChild(el);
     }
     pool.retain(visibleKeys);
@@ -304,7 +330,11 @@ export function graph(input, opts = {}) {
       if (!drag.captured) {
         if (dist <= SLOP_PX) return;
         drag.captured = true;
-        root.setPointerCapture?.(ev.pointerId);
+        try {
+          root.setPointerCapture?.(ev.pointerId);
+        } catch {
+          // Ignore synthetic or inactive pointers
+        }
       }
       // Rule 4: Stop pointer propagation during active pan
       ev.stopPropagation();

@@ -17,7 +17,7 @@ export function topology(input, opts = {}) {
   const rawNodes = input?.nodes ?? [];
   const rawEdges = input?.edges ?? [];
 
-  /** @type {Map<string, { id: string, width: number, height: number, dummy?: boolean }>} */
+  /** @type {Map<string, { id: string, width: number, height: number, label?: string, dummy?: boolean }>} */
   const nodeMap = new Map();
   for (let i = 0; i < rawNodes.length; i += 1) {
     const n = rawNodes[i];
@@ -26,6 +26,7 @@ export function topology(input, opts = {}) {
       id: n.id,
       width: typeof n.width === "number" && n.width > 0 ? n.width : defW,
       height: typeof n.height === "number" && n.height > 0 ? n.height : defH,
+      ...(typeof n.label === "string" ? { label: n.label } : {}),
     });
   }
 
@@ -33,7 +34,7 @@ export function topology(input, opts = {}) {
   const adj = new Map();
   for (const id of nodeMap.keys()) adj.set(id, []);
 
-  /** @type {Array<{ id: string, from: string, to: string, backEdge: boolean, selfLoop: boolean }>} */
+  /** @type {Array<{ id: string, from: string, to: string, backEdge: boolean, selfLoop: boolean, label?: string }>} */
   const edges = [];
   for (let i = 0; i < rawEdges.length; i += 1) {
     const e = rawEdges[i];
@@ -45,8 +46,9 @@ export function topology(input, opts = {}) {
       to: e.to,
       backEdge: false,
       selfLoop,
+      ...(typeof e.label === "string" ? { label: e.label } : {}),
     });
-    if (!selfLoop) adj.get(e.from)?.push(e.to);
+    if (!selfLoop) /** @type {string[]} */ (adj.get(e.from)).push(e.to);
   }
 
   // 1. Greedy DFS cycle breaking (marks back-edges so cyclic FSAs always terminate)
@@ -58,7 +60,7 @@ export function topology(input, opts = {}) {
   /** @param {string} u */
   const dfs = (u) => {
     color.set(u, 1);
-    const nexts = adj.get(u) ?? [];
+    const nexts = /** @type {string[]} */ (adj.get(u));
     for (let i = 0; i < nexts.length; i += 1) {
       const v = nexts[i];
       const st = color.get(v) ?? 0;
@@ -87,8 +89,8 @@ export function topology(input, opts = {}) {
       e.backEdge = true;
       continue;
     }
-    dagAdj.get(e.from)?.push(e.to);
-    indeg.set(e.to, (indeg.get(e.to) ?? 0) + 1);
+    /** @type {string[]} */ (dagAdj.get(e.from)).push(e.to);
+    indeg.set(e.to, /** @type {number} */ (indeg.get(e.to)) + 1);
   }
 
   /** @type {string[]} */
@@ -105,13 +107,13 @@ export function topology(input, opts = {}) {
   let qHead = 0;
   while (qHead < queue.length) {
     const u = queue[qHead++];
-    const rU = rankOf.get(u) ?? 0;
-    const outs = dagAdj.get(u) ?? [];
+    const rU = /** @type {number} */ (rankOf.get(u));
+    const outs = /** @type {string[]} */ (dagAdj.get(u));
     for (let i = 0; i < outs.length; i += 1) {
       const v = outs[i];
       const nextR = Math.max(rankOf.get(v) ?? 0, rU + 1);
       rankOf.set(v, nextR);
-      const nextDeg = (indeg.get(v) ?? 1) - 1;
+      const nextDeg = /** @type {number} */ (indeg.get(v)) - 1;
       indeg.set(v, nextDeg);
       if (nextDeg === 0) queue.push(v);
     }
@@ -160,8 +162,8 @@ export function topology(input, opts = {}) {
   for (let i = 0; i < edges.length; i += 1) {
     const e = edges[i];
     if (e.selfLoop || e.backEdge) continue;
-    const rA = rankOf.get(e.from) ?? 0;
-    const rB = rankOf.get(e.to) ?? 0;
+    const rA = /** @type {number} */ (rankOf.get(e.from));
+    const rB = /** @type {number} */ (rankOf.get(e.to));
     if (rB - rA <= 1) {
       linkLayer(e.from, e.to);
       continue;
@@ -173,12 +175,7 @@ export function topology(input, opts = {}) {
       const dId = `\0d${dummySeq++}`;
       nodeMap.set(dId, { id: dId, width: 0, height: 0, dummy: true });
       rankOf.set(dId, r);
-      let list = layers.get(r);
-      if (!list) {
-        list = [];
-        layers.set(r, list);
-      }
-      list.push(dId);
+      /** @type {string[]} */ (layers.get(r)).push(dId);
       linkLayer(prevId, dId);
       chain.push(dId);
       prevId = dId;
@@ -229,8 +226,6 @@ export function topology(input, opts = {}) {
   /** @type {Map<string, readonly [number, number]>} */
   const dummyPos = new Map();
   let primaryCursor = 0;
-  let maxW = 0;
-  let maxH = 0;
 
   for (let r = 0; r <= maxRank; r += 1) {
     const ids = layers.get(r) ?? [];
@@ -244,9 +239,10 @@ export function topology(input, opts = {}) {
     let crossCursor = 0;
     let realOrder = 0;
     for (let o = 0; o < ids.length; o += 1) {
-      const meta = /** @type {{ id: string, width: number, height: number, dummy?: boolean }} */ (
-        nodeMap.get(ids[o])
-      );
+      const meta =
+        /** @type {{ id: string, width: number, height: number, label?: string, dummy?: boolean }} */ (
+          nodeMap.get(ids[o])
+        );
       if (meta.dummy) {
         const wx = dir === "LR" ? primaryCursor + layerDepth * 0.5 : crossCursor;
         const wy = dir === "LR" ? crossCursor : primaryCursor + layerDepth * 0.5;
@@ -264,11 +260,10 @@ export function topology(input, opts = {}) {
         height: meta.height,
         rank: r,
         order: realOrder++,
+        ...(meta.label !== undefined ? { label: meta.label } : {}),
       };
       positioned.push(p);
       posMap.set(meta.id, p);
-      if (x + meta.width > maxW) maxW = x + meta.width;
-      if (y + meta.height > maxH) maxH = y + meta.height;
       crossCursor += (dir === "LR" ? meta.height : meta.width) + nodeGap;
     }
     primaryCursor += layerDepth + rankGap;
@@ -304,8 +299,9 @@ export function topology(input, opts = {}) {
       if (pt) return dir === "LR" ? pt[1] : pt[0];
     }
     const e = edges[edgeIdx];
-    const peer = posMap.get(isOut ? e.to : e.from);
-    if (!peer) return 0;
+    const peer = /** @type {import("./topology.d.ts").PositionedNode} */ (
+      posMap.get(isOut ? e.to : e.from)
+    );
     return dir === "LR" ? peer.y + peer.height * 0.5 : peer.x + peer.width * 0.5;
   };
 
@@ -321,8 +317,8 @@ export function topology(input, opts = {}) {
         continue;
       }
       list.sort((a, b) => crossTargetOf(a, isOut) - crossTargetOf(b, isOut));
-      const n = posMap.get(nodeId);
-      const side = n ? (dir === "LR" ? n.height : n.width) : defH;
+      const n = /** @type {import("./topology.d.ts").PositionedNode} */ (posMap.get(nodeId));
+      const side = dir === "LR" ? n.height : n.width;
       const span = Math.min(side * 0.6, (list.length - 1) * 8);
       for (let k = 0; k < list.length; k += 1) {
         offsets.set(list[k], -span * 0.5 + (span * k) / (list.length - 1));
@@ -361,8 +357,12 @@ export function topology(input, opts = {}) {
         : /** @type {const} */ ([b.x + b.width * 0.5 + iOff, b.y]);
 
     if (e.backEdge) {
-      const midX = (start[0] + end[0]) * 0.5;
-      return { ...e, points: [start, [midX, Math.min(start[1], end[1]) - 28], end] };
+      if (dir === "LR") {
+        const arcY = Math.min(a.y, b.y) - 28;
+        return { ...e, points: [start, [start[0], arcY], [end[0], arcY], end] };
+      }
+      const arcX = Math.min(a.x, b.x) - 28;
+      return { ...e, points: [start, [arcX, start[1]], [arcX, end[1]], end] };
     }
 
     const chain = edgeDummies.get(i);
@@ -381,7 +381,44 @@ export function topology(input, opts = {}) {
     return { ...e, points: [start, [midX, midY], end] };
   });
 
-  // 8. Build spatial HitGrid (O(1) cell lookup)
+  // 8. Normalize bounds over all nodes & routed edge control points so loops never clip
+  let minX = 0;
+  let minY = 0;
+  let maxX = 0;
+  let maxY = 0;
+  /** @param {number} px @param {number} py */
+  const includePt = (px, py) => {
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  };
+  for (let i = 0; i < positioned.length; i += 1) {
+    const n = positioned[i];
+    includePt(n.x, n.y);
+    includePt(n.x + n.width, n.y + n.height);
+  }
+  for (let i = 0; i < routedEdges.length; i += 1) {
+    const pts = routedEdges[i].points;
+    for (let k = 0; k < pts.length; k += 1) includePt(pts[k][0], pts[k][1]);
+  }
+  const shiftX = -minX;
+  const shiftY = -minY;
+  if (shiftX > 0 || shiftY > 0) {
+    for (let i = 0; i < positioned.length; i += 1) {
+      const n = positioned[i];
+      positioned[i] = { ...n, x: n.x + shiftX, y: n.y + shiftY };
+    }
+    for (let i = 0; i < routedEdges.length; i += 1) {
+      const e = routedEdges[i];
+      routedEdges[i] = {
+        ...e,
+        points: e.points.map(([px, py]) => /** @type {const} */ ([px + shiftX, py + shiftY])),
+      };
+    }
+  }
+
+  // 9. Build spatial HitGrid (O(1) cell lookup)
   const cellSize = Math.max(64, Math.round(Math.max(defW, defH)));
   /** @type {Map<string, import("./topology.d.ts").PositionedNode[]>} */
   const cells = new Map();
@@ -420,7 +457,8 @@ export function topology(input, opts = {}) {
   return {
     nodes: positioned,
     edges: routedEdges,
-    bounds: { width: maxW, height: maxH },
+    bounds: { width: maxX + shiftX, height: maxY + shiftY },
     hitGrid,
+    direction: dir,
   };
 }

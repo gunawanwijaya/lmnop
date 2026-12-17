@@ -3766,6 +3766,15 @@ function visBrowserUnit({ da, vis, lmn }) {
         await raf();
         await raf();
         govMod.unschedulePaint(cSecond);
+        // gov-pre-paint-cutoff: fast i=0 + heavy estMs at i=1 hits L195-196 deterministically
+        govMod.localCfg.frameBudget = 50;
+        const cPreFirst = { ...cFirst, id: 980003, paint() {} };
+        const cPreSecond = { ...cSecond, id: 980004, estMs: () => 500, paint() {} };
+        govMod.schedulePaint(cPreFirst);
+        govMod.schedulePaint(cPreSecond);
+        await raf();
+        govMod.unschedulePaint(cPreSecond);
+        await raf();
         govMod.localCfg.frameBudget = prevFb;
       }
 
@@ -3785,6 +3794,439 @@ function visBrowserUnit({ da, vis, lmn }) {
           `vis (CDP) leaked state: mounted=${endSnap.mounted} retainedPoints=${endSnap.retainedPoints}`,
         );
       }
+    },
+
+    async graphCanvasAndArbitration() {
+      const root = document.getElementById("root") ?? document.body;
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+      /**
+       * @param {unknown} cond
+       * @param {string} msg
+       */
+      const must = (cond, msg) => {
+        if (!cond) throw new Error(`graph assertion failed: ${msg}`);
+      };
+
+      const { graph } = await import("../src/davis/vis/graph.js");
+      const { VIS_EVT } = await import("../src/davis/vis/_shared.js");
+
+      const host = document.createElement("div");
+      host.style.width = "480px";
+      host.style.height = "280px";
+      host.style.position = "fixed";
+      host.style.top = "0";
+      host.style.left = "0";
+      root.append(host);
+
+      const sampleInput = {
+        nodes: [{ id: "a", label: "Alpha" }, { id: "b" }, { id: "c" }, { id: "d" }],
+        edges: [
+          { from: "a", to: "b", label: "next" },
+          { from: "b", to: "c" },
+          { from: "c", to: "d" },
+          { from: "a", to: "d" },
+          { from: "d", to: "a", label: "loop" },
+          { from: "b", to: "b", label: "retry" },
+        ],
+      };
+
+      const g = graph(sampleInput, {
+        lodScale: 0.5,
+        maxDomNodes: 10,
+        minScale: 0.15,
+        maxScale: 2,
+      });
+      g.style.width = "100%";
+      g.style.height = "100%";
+      host.append(g);
+      await raf();
+      await raf();
+
+      must(g.data.nodes.length === 4, "g.data getter exposes layout");
+      must(g.querySelector('[data-node-id="a"]')?.textContent === "Alpha", "node label renders");
+      must(g.querySelectorAll('[data-davis="edge-label"]').length === 3, "edge labels render");
+      must(g.inspect().lod === "dom", "starts in DOM LOD mode");
+      must(g.focus("b") === true, "focus existing node returns true");
+      must(g.focus("missing") === false, "focus missing node returns false");
+      await raf();
+      await raf();
+
+      /** @type {string[]} */
+      const selected = [];
+      let hostMoves = 0;
+      let hostClicks = 0;
+      let hostWheels = 0;
+      g.addEventListener(VIS_EVT.SELECT, (ev) => {
+        selected.push(/** @type {CustomEvent<{ id: string }>} */ (ev).detail.id);
+      });
+      host.addEventListener("pointermove", () => {
+        hostMoves += 1;
+      });
+      host.addEventListener("click", () => {
+        hostClicks += 1;
+      });
+      host.addEventListener("wheel", () => {
+        hostWheels += 1;
+      });
+
+      const nodeLayer = /** @type {HTMLElement | null} */ (
+        g.querySelector('[data-davis="layer nodes"]')
+      );
+      const nodeEl = /** @type {HTMLElement | null} */ (g.querySelector('[data-davis~="node"]'));
+      if (!nodeLayer || !nodeEl) throw new Error("DOM node layer and node element missing");
+      const nodeId = nodeEl.getAttribute("data-node-id");
+
+      nodeEl.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      const edgeGroups = [...g.querySelectorAll('[data-davis="layer edges"] g[data-from]')];
+      must(
+        edgeGroups.some((el) => /** @type {SVGElement} */ (el).style.opacity === "1"),
+        "hover focus highlights incident edges",
+      );
+      nodeLayer.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      nodeLayer.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }));
+      must(
+        edgeGroups.every((el) => /** @type {SVGElement} */ (el).style.opacity === "1"),
+        "pointerleave restores edge opacity",
+      );
+
+      // Rule 5: DOM tap -> vis:select once
+      nodeEl.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 2, clientX: 10, clientY: 10, bubbles: true }),
+      );
+      nodeEl.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 2, clientX: 10, clientY: 10, bubbles: true }),
+      );
+      must(selected.length === 1 && selected[0] === nodeId, "DOM tap emits vis:select");
+
+      // Rules 2 & 4: slop ignored, pan stops propagation, pointerup suppresses click
+      g.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 3,
+          clientX: 100,
+          clientY: 100,
+          bubbles: true,
+        }),
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 99,
+          clientX: 180,
+          clientY: 180,
+          bubbles: true,
+        }),
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 3,
+          clientX: 102,
+          clientY: 102,
+          bubbles: true,
+        }),
+      );
+      const movesBeforeDrag = hostMoves;
+      g.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 3,
+          clientX: 150,
+          clientY: 130,
+          bubbles: true,
+        }),
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 3,
+          clientX: 170,
+          clientY: 140,
+          bubbles: true,
+        }),
+      );
+      must(hostMoves === movesBeforeDrag, "active pan stops pointermove propagation");
+      g.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 99, clientX: 170, clientY: 140, bubbles: true }),
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 3, clientX: 170, clientY: 140, bubbles: true }),
+      );
+      const clicksBefore = hostClicks;
+      const supClick = new MouseEvent("click", { bubbles: true, cancelable: true });
+      g.dispatchEvent(supClick);
+      must(supClick.defaultPrevented && hostClicks === clicksBefore, "post-drag click suppressed");
+      const freeClick = new MouseEvent("click", { bubbles: true, cancelable: true });
+      g.dispatchEvent(freeClick);
+      must(
+        !freeClick.defaultPrevented && hostClicks === clicksBefore + 1,
+        "subsequent click passes",
+      );
+
+      g.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 4, clientX: 50, clientY: 50, bubbles: true }),
+      );
+      g.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 4, bubbles: true }));
+
+      // Rule 3: non-passive wheel zoom, min/max clamp & Canvas LOD repaint (same-size + resize)
+      const rect = g.getBoundingClientRect();
+      const wIn = new WheelEvent("wheel", {
+        deltaY: -10000,
+        clientX: rect.left + 120,
+        clientY: rect.top + 80,
+        bubbles: true,
+        cancelable: true,
+      });
+      g.dispatchEvent(wIn);
+      must(
+        wIn.defaultPrevented && hostWheels === 0,
+        "wheel zoom prevents default and stops bubble",
+      );
+      must(g.inspect().scale === 2, "wheel zoom clamps to maxScale");
+      g.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -500,
+          clientX: rect.left + 120,
+          clientY: rect.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      g.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: 10000,
+          clientX: rect.left + 120,
+          clientY: rect.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      await raf();
+      must(g.inspect().lod === "canvas", "zooming below lodScale enters Canvas LOD");
+      // Second zoom tick while in Canvas LOD exercises unchanged canvas width/height path
+      g.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -120,
+          clientX: rect.left + 120,
+          clientY: rect.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      await raf();
+
+      g.fit();
+      await raf();
+      await raf();
+      host.style.width = "520px";
+      host.style.height = "300px";
+      await wait(35);
+      await raf();
+      await raf();
+      must(g.inspect().lod === "dom", "fit() transitions back to DOM LOD");
+
+      // Rule 5: HitGrid fallback & miss
+      const snap = g.inspect();
+      const nA = /** @type {import("../src/davis/da/topology.d.ts").TopologyLayout} */ (
+        g.data
+      ).nodes.find((n) => n.id === "a");
+      if (!nA) throw new Error("node a missing");
+      const r2 = g.getBoundingClientRect();
+      const hitX = r2.left + snap.tx + (nA.x + nA.width * 0.5) * snap.scale;
+      const hitY = r2.top + snap.ty + (nA.y + nA.height * 0.5) * snap.scale;
+      const selBeforeGrid = selected.length;
+      g.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 5,
+          clientX: hitX,
+          clientY: hitY,
+          bubbles: true,
+        }),
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 5,
+          clientX: hitX,
+          clientY: hitY,
+          bubbles: true,
+        }),
+      );
+      must(
+        selected.length === selBeforeGrid + 1 && selected[selected.length - 1] === "a",
+        "HitGrid fallback emits vis:select",
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 6,
+          clientX: -500,
+          clientY: -500,
+          bubbles: true,
+        }),
+      );
+      g.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 6,
+          clientX: -500,
+          clientY: -500,
+          bubbles: true,
+        }),
+      );
+      must(selected.length === selBeforeGrid + 1, "HitGrid miss emits nothing");
+
+      // Precomputed TB TopologyLayout inheriting direction + smoothEdgePath 0/1/2/4-pt & empty bounds
+      g.data = {
+        direction: "TB",
+        nodes: [{ id: "p0", x: 0, y: 0, width: 100, height: 40, rank: 0, order: 0, label: "P0" }],
+        edges: [
+          {
+            id: "e0",
+            from: "p0",
+            to: "p0",
+            backEdge: false,
+            selfLoop: false,
+            points: [],
+            label: "empty",
+          },
+          { id: "e1", from: "p0", to: "p0", backEdge: false, selfLoop: false, points: [[10, 10]] },
+          {
+            id: "e2",
+            from: "p0",
+            to: "p0",
+            backEdge: false,
+            selfLoop: false,
+            points: [
+              [10, 10],
+              [90, 40],
+            ],
+          },
+          {
+            id: "e4",
+            from: "p0",
+            to: "p0",
+            backEdge: true,
+            selfLoop: false,
+            points: [
+              [10, 10],
+              [30, 30],
+              [60, 10],
+              [90, 40],
+            ],
+          },
+        ],
+        bounds: { width: 0, height: 0 },
+        hitGrid: { query: () => null },
+      };
+      g.fit();
+      await raf();
+      await raf();
+
+      // TB direction, maxDomNodes Canvas LOD on mount, external signal abort & double fit/dispose
+      const extAc = new AbortController();
+      const gTb = graph(
+        {
+          nodes: [{ id: "t0" }, { id: "t1" }, { id: "t2" }],
+          edges: [
+            { from: "t0", to: "t1" },
+            { from: "t1", to: "t2" },
+          ],
+        },
+        {
+          direction: "TB",
+          maxDomNodes: 2,
+          signal: extAc.signal,
+          nodeTemplate: () => {
+            const el = document.createElement("div");
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "act";
+            el.append(btn);
+            return el;
+          },
+          patchNode: (el, node) => {
+            el.setAttribute("data-patched", node.id);
+          },
+        },
+      );
+      host.append(gTb);
+      await raf();
+      await raf();
+      must(gTb.inspect().lod === "canvas", "maxDomNodes triggers Canvas LOD on mount");
+
+      // Rule 1: primary button click skips pan; middle button pans from interactive control
+      const gBtn = graph(
+        {
+          nodes: [{ id: "u0" }, { id: "u1" }],
+          edges: [{ from: "u0", to: "u1" }],
+        },
+        {
+          direction: "TB",
+          nodeTemplate: () => {
+            const el = document.createElement("div");
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "btn";
+            el.append(btn);
+            return el;
+          },
+          patchNode: (el, node) => {
+            el.setAttribute("data-patched", node.id);
+          },
+        },
+      );
+      host.append(gBtn);
+      await raf();
+      await raf();
+      const patchedBtn = gBtn.querySelector("button");
+      if (!patchedBtn || !gBtn.querySelector('[data-patched="u0"]')) {
+        throw new Error("patchNode or button missing");
+      }
+      patchedBtn.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 7,
+          button: 0,
+          clientX: 10,
+          clientY: 10,
+          bubbles: true,
+        }),
+      );
+      patchedBtn.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 7, clientX: 40, clientY: 40, bubbles: true }),
+      );
+      must(gBtn.inspect().tx === 0, "button primary drag does not pan");
+      patchedBtn.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 8,
+          button: 1,
+          clientX: 10,
+          clientY: 10,
+          bubbles: true,
+        }),
+      );
+      patchedBtn.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 8, clientX: 35, clientY: 25, bubbles: true }),
+      );
+      patchedBtn.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 8, clientX: 35, clientY: 25, bubbles: true }),
+      );
+      await raf();
+      await raf();
+      must(gBtn.inspect().tx !== 0, "middle-button drag pans from button");
+
+      gTb.fit();
+      gTb.fit();
+      const noDirLayout = /** @type {import("../src/davis/da/topology.d.ts").TopologyLayout} */ ({
+        nodes: [],
+        edges: [],
+        bounds: { width: 0, height: 0 },
+        hitGrid: { query: () => null },
+      });
+      g.data = noDirLayout;
+      gTb.data = noDirLayout;
+      extAc.abort();
+      gTb.dispose();
+      gTb.dispose();
+      gTb.fit();
+      /** @type {any} */ (gBtn)[Symbol.dispose]?.();
+      g.dispose();
+      host.remove();
     },
   };
 }
@@ -5531,6 +5973,131 @@ test("davis (unit)", async (t) => {
         assert.equal(xh.hidden && tt.hidden, true);
       },
     );
+
+    await t.test(
+      "positive/edge: topology multi-rank dummies, ports, TB direction, guards & hitGrid cell miss",
+      () => {
+        const empty = topology(/** @type {any} */ ({}));
+        assert.deepEqual(empty.nodes, []);
+        assert.deepEqual(empty.edges, []);
+        assert.deepEqual(empty.bounds, { width: 0, height: 0 });
+        assert.equal(empty.hitGrid.query(0, 0), null);
+        assert.deepEqual(topology(/** @type {any} */ (null)).nodes, []);
+        const edgeIn = topology(
+          {
+            nodes: [
+              { id: "x", width: 0, height: -5 },
+              { id: "y", width: 80, height: 40 },
+              { id: "z", width: 100, height: 40 },
+            ],
+            edges: [
+              { from: "ghost", to: "x" },
+              { from: "x", to: "y" },
+            ],
+          },
+          { nodeWidth: 100, nodeHeight: 40, rankGap: 0, nodeGap: 28 },
+        );
+        assert.equal(edgeIn.hitGrid.query(10, 20)?.id, "x");
+        assert.equal(edgeIn.hitGrid.query(10, 50), null);
+        assert.equal(edgeIn.hitGrid.query(190, 20), null);
+
+        const lr = topology(
+          {
+            nodes: [
+              { id: "a", width: 120, height: 48, label: "Start" },
+              { id: "a" },
+              /** @type {any} */ (null),
+              /** @type {any} */ ({ id: 42 }),
+              { id: "b" },
+              { id: "b2", height: 40 },
+              { id: "c" },
+              { id: "d" },
+              { id: "island" },
+            ],
+            edges: [
+              /** @type {any} */ (null),
+              { from: "a", to: "ghost" },
+              { id: "a-b", from: "a", to: "b", label: "next" },
+              { from: "a", to: "b2" },
+              { from: "a", to: "d" },
+              { from: "b", to: "c" },
+              { from: "b2", to: "c" },
+              { from: "c", to: "d" },
+              { from: "d", to: "a", label: "loop" },
+              { from: "b", to: "b", label: "retry" },
+            ],
+          },
+          { nodeWidth: 100, nodeHeight: 40, rankGap: 0, nodeGap: 0 },
+        );
+        assert.equal(lr.nodes.length, 6);
+        const longLr = lr.edges.find((e) => e.from === "a" && e.to === "d");
+        assert.ok(longLr && longLr.points.length === 4);
+        assert.ok(lr.edges.some((e) => e.id === "a-b"));
+        assert.ok(lr.edges.some((e) => e.backEdge && e.from === "d" && e.to === "a"));
+        assert.ok(lr.edges.some((e) => e.selfLoop && e.from === "b"));
+
+        const na = lr.nodes.find((n) => n.id === "a");
+        assert.ok(na);
+        assert.equal(lr.direction, "LR");
+        assert.equal(na.label, "Start");
+        assert.equal(lr.edges.find((e) => e.id === "a-b")?.label, "next");
+        assert.equal(lr.edges.find((e) => e.backEdge)?.points.length, 4);
+        for (const n of lr.nodes) {
+          assert.ok(
+            n.x >= 0 &&
+              n.y >= 0 &&
+              n.x + n.width <= lr.bounds.width &&
+              n.y + n.height <= lr.bounds.height,
+          );
+        }
+        for (const e of lr.edges) {
+          for (const [px, py] of e.points) {
+            assert.ok(px >= 0 && py >= 0 && px <= lr.bounds.width && py <= lr.bounds.height);
+          }
+        }
+        assert.equal(lr.hitGrid.query(10, na.y - 10), null);
+        assert.equal(lr.hitGrid.query(na.x + 10, na.y + 10)?.id, "a");
+
+        const tb = topology(
+          {
+            nodes: [
+              { id: "r0", width: 80, height: 32 },
+              { id: "r1" },
+              { id: "r1b" },
+              { id: "r2" },
+              { id: "r3" },
+            ],
+            edges: [
+              { from: "r0", to: "r1" },
+              { from: "r0", to: "r1b" },
+              { from: "r0", to: "r3" },
+              { from: "r1", to: "r2" },
+              { from: "r1b", to: "r2" },
+              { from: "r2", to: "r3" },
+              { from: "r3", to: "r0" },
+              { from: "r1", to: "r1" },
+            ],
+          },
+          { direction: "TB", nodeWidth: -10, nodeHeight: 0, rankGap: -5, nodeGap: -1 },
+        );
+        assert.equal(tb.nodes.length, 5);
+        const longTb = tb.edges.find((e) => e.from === "r0" && e.to === "r3");
+        assert.ok(longTb && longTb.points.length === 4);
+        assert.equal(tb.direction, "TB");
+        const tbR0 = tb.nodes.find((n) => n.id === "r0");
+        const tbR3 = tb.nodes.find((n) => n.id === "r3");
+        const tbBack = tb.edges.find((e) => e.backEdge);
+        assert.ok(tbR0 && tbR3 && tbBack && tbBack.points.length === 4);
+        assert.ok(tbBack.points[1][0] < Math.min(tbR0.x, tbR3.x));
+        assert.equal(tbBack.points[1][0], tbBack.points[2][0]);
+        for (const e of tb.edges) {
+          for (const [px, py] of e.points) {
+            assert.ok(px >= 0 && py >= 0 && px <= tb.bounds.width && py <= tb.bounds.height);
+          }
+        }
+        assert.ok(tb.bounds.height > tb.bounds.width * 0.5);
+      },
+    );
   });
 
   await t.test("vis (CDP)", async (t) => {
@@ -5577,10 +6144,14 @@ test("davis (unit)", async (t) => {
           "edge/leak: off-screen hibernation, geo 360-wrap pan/zoom, Canvas part scrub, self-LRU & 0-leak gate",
           "hibernationGeoInteractCanvasPartAndLeakGate",
         ],
+        [
+          "positive/edge: vis/graph hybrid SVG/Canvas LOD, HitGrid & 5-rule event arbitration",
+          "graphCanvasAndArbitration",
+        ],
       ]);
 
       const cov = await tab.closeTab();
-      /** @type {ReadonlyArray<[string, number]>} */
+      /** @type {ReadonlyArray<[string, number, number?]>} */
       const expected = [
         ["src/davis/vis/geo.js", 97],
         ["src/davis/vis/gov.js", 90],
@@ -5592,13 +6163,14 @@ test("davis (unit)", async (t) => {
         ["src/davis/vis/xy.js", 92],
         ["src/davis/vis/part.js", 96],
         ["src/davis/vis/vis.js", 95],
+        ["src/davis/vis/graph.js", 92],
       ];
-      for (const [file, minBranch] of expected) {
+      for (const [file, minBranch, minLine = 100] of expected) {
         const st = cov[file];
         assert.ok(st, `Missing CDP coverage for ${file}`);
         assert.ok(
-          st.linePct >= 100 && st.funcPct >= 100 && st.branchPct >= minBranch,
-          `${file} below target gate (100% lines/funcs, ${minBranch}% branches): lines=${st.linePct.toFixed(2)}% funcs=${st.funcPct.toFixed(2)}% branches=${st.branchPct.toFixed(2)}%`,
+          st.linePct >= minLine && st.funcPct >= 100 && st.branchPct >= minBranch,
+          `${file} below target gate (${minLine}% lines, 100% funcs, ${minBranch}% branches): lines=${st.linePct.toFixed(2)}% funcs=${st.funcPct.toFixed(2)}% branches=${st.branchPct.toFixed(2)}%`,
         );
       }
     });
