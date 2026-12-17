@@ -1,8 +1,9 @@
 // @ts-check
+
 import { op } from "../../op/op.js";
+import { beginDaPlan, endDaPlan, readQuota, setQuotaLimits } from "../_quota.js";
 import {
   batchToRows,
-  clampI32,
   ensureQuotaLedger,
   FRAME_TAG,
   frameFromArrays,
@@ -10,16 +11,6 @@ import {
   isDaBatch,
   notifyQuotaWake,
   OPEN_TAG,
-  Q_DA_CHUNKS_INFLIGHT,
-  Q_DA_PLANS_ACTIVE,
-  Q_DA_POINTS_INFLIGHT,
-  Q_GOV_COMPACTIONS,
-  Q_GOV_STALLS,
-  Q_MAX_DA_INFLIGHT,
-  Q_MAX_TOTAL_POINTS,
-  Q_VIS_CHARTS_INTERACTIVE,
-  Q_VIS_CHARTS_MOUNTED,
-  Q_VIS_POINTS_RETAINED,
   QUOTA_TAG,
 } from "./col.js";
 import { validate } from "./expr.js";
@@ -59,31 +50,24 @@ export { FRAME_TAG, OPEN_TAG, QUOTA_TAG, validate };
  * @param {{ maxTotalPoints?: number, maxDaInflightPoints?: number }} [limits]
  */
 function quota(limits) {
-  const { atomics, sharedMemory } = ensureQuotaLedger();
   if (limits) {
-    if (typeof limits.maxTotalPoints === "number" && limits.maxTotalPoints > 0) {
-      Atomics.store(atomics, Q_MAX_TOTAL_POINTS, clampI32(limits.maxTotalPoints));
-    }
-    if (typeof limits.maxDaInflightPoints === "number" && limits.maxDaInflightPoints > 0) {
-      Atomics.store(atomics, Q_MAX_DA_INFLIGHT, clampI32(limits.maxDaInflightPoints));
-    }
+    setQuotaLimits(limits);
     notifyQuotaWake();
   }
-  const daInflight = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
-  const visRetained = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
+  const q = readQuota();
   return Object.freeze({
-    da_plans_active: Atomics.load(atomics, Q_DA_PLANS_ACTIVE),
-    da_chunks_inflight: Atomics.load(atomics, Q_DA_CHUNKS_INFLIGHT),
-    da_points_inflight: daInflight,
-    vis_charts_mounted: Atomics.load(atomics, Q_VIS_CHARTS_MOUNTED),
-    vis_charts_interactive: Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE),
-    vis_points_retained: visRetained,
-    total_points_live: daInflight + visRetained,
-    gov_compactions_total: Atomics.load(atomics, Q_GOV_COMPACTIONS),
-    gov_backpressure_stalls_total: Atomics.load(atomics, Q_GOV_STALLS),
-    max_total_points: Atomics.load(atomics, Q_MAX_TOTAL_POINTS),
-    max_da_inflight_points: Atomics.load(atomics, Q_MAX_DA_INFLIGHT),
-    sharedMemory,
+    da_plans_active: q.daPlansActive,
+    da_chunks_inflight: q.daChunksInflight,
+    da_points_inflight: q.daPointsInflight,
+    vis_charts_mounted: q.visChartsMounted,
+    vis_charts_interactive: q.visChartsInteractive,
+    vis_points_retained: q.visPointsRetained,
+    total_points_live: q.daPointsInflight + q.visPointsRetained,
+    gov_compactions_total: q.compactions,
+    gov_backpressure_stalls_total: q.stalls,
+    max_total_points: q.maxTotalPoints,
+    max_da_inflight_points: q.maxDaInflightPoints,
+    sharedMemory: q.sharedMemory,
   });
 }
 
@@ -92,20 +76,18 @@ function quota(limits) {
  * @returns {import("../davis.d.ts").DaSnapshot}
  */
 function inspect() {
-  const { atomics, sharedMemory } = ensureQuotaLedger();
-  const inflightPoints = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
-  const retainedPoints = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
+  const q = readQuota();
   return Object.freeze({
-    activePlans: Atomics.load(atomics, Q_DA_PLANS_ACTIVE),
-    inflightChunks: Atomics.load(atomics, Q_DA_CHUNKS_INFLIGHT),
-    inflightPoints,
-    retainedPoints,
-    livePoints: inflightPoints + retainedPoints,
-    compactions: Atomics.load(atomics, Q_GOV_COMPACTIONS),
-    stalls: Atomics.load(atomics, Q_GOV_STALLS),
-    maxTotalPoints: Atomics.load(atomics, Q_MAX_TOTAL_POINTS),
-    maxInflightPoints: Atomics.load(atomics, Q_MAX_DA_INFLIGHT),
-    sharedMemory,
+    activePlans: q.daPlansActive,
+    inflightChunks: q.daChunksInflight,
+    inflightPoints: q.daPointsInflight,
+    retainedPoints: q.visPointsRetained,
+    livePoints: q.daPointsInflight + q.visPointsRetained,
+    compactions: q.compactions,
+    stalls: q.stalls,
+    maxTotalPoints: q.maxTotalPoints,
+    maxInflightPoints: q.maxDaInflightPoints,
+    sharedMemory: q.sharedMemory,
   });
 }
 
@@ -190,7 +172,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
           },
           async ({ signal, abort }) => {
             activeRuns += 1;
-            Atomics.add(atomics, Q_DA_PLANS_ACTIVE, 1);
+            beginDaPlan();
             /** @type {Array<Record<string, unknown>>} */
             const rows = [];
             try {
@@ -223,7 +205,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
               return Object.freeze(rows);
             } finally {
               activeRuns -= 1;
-              Atomics.sub(atomics, Q_DA_PLANS_ACTIVE, 1);
+              endDaPlan();
             }
           },
         ),
@@ -255,7 +237,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
         );
         const sig = signals.length > 1 ? AbortSignal.any(signals) : ctrl.signal;
         activeRuns += 1;
-        Atomics.add(atomics, Q_DA_PLANS_ACTIVE, 1);
+        beginDaPlan();
         try {
           const graph = buildExecutionGraph(
             spec,
@@ -276,7 +258,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
         } finally {
           ctrl.abort();
           activeRuns -= 1;
-          Atomics.sub(atomics, Q_DA_PLANS_ACTIVE, 1);
+          endDaPlan();
         }
       };
       return {
@@ -319,7 +301,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
             },
             async ({ signal }) => {
               activeRuns += 1;
-              Atomics.add(atomics, Q_DA_PLANS_ACTIVE, 1);
+              beginDaPlan();
               try {
                 const graph = buildExecutionGraph(
                   spec,
@@ -348,7 +330,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
                 return Object.freeze(Object.fromEntries(entries));
               } finally {
                 activeRuns -= 1;
-                Atomics.sub(atomics, Q_DA_PLANS_ACTIVE, 1);
+                endDaPlan();
               }
             },
           ),

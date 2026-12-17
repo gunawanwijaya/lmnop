@@ -1,13 +1,17 @@
 // @ts-check
+
+import {
+  addRetainedPoints,
+  getMaxInteractivePoints,
+  getMaxTotalPoints,
+  getRetainedPoints,
+  recordCompaction,
+} from "../_quota.js";
 import {
   ensureQuotaLedger,
   FRAME_TAG,
   INIT_CAP,
   localCfg,
-  Q_GOV_COMPACTIONS,
-  Q_MAX_INTERACTIVE_POINTS,
-  Q_MAX_TOTAL_POINTS,
-  Q_VIS_POINTS_RETAINED,
   reclaimGlobalHeadroom,
   SELF_MAX_POINTS,
   SELF_TAG,
@@ -207,7 +211,7 @@ export function createChartStore(hooks) {
   const tierCap = () => {
     if (selfObserver) return SELF_MAX_POINTS;
     return hooks.getTier() === "interactive"
-      ? Atomics.load(atomics, Q_MAX_INTERACTIVE_POINTS)
+      ? getMaxInteractivePoints(atomics)
       : localCfg.passivePoints;
   };
 
@@ -270,14 +274,14 @@ export function createChartStore(hooks) {
       stageCount = 0;
       stageMinVal = Number.POSITIVE_INFINITY;
       stageMaxVal = Number.NEGATIVE_INFINITY;
-      if (!selfObserver) Atomics.add(atomics, Q_GOV_COMPACTIONS, 1);
+      if (!selfObserver) recordCompaction(atomics);
     }
 
     const freed = startLen - len;
     if (freed > 0 && retainedInQuota > 0) {
       const sub = Math.min(retainedInQuota, freed);
       retainedInQuota -= sub;
-      Atomics.sub(atomics, Q_VIS_POINTS_RETAINED, sub);
+      addRetainedPoints(-sub, atomics);
     }
     hooks.onScrubClamp();
     return freed;
@@ -286,12 +290,12 @@ export function createChartStore(hooks) {
   /** @param {Float32Array} rowVals @param {number} K */
   const commitSlot = (rowVals, K) => {
     if (hooks.isDead() || K === 0 || cols.length < K) return;
-    const maxTotal = Atomics.load(atomics, Q_MAX_TOTAL_POINTS);
+    const maxTotal = getMaxTotalPoints(atomics);
     const cCap = tierCap();
     if (len >= cCap) compact(cCap >> 1);
-    if (!selfObserver && Atomics.load(atomics, Q_VIS_POINTS_RETAINED) + 1 > maxTotal) {
+    if (!selfObserver && getRetainedPoints(atomics) + 1 > maxTotal) {
       reclaimGlobalHeadroom(INIT_CAP, hooks.id);
-      if (Atomics.load(atomics, Q_VIS_POINTS_RETAINED) + 1 > maxTotal) {
+      if (getRetainedPoints(atomics) + 1 > maxTotal) {
         compact(Math.max(128, len >> 1));
       }
     }
@@ -300,7 +304,7 @@ export function createChartStore(hooks) {
     for (let c = 0; c < K; c += 1) cols[c][len] = rowVals[c];
     len += 1;
     if (!selfObserver) {
-      Atomics.add(atomics, Q_VIS_POINTS_RETAINED, 1);
+      addRetainedPoints(1, atomics);
       retainedInQuota += 1;
     }
   };
@@ -343,7 +347,7 @@ export function createChartStore(hooks) {
       if (/** @type {any} */ (frame)[SELF_TAG] && !selfObserver) {
         selfObserver = true;
         if (retainedInQuota > 0) {
-          Atomics.sub(atomics, Q_VIS_POINTS_RETAINED, retainedInQuota);
+          addRetainedPoints(-retainedInQuota, atomics);
           retainedInQuota = 0;
         }
       }
@@ -353,7 +357,7 @@ export function createChartStore(hooks) {
 
       if (frame.kind === "grid") {
         if (retainedInQuota > 0) {
-          Atomics.sub(atomics, Q_VIS_POINTS_RETAINED, retainedInQuota);
+          addRetainedPoints(-retainedInQuota, atomics);
           retainedInQuota = 0;
         }
         [gridRows, gridCols] = frame.shape;
@@ -372,7 +376,7 @@ export function createChartStore(hooks) {
           }
         }
         if (!selfObserver) {
-          Atomics.add(atomics, Q_VIS_POINTS_RETAINED, cells);
+          addRetainedPoints(cells, atomics);
           retainedInQuota += cells;
         }
         ingestedTotal += cells;
@@ -481,7 +485,7 @@ export function createChartStore(hooks) {
 
   const releaseQuota = () => {
     if (retainedInQuota > 0) {
-      Atomics.sub(atomics, Q_VIS_POINTS_RETAINED, retainedInQuota);
+      addRetainedPoints(-retainedInQuota, atomics);
       retainedInQuota = 0;
     }
     stageCount = 0;

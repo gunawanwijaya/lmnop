@@ -1,4 +1,6 @@
 // @ts-check
+
+import { releaseDaInflight, tryAcquireDaInflight } from "../_quota.js";
 import {
   allocCol,
   ensureQuotaLedger,
@@ -10,12 +12,6 @@ import {
   isValidAt,
   notifyQuotaWake,
   parseDType,
-  Q_DA_CHUNKS_INFLIGHT,
-  Q_DA_POINTS_INFLIGHT,
-  Q_GOV_STALLS,
-  Q_MAX_DA_INFLIGHT,
-  Q_MAX_TOTAL_POINTS,
-  Q_VIS_POINTS_RETAINED,
   readAsNumber,
   rowsToBatch,
   toFixedBigInt,
@@ -598,8 +594,7 @@ async function* runPackStream(upstream, node, ctx) {
         if (released) return;
         released = true;
         inflightReleases.delete(release);
-        Atomics.sub(ctx.atomics, Q_DA_CHUNKS_INFLIGHT, 1);
-        Atomics.sub(ctx.atomics, Q_DA_POINTS_INFLIGHT, points);
+        releaseDaInflight(points, ctx.atomics);
         if (data.buffer.byteLength === bytesNeeded && freeBuffers.length < 8) {
           freeBuffers.push(data.buffer);
         }
@@ -991,20 +986,7 @@ export function createMulticast(factory, branchCount, highWaterMark = 4) {
 async function acquireFrameQuota(pointsNeeded, signal, atomics) {
   const { wake } = ensureQuotaLedger();
   while (!signal.aborted) {
-    const inflight = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
-    const retained = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
-    const maxInflight = Atomics.load(atomics, Q_MAX_DA_INFLIGHT);
-    const maxTotal = Atomics.load(atomics, Q_MAX_TOTAL_POINTS);
-
-    if (
-      (inflight === 0 || inflight + pointsNeeded <= maxInflight) &&
-      (inflight + retained === 0 || inflight + retained + pointsNeeded <= maxTotal)
-    ) {
-      Atomics.add(atomics, Q_DA_CHUNKS_INFLIGHT, 1);
-      Atomics.add(atomics, Q_DA_POINTS_INFLIGHT, pointsNeeded);
-      return;
-    }
-    Atomics.add(atomics, Q_GOV_STALLS, 1);
+    if (tryAcquireDaInflight(pointsNeeded, atomics)) return;
     await new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);

@@ -1,30 +1,31 @@
 // @ts-check
 
-import { features as hintsFeatures } from "../../lmn/hints.js";
 import { lmn } from "../../lmn/lmn.js";
 import {
   frame as loopFrame,
   inspect as loopInspect,
   pressure as loopPressure,
 } from "../../op/scheduler.js";
+import {
+  claimChartSlot,
+  ensureQuotaLedger,
+  getInteractiveChartCap,
+  getInteractiveCharts,
+  getLivePoints,
+  getMaxTotalPoints,
+  QUOTA_TAG,
+  readQuota,
+  releaseChartSlot,
+  releaseInteractiveSlot,
+  setInteractiveCharts,
+  setQuotaLimits,
+  tryClaimInteractiveSlot,
+} from "../_quota.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
-export const QUOTA_TAG = Symbol.for("davis.quota");
+export { claimChartSlot, ensureQuotaLedger, QUOTA_TAG, releaseChartSlot };
 export const OPEN_TAG = Symbol.for("davis.open");
 export const SELF_TAG = Symbol("davis.self");
-
-export const Q_DA_PLANS_ACTIVE = 0;
-export const Q_DA_CHUNKS_INFLIGHT = 1;
-export const Q_DA_POINTS_INFLIGHT = 2;
-export const Q_VIS_CHARTS_MOUNTED = 3;
-export const Q_VIS_CHARTS_INTERACTIVE = 4;
-export const Q_VIS_POINTS_RETAINED = 5;
-export const Q_GOV_COMPACTIONS = 6;
-export const Q_GOV_STALLS = 7;
-export const Q_MAX_TOTAL_POINTS = 8;
-export const Q_MAX_INTERACTIVE_CHARTS = 9;
-export const Q_MAX_INTERACTIVE_POINTS = 10;
-export const Q_MAX_DA_INFLIGHT = 11;
 
 export const INIT_CAP = 2048;
 export const SELF_MAX_POINTS = 4096;
@@ -84,26 +85,6 @@ const FRAME_RING = 64;
  * }} ManagedChart
  */
 
-/** @returns {{ atomics: Int32Array, sharedMemory: boolean }} */
-export function ensureQuotaLedger() {
-  const host = /** @type {Record<symbol, { atomics: Int32Array, sharedMemory: boolean }>} */ (
-    /** @type {unknown} */ (globalThis)
-  );
-  if (host[QUOTA_TAG]?.atomics instanceof Int32Array) {
-    return host[QUOTA_TAG];
-  }
-  const canShare = globalThis.crossOriginIsolated === true && hintsFeatures().sharedMemory;
-  const buf = canShare ? new SharedArrayBuffer(64) : new ArrayBuffer(64);
-  const atomics = new Int32Array(buf);
-  Atomics.store(atomics, Q_MAX_TOTAL_POINTS, 10_000_000);
-  Atomics.store(atomics, Q_MAX_INTERACTIVE_CHARTS, 12);
-  Atomics.store(atomics, Q_MAX_INTERACTIVE_POINTS, 1_000_000);
-  Atomics.store(atomics, Q_MAX_DA_INFLIGHT, 524_288);
-  const entry = { atomics, sharedMemory: canShare };
-  host[QUOTA_TAG] = entry;
-  return entry;
-}
-
 export const localCfg = {
   passivePoints: 2048,
   frameBudget: 8,
@@ -139,12 +120,12 @@ export function bumpTouchClock() {
 
 /** @returns {Readonly<VisBudget>} */
 export function readBudget() {
-  const { atomics } = ensureQuotaLedger();
+  const q = readQuota();
   return Object.freeze({
-    maxTotalPoints: Atomics.load(atomics, Q_MAX_TOTAL_POINTS),
-    maxInteractiveCharts: Atomics.load(atomics, Q_MAX_INTERACTIVE_CHARTS),
-    maxInteractivePoints: Atomics.load(atomics, Q_MAX_INTERACTIVE_POINTS),
-    maxDaInflightPoints: Atomics.load(atomics, Q_MAX_DA_INFLIGHT),
+    maxTotalPoints: q.maxTotalPoints,
+    maxInteractiveCharts: q.maxInteractiveCharts,
+    maxInteractivePoints: q.maxInteractivePoints,
+    maxDaInflightPoints: q.maxDaInflightPoints,
     passivePoints: localCfg.passivePoints,
     frameBudget: localCfg.frameBudget,
     svgCeiling: localCfg.svgCeiling,
@@ -152,7 +133,8 @@ export function readBudget() {
 }
 
 export function readTelemetrySnapshot() {
-  const { atomics, sharedMemory } = ensureQuotaLedger();
+  const q = readQuota();
+  const { sharedMemory } = q;
   let memBytes = 0;
   let passiveCount = 0;
   for (const inst of registry.values()) {
@@ -166,22 +148,19 @@ export function readTelemetrySnapshot() {
     p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
   }
 
-  const daInflight = Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
-  const visRetained = Atomics.load(atomics, Q_VIS_POINTS_RETAINED);
-
   return Object.freeze({
     ts: Date.now(),
-    da_plans_active: Atomics.load(atomics, Q_DA_PLANS_ACTIVE),
-    da_chunks_inflight: Atomics.load(atomics, Q_DA_CHUNKS_INFLIGHT),
-    da_points_inflight: daInflight,
-    vis_charts_mounted: Atomics.load(atomics, Q_VIS_CHARTS_MOUNTED),
-    vis_charts_interactive: Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE),
+    da_plans_active: q.daPlansActive,
+    da_chunks_inflight: q.daChunksInflight,
+    da_points_inflight: q.daPointsInflight,
+    vis_charts_mounted: q.visChartsMounted,
+    vis_charts_interactive: q.visChartsInteractive,
     vis_charts_passive: passiveCount,
-    vis_points_retained: visRetained,
-    total_points_live: daInflight + visRetained,
+    vis_points_retained: q.visPointsRetained,
+    total_points_live: q.daPointsInflight + q.visPointsRetained,
     vis_memory_bytes: memBytes,
-    gov_compactions_total: Atomics.load(atomics, Q_GOV_COMPACTIONS),
-    gov_backpressure_stalls_total: Atomics.load(atomics, Q_GOV_STALLS),
+    gov_compactions_total: q.compactions,
+    gov_backpressure_stalls_total: q.stalls,
     vis_governor_promotions_total: promotionsTotal,
     vis_governor_demotions_total: demotionsTotal,
     vis_frame_last_ms: Number(lastFrameMs.toFixed(2)),
@@ -263,9 +242,8 @@ export function unschedulePaint(inst) {
  */
 export function reclaimGlobalHeadroom(incomingPoints, requesterId = -1) {
   const { atomics } = ensureQuotaLedger();
-  const maxTotal = Atomics.load(atomics, Q_MAX_TOTAL_POINTS);
-  const live = () =>
-    Atomics.load(atomics, Q_VIS_POINTS_RETAINED) + Atomics.load(atomics, Q_DA_POINTS_INFLIGHT);
+  const maxTotal = getMaxTotalPoints(atomics);
+  const live = () => getLivePoints(atomics);
 
   if (live() + incomingPoints <= maxTotal) return;
 
@@ -290,8 +268,7 @@ export function reclaimGlobalHeadroom(incomingPoints, requesterId = -1) {
 
 export function backfillInteractiveSlots() {
   const { atomics } = ensureQuotaLedger();
-  const maxInter = Atomics.load(atomics, Q_MAX_INTERACTIVE_CHARTS);
-  if (Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE) >= maxInter) return;
+  if (getInteractiveCharts(atomics) >= getInteractiveChartCap(atomics)) return;
 
   const waiting = [...registry.values()]
     .filter((c) => c.tier === "passive")
@@ -301,8 +278,7 @@ export function backfillInteractiveSlots() {
     });
 
   for (const cand of waiting) {
-    if (Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE) >= maxInter) break;
-    Atomics.add(atomics, Q_VIS_CHARTS_INTERACTIVE, 1);
+    if (!tryClaimInteractiveSlot(atomics)) break;
     cand.setTier("interactive");
     schedulePaint(cand);
   }
@@ -314,10 +290,10 @@ export function promoteToInteractive(target) {
   target.lastTouch = bumpTouchClock();
   if (target.tier === "interactive") return;
 
-  const maxInter = Atomics.load(atomics, Q_MAX_INTERACTIVE_CHARTS);
+  const maxInter = getInteractiveChartCap(atomics);
   if (maxInter <= 0) return;
 
-  while (Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE) >= maxInter) {
+  while (getInteractiveCharts(atomics) >= maxInter) {
     /** @type {ManagedChart | null} */
     let victim = null;
     for (const c of registry.values()) {
@@ -332,14 +308,13 @@ export function promoteToInteractive(target) {
     }
     if (!victim) break;
     victim.setTier("passive");
-    Atomics.sub(atomics, Q_VIS_CHARTS_INTERACTIVE, 1);
+    releaseInteractiveSlot(atomics);
     victim.compact(localCfg.passivePoints);
     demotionsTotal += 1;
     schedulePaint(victim);
   }
 
-  if (Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE) < maxInter) {
-    Atomics.add(atomics, Q_VIS_CHARTS_INTERACTIVE, 1);
+  if (tryClaimInteractiveSlot(atomics)) {
     target.setTier("interactive");
     promotionsTotal += 1;
     schedulePaint(target);
@@ -351,18 +326,7 @@ export function promoteToInteractive(target) {
 export function budget(patch) {
   const { atomics } = ensureQuotaLedger();
   if (patch) {
-    if (typeof patch.maxTotalPoints === "number" && patch.maxTotalPoints > 0) {
-      Atomics.store(atomics, Q_MAX_TOTAL_POINTS, Math.trunc(patch.maxTotalPoints));
-    }
-    if (typeof patch.maxInteractiveCharts === "number" && patch.maxInteractiveCharts >= 0) {
-      Atomics.store(atomics, Q_MAX_INTERACTIVE_CHARTS, Math.trunc(patch.maxInteractiveCharts));
-    }
-    if (typeof patch.maxInteractivePoints === "number" && patch.maxInteractivePoints > 0) {
-      Atomics.store(atomics, Q_MAX_INTERACTIVE_POINTS, Math.trunc(patch.maxInteractivePoints));
-    }
-    if (typeof patch.maxDaInflightPoints === "number" && patch.maxDaInflightPoints > 0) {
-      Atomics.store(atomics, Q_MAX_DA_INFLIGHT, Math.trunc(patch.maxDaInflightPoints));
-    }
+    setQuotaLimits(patch);
     if (typeof patch.passivePoints === "number" && patch.passivePoints >= 64) {
       localCfg.passivePoints = Math.trunc(patch.passivePoints);
     }
@@ -377,15 +341,15 @@ export function budget(patch) {
     for (const c of registry.values()) {
       if (c.tier === "interactive") actualInter += 1;
     }
-    Atomics.store(atomics, Q_VIS_CHARTS_INTERACTIVE, actualInter);
-    const capInter = Atomics.load(atomics, Q_MAX_INTERACTIVE_CHARTS);
-    while (Atomics.load(atomics, Q_VIS_CHARTS_INTERACTIVE) > capInter) {
+    setInteractiveCharts(actualInter, atomics);
+    const capInter = getInteractiveChartCap(atomics);
+    while (getInteractiveCharts(atomics) > capInter) {
       const oldest = [...registry.values()]
         .filter((c) => c.tier === "interactive")
         .sort((a, b) => a.lastTouch - b.lastTouch)[0];
       if (!oldest) break;
       oldest.setTier("passive");
-      Atomics.sub(atomics, Q_VIS_CHARTS_INTERACTIVE, 1);
+      releaseInteractiveSlot(atomics);
       oldest.compact(localCfg.passivePoints);
       demotionsTotal += 1;
       schedulePaint(oldest);

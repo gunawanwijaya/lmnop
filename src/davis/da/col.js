@@ -1,27 +1,21 @@
 // @ts-check
 
+import { clampI32, ensureQuotaLedger, MAX_I32, notifyQuotaWake, QUOTA_TAG } from "../_quota.js";
 import { FRAME_TAG, frameFromArrays, frameFromGeoJson } from "./frame.js";
 
-export { FRAME_TAG, frameFromArrays, frameFromGeoJson };
-export const QUOTA_TAG = Symbol.for("davis.quota");
+export {
+  clampI32,
+  ensureQuotaLedger,
+  FRAME_TAG,
+  frameFromArrays,
+  frameFromGeoJson,
+  MAX_I32,
+  notifyQuotaWake,
+  QUOTA_TAG,
+};
 export const OPEN_TAG = Symbol.for("davis.open");
 
 export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-export const MAX_I32 = 0x7fff_ffff;
-
-// Shared 16-slot Int32Array atomic ledger indices (`da` + `vis`)
-export const Q_DA_PLANS_ACTIVE = 0;
-export const Q_DA_CHUNKS_INFLIGHT = 1;
-export const Q_DA_POINTS_INFLIGHT = 2;
-export const Q_VIS_CHARTS_MOUNTED = 3;
-export const Q_VIS_CHARTS_INTERACTIVE = 4;
-export const Q_VIS_POINTS_RETAINED = 5;
-export const Q_GOV_COMPACTIONS = 6;
-export const Q_GOV_STALLS = 7;
-export const Q_MAX_TOTAL_POINTS = 8;
-export const Q_MAX_INTERACTIVE_CHARTS = 9;
-export const Q_MAX_INTERACTIVE_POINTS = 10;
-export const Q_MAX_DA_INFLIGHT = 11;
 
 export const POW10_BIG = Array.from({ length: 19 }, (_, i) => 10n ** BigInt(i));
 export const POW10_NUM = Array.from({ length: 19 }, (_, i) => 10 ** i);
@@ -50,44 +44,6 @@ export const POW10_NUM = Array.from({ length: 19 }, (_, i) => 10 ** i);
  *   wake?: Set<() => void>,
  * }} QuotaLedger
  */
-
-/** @param {number} n */
-export function clampI32(n) {
-  const v = Math.trunc(n);
-  if (v < 1) return 1;
-  return Math.min(v, MAX_I32);
-}
-
-/** @returns {QuotaLedger} */
-export function ensureQuotaLedger() {
-  const host = /** @type {Record<symbol, QuotaLedger>} */ (/** @type {unknown} */ (globalThis));
-  const cur = host[QUOTA_TAG];
-  if (cur?.atomics instanceof Int32Array) {
-    if (!cur.wake) cur.wake = new Set();
-    return cur;
-  }
-  const canShare =
-    globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === "function";
-  const buf = canShare ? new SharedArrayBuffer(64) : new ArrayBuffer(64);
-  const atomics = new Int32Array(buf);
-  Atomics.store(atomics, Q_MAX_TOTAL_POINTS, 10_000_000);
-  Atomics.store(atomics, Q_MAX_INTERACTIVE_CHARTS, 12);
-  Atomics.store(atomics, Q_MAX_INTERACTIVE_POINTS, 1_000_000);
-  Atomics.store(atomics, Q_MAX_DA_INFLIGHT, 524_288);
-  const entry = { atomics, sharedMemory: canShare, wake: new Set() };
-  host[QUOTA_TAG] = entry;
-  return entry;
-}
-
-/** Wake any same-realm producers stalled on quota headroom. */
-export function notifyQuotaWake() {
-  const host = /** @type {Record<symbol, QuotaLedger>} */ (/** @type {unknown} */ (globalThis));
-  const wake = host[QUOTA_TAG]?.wake;
-  if (!wake || wake.size === 0) return;
-  const list = [...wake];
-  wake.clear();
-  for (let i = 0; i < list.length; i += 1) list[i]();
-}
 
 /** @param {string | undefined} raw */
 export function parseDType(raw = "f64") {

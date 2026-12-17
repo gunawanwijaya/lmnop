@@ -2,18 +2,6 @@ export declare const FRAME_TAG: unique symbol;
 export declare const QUOTA_TAG: unique symbol;
 export declare const OPEN_TAG: unique symbol;
 export declare const SELF_TAG: unique symbol;
-export declare const Q_DA_PLANS_ACTIVE = 0;
-export declare const Q_DA_CHUNKS_INFLIGHT = 1;
-export declare const Q_DA_POINTS_INFLIGHT = 2;
-export declare const Q_VIS_CHARTS_MOUNTED = 3;
-export declare const Q_VIS_CHARTS_INTERACTIVE = 4;
-export declare const Q_VIS_POINTS_RETAINED = 5;
-export declare const Q_GOV_COMPACTIONS = 6;
-export declare const Q_GOV_STALLS = 7;
-export declare const Q_MAX_TOTAL_POINTS = 8;
-export declare const Q_MAX_INTERACTIVE_CHARTS = 9;
-export declare const Q_MAX_INTERACTIVE_POINTS = 10;
-export declare const Q_MAX_DA_INFLIGHT = 11;
 export declare const INIT_CAP = 2048;
 export declare const SELF_MAX_POINTS = 4096;
 export type VisMode =
@@ -137,6 +125,8 @@ export declare function ensureQuotaLedger(): {
   atomics: Int32Array;
   sharedMemory: boolean;
 };
+export declare function claimChartSlot(): "interactive" | "passive";
+export declare function releaseChartSlot(wasInteractive: boolean): void;
 export declare const localCfg: {
   passivePoints: number;
   frameBudget: number;
