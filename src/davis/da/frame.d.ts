@@ -1,6 +1,8 @@
 import type { GeoOptions } from "../davis.d.ts";
 
-export declare const FRAME_TAG: unique symbol;
+import { FRAME_TAG } from "../davis.d.ts";
+
+export { FRAME_TAG };
 
 export type TimeUnit = "auto" | "ms" | "s" | "us" | "ns" | "iso";
 

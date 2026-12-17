@@ -6,6 +6,24 @@ const MAX_FLUSH_PASSES = 100;
 const PROTO_HUB = new EventTarget();
 
 /**
+ * @param {StateCore} core
+ * @param {string} key
+ * @param {Map<Set<() => void>, { core: StateCore, key: string }>} buckets
+ * @param {() => void} listener
+ */
+function attachSubBucket(core, key, buckets, listener) {
+  let keySubs = core.subs.get(key);
+  if (!keySubs) {
+    keySubs = new Set();
+    core.subs.set(key, keySubs);
+  }
+  if (!buckets.has(keySubs)) {
+    keySubs.add(listener);
+    buckets.set(keySubs, { core, key });
+  }
+}
+
+/**
  * @typedef {{
  *   hub: EventTarget | null,
  *   data: Record<string, any>,
@@ -202,16 +220,7 @@ export function createComputed(getter, options, scopeSignal) {
    */
   const collectUpstream = (core, key, sig) => {
     if (sig) watchSignal(sig);
-    if (disposed) return;
-    let keySubs = core.subs.get(key);
-    if (!keySubs) {
-      keySubs = new Set();
-      core.subs.set(key, keySubs);
-    }
-    if (!upBuckets.has(keySubs)) {
-      keySubs.add(onUpstreamDirty);
-      upBuckets.set(keySubs, { core, key });
-    }
+    if (!disposed) attachSubBucket(core, key, upBuckets, onUpstreamDirty);
   };
 
   const read = () => {
@@ -384,16 +393,7 @@ export function bindReactive(getter, applyOrOpts, maybeOpts, scopeSignal) {
    */
   const collect = (core, key, sig) => {
     if (sig) watchSignal(sig);
-    if (disposed) return;
-    let keySubs = core.subs.get(key);
-    if (!keySubs) {
-      keySubs = new Set();
-      core.subs.set(key, keySubs);
-    }
-    if (!buckets.has(keySubs)) {
-      keySubs.add(schedule);
-      buckets.set(keySubs, { core, key });
-    }
+    if (!disposed) attachSubBucket(core, key, buckets, schedule);
   };
 
   evaluate();

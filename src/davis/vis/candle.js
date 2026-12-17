@@ -3,6 +3,23 @@ import { lmn } from "../../lmn/lmn.js";
 import { mountVisMode } from "./_shared.js";
 
 /**
+ * @param {any} g
+ * @param {number} i
+ * @param {any} th
+ */
+function candlePoint(g, i, th) {
+  const q0 = g.valAt(1, i);
+  const q1 = g.valAt(2, i);
+  const q2 = g.valAt(3, i);
+  const q3 = g.valAt(4, i);
+  const q4 = g.valAt(5, i);
+  const col = q3 >= q1 ? (th.up ?? "#34d399") : (th.down ?? "#f87171");
+  const top = g.sy(Math.max(q1, q3));
+  const bot = g.sy(Math.min(q1, q3));
+  return { q0, q2, q4, col, top, bot };
+}
+
+/**
  * Compute X-coordinate-aligned stock candle pitch & body width (~82% of X-bin pitch).
  * @param {any} g
  */
@@ -36,14 +53,7 @@ export function buildCandleSvg(g, th, ink) {
   const { bw } = candleLayout(g);
   for (let i = g.visStart; i <= g.visEnd; i += 1) {
     const cx = g.sx(g.valAt(0, i));
-    const q0 = g.valAt(1, i);
-    const q1 = g.valAt(2, i);
-    const q2 = g.valAt(3, i);
-    const q3 = g.valAt(4, i);
-    const q4 = g.valAt(5, i);
-    const col = q3 >= q1 ? (th.up ?? "#34d399") : (th.down ?? "#f87171");
-    const top = g.sy(Math.max(q1, q3));
-    const bot = g.sy(Math.min(q1, q3));
+    const { q0, q2, q4, col, top, bot } = candlePoint(g, i, th);
     out.push(
       lmn("line", {
         x1: cx.toFixed(1),
@@ -83,14 +93,7 @@ export function paintCandleCanvas(c, g, th, ink, stride) {
   const { bw } = candleLayout(g);
   for (let i = g.visStart; i <= g.visEnd; i += stride) {
     const cx = Math.round(g.sx(g.valAt(0, i))) + 0.5;
-    const q0 = g.valAt(1, i);
-    const q1 = g.valAt(2, i);
-    const q2 = g.valAt(3, i);
-    const q3 = g.valAt(4, i);
-    const q4 = g.valAt(5, i);
-    const col = q3 >= q1 ? (th.up ?? "#34d399") : (th.down ?? "#f87171");
-    const top = g.sy(Math.max(q1, q3));
-    const bot = g.sy(Math.min(q1, q3));
+    const { q0, q2, q4, col, top, bot } = candlePoint(g, i, th);
     c.strokeStyle = col;
     c.beginPath();
     c.moveTo(cx, g.sy(q4));

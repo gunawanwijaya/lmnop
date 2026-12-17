@@ -231,47 +231,14 @@ export function rowsToBatch(rows, schemaHint) {
           break;
         }
       }
-      spec =
-        typeof sampleVal === "boolean"
-          ? "bool"
-          : typeof sampleVal === "number" ||
-              (typeof sampleVal === "string" && /^-?\d+(?:\.\d+)?$/.test(sampleVal.trim()))
-            ? "f64"
-            : "utf8";
+      spec = inferDTypeFromSample(sampleVal);
     }
 
     const col = allocCol(spec, n);
     const { kind, scale } = parseDType(spec);
 
     for (let r = 0; r < n; r += 1) {
-      const raw = rows[r]?.[key];
-      if (raw === null || raw === undefined || raw === "") {
-        if (kind === "f64" || kind === "f32") {
-          /** @type {Float64Array | Float32Array} */ (col.data)[r] = Number.NaN;
-        } else {
-          ensureValidityMask(col, n)[r] = 0;
-        }
-        continue;
-      }
-      if (kind === "fixed") {
-        const bi = toFixedBigInt(raw, scale);
-        if (bi === null) ensureValidityMask(col, n)[r] = 0;
-        /** @type {BigInt64Array} */ else col.data[r] = bi;
-      } else if (kind === "i32") {
-        const num = Number(raw);
-        if (!Number.isFinite(num)) ensureValidityMask(col, n)[r] = 0;
-        /** @type {Int32Array} */ else col.data[r] = Math.trunc(num);
-      } else if (kind === "bool") {
-        /** @type {Uint8Array} */ (col.data)[r] =
-          raw === true || raw === 1 || raw === "true" || raw === "1" ? 1 : 0;
-      } else if (kind === "utf8" || kind === "dict") {
-        /** @type {Array<any>} */ (col.data)[r] = String(raw);
-      } else {
-        const num = typeof raw === "number" ? raw : Number(raw);
-        /** @type {Float64Array | Float32Array} */ (col.data)[r] = Number.isFinite(num)
-          ? num
-          : Number.NaN;
-      }
+      writeColumnCell(col, kind, scale, n, r, rows[r]?.[key]);
     }
     cols[key] = col;
   }
@@ -333,4 +300,55 @@ export function gatherRows(batch, keep) {
     cols[k] = dst;
   }
   return { rows: m, cols };
+}
+
+/**
+ * @param {unknown} sample
+ * @returns {string}
+ */
+export function inferDTypeFromSample(sample) {
+  return typeof sample === "boolean"
+    ? "bool"
+    : typeof sample === "number" ||
+        (typeof sample === "string" && /^-?\d+(?:\.\d+)?$/.test(sample.trim()))
+      ? "f64"
+      : "utf8";
+}
+
+/**
+ * @param {ReturnType<typeof allocCol>} col
+ * @param {string} kind
+ * @param {number} scale
+ * @param {number} n
+ * @param {number} idx
+ * @param {unknown} raw
+ */
+export function writeColumnCell(col, kind, scale, n, idx, raw) {
+  if (raw === null || raw === undefined || raw === "") {
+    if (kind === "f64" || kind === "f32") {
+      /** @type {Float64Array | Float32Array} */ (col.data)[idx] = Number.NaN;
+    } else {
+      ensureValidityMask(col, n)[idx] = 0;
+    }
+    return;
+  }
+  if (kind === "fixed") {
+    const bi = toFixedBigInt(raw, scale);
+    if (bi === null) ensureValidityMask(col, n)[idx] = 0;
+    /** @type {BigInt64Array} */ else col.data[idx] = bi;
+  } else if (kind === "i32") {
+    const num = Number(raw);
+    if (!Number.isFinite(num)) ensureValidityMask(col, n)[idx] = 0;
+    /** @type {Int32Array} */ else col.data[idx] = Math.trunc(num);
+  } else if (kind === "bool") {
+    /** @type {Uint8Array} */ (col.data)[idx] =
+      raw === true || raw === 1 || raw === "true" || raw === "1" ? 1 : 0;
+  } else if (kind === "utf8" || kind === "dict") {
+    /** @type {Array<any>} */ (col.data)[idx] = String(raw);
+  } else {
+    const num = typeof raw === "number" ? raw : Number(raw);
+    /** @type {Float64Array | Float32Array} */ (col.data)[idx] = Number.isFinite(num)
+      ? num
+      : Number.NaN;
+  }
 }

@@ -4,15 +4,10 @@ import { mountVisMode } from "./_shared.js";
 import { fmtNum } from "./store.js";
 
 /**
- * Build SVG binned bar/histogram elements.
  * @param {any} g
- * @param {{ accent: string, scrub: string, muted: string, grid: string }} colors
- * @returns {Element[]}
+ * @param {number} bCount
  */
-export function buildBinsSvg(g, { accent, scrub, muted, grid }) {
-  /** @type {Element[]} */
-  const nodes = [];
-  const bCount = 20;
+function computeBins(g, bCount) {
   const bins = new Uint32Array(bCount);
   let peak = 1;
   for (let i = 0; i < g.len; i += 1) {
@@ -23,6 +18,20 @@ export function buildBinsSvg(g, { accent, scrub, muted, grid }) {
     bins[bi] += 1;
     if (bins[bi] > peak) peak = bins[bi];
   }
+  return { bins, peak };
+}
+
+/**
+ * Build SVG binned bar/histogram elements.
+ * @param {any} g
+ * @param {{ accent: string, scrub: string, muted: string, grid: string }} colors
+ * @returns {Element[]}
+ */
+export function buildBinsSvg(g, { accent, scrub, muted, grid }) {
+  /** @type {Element[]} */
+  const nodes = [];
+  const bCount = 20;
+  const { bins, peak } = computeBins(g, bCount);
   for (const frac of [0, 0.5, 1]) {
     const py = Number((g.y1 - frac * g.ph).toFixed(1));
     nodes.push(
@@ -91,16 +100,7 @@ export function buildBinsSvg(g, { accent, scrub, muted, grid }) {
  */
 export function paintBinsCanvas(c, g, { accent, scrub, muted, grid }) {
   const bCount = 24;
-  const bins = new Uint32Array(bCount);
-  let peak = 1;
-  for (let i = 0; i < g.len; i += 1) {
-    const bi = Math.min(
-      bCount - 1,
-      Math.max(0, Math.floor(((g.valAt(0, i) - g.minX) / (g.maxX - g.minX || 1)) * bCount)),
-    );
-    bins[bi] += 1;
-    if (bins[bi] > peak) peak = bins[bi];
-  }
+  const { bins, peak } = computeBins(g, bCount);
   c.font = "10px ui-monospace, system-ui, sans-serif";
   c.textAlign = "right";
   for (const frac of [0, 0.5, 1]) {

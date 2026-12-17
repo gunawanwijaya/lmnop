@@ -130,3 +130,12 @@ export declare function gatherRows(batch: DaBatch, keep: ArrayLike<number>): DaB
  * @param {{ kind?: "cols" | "grid", cols?: readonly string[], precision?: "f32" | "f64" }} [opts]
  * @returns {VisFrame}
  */
+export function inferDTypeFromSample(sample: unknown): string;
+export function writeColumnCell(
+  col: DaCol,
+  kind: string,
+  scale: number,
+  n: number,
+  idx: number,
+  raw: unknown,
+): void;

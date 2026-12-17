@@ -25,6 +25,33 @@ import {
 import { validate } from "./expr.js";
 import { buildExecutionGraph } from "./ops.js";
 
+/**
+ * @param {AsyncIterable<any>} stream
+ * @param {string} name
+ * @param {number} maxRows
+ * @param {() => void} onBatch
+ * @param {(n: number) => void} onRows
+ * @param {() => void} onFrame
+ */
+async function collectTargetRows(stream, name, maxRows, onBatch, onRows, onFrame) {
+  /** @type {Array<Record<string, unknown>>} */
+  const rows = [];
+  for await (const chunk of stream) {
+    if (isDaBatch(chunk)) {
+      onBatch();
+      if (rows.length + chunk.rows > maxRows) {
+        throw new RangeError(`da.all("${name}"): exceeded maxRows safeguard (${maxRows})`);
+      }
+      onRows(chunk.rows);
+      rows.push(...batchToRows(chunk));
+    } else if (chunk?.[FRAME_TAG]) {
+      onFrame();
+      chunk.release?.();
+    }
+  }
+  return /** @type {const} */ ([name, Object.freeze(rows)]);
+}
+
 export { FRAME_TAG, OPEN_TAG, QUOTA_TAG, validate };
 
 /**
@@ -301,26 +328,22 @@ function createPlanHandle(planInput, bindings, options = {}) {
                   makeRunCtx(runOpts, signal),
                 );
                 const entries = await Promise.all(
-                  names.map(async (name, i) => {
-                    /** @type {Array<Record<string, unknown>>} */
-                    const rows = [];
-                    for await (const chunk of graph.resolveStream(targets[i])) {
-                      if (isDaBatch(chunk)) {
+                  names.map((name, i) =>
+                    collectTargetRows(
+                      graph.resolveStream(targets[i]),
+                      name,
+                      maxRows,
+                      () => {
                         emittedBatches += 1;
-                        if (rows.length + chunk.rows > maxRows) {
-                          throw new RangeError(
-                            `da.all("${name}"): exceeded maxRows safeguard (${maxRows})`,
-                          );
-                        }
-                        emittedRows += chunk.rows;
-                        rows.push(...batchToRows(chunk));
-                      } else if (chunk?.[FRAME_TAG]) {
+                      },
+                      (n) => {
+                        emittedRows += n;
+                      },
+                      () => {
                         emittedFrames += 1;
-                        chunk.release?.();
-                      }
-                    }
-                    return /** @type {const} */ ([name, Object.freeze(rows)]);
-                  }),
+                      },
+                    ),
+                  ),
                 );
                 return Object.freeze(Object.fromEntries(entries));
               } finally {

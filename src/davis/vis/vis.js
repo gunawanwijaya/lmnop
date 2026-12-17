@@ -841,13 +841,12 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
             const hitRadius = hintsFeatures().coarsePointer ? 22 : 12;
             const hit = hitTestGeo(c, geoTargets, localX, localY, hitRadius);
             const nextId = hit ? hit.featId : -1;
-            if (nextId !== geoHoverFeatId) {
-              geoHoverFeatId = nextId;
-              if (chrome && hit) {
-                metaTextEl.textContent = `${hit.label || `feature #${hit.featId}`} · ${fmtNum(hit.val)}`;
-              }
-              schedulePaint(managed);
+            if (nextId === geoHoverFeatId) return;
+            geoHoverFeatId = nextId;
+            if (chrome && hit) {
+              metaTextEl.textContent = `${hit.label || `feature #${hit.featId}`} · ${fmtNum(hit.val)}`;
             }
+            schedulePaint(managed);
             return;
           }
           if (tier !== "interactive" || store.points() === 0) return;

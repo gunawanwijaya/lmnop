@@ -535,9 +535,9 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 <!-- bench-size.md -->
 | Bundle                                       |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)                     | `19,260 B` |  `7,611 B` |  **`6,836 B`** |  `95,803 B` |  `<= 18,500 B` |
+| `lmnop` (`src/lmnop.js`)                     | `19,194 B` |  `7,580 B` |  **`6,829 B`** |  `95,805 B` |  `<= 18,500 B` |
 | `lmnop/lmn` (`src/lmn/lmn.js`)               | `13,608 B` |  `5,422 B` |  **`4,854 B`** |  `61,497 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op/op.js`)                  |  `5,605 B` |  `2,475 B` |  **`2,270 B`** |  `34,425 B` |   `<= 5,700 B` |
+| `lmnop/op` (`src/op/op.js`)                  |  `5,537 B` |  `2,438 B` |  **`2,248 B`** |  `34,434 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/lmn/ssr.js`)               |  `8,053 B` |  `3,084 B` |  **`2,792 B`** |  `33,459 B` |   `<= 5,700 B` |
 | `lmnop/lmn/hints` (`src/lmn/hints.js`)       |  `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
 | `lmnop/op/scheduler` (`src/op/scheduler.js`) |  `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
@@ -545,9 +545,9 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/layar` (`src/layar/layar.js`)         | `37,648 B` | `14,041 B` | **`12,602 B`** | `170,549 B` |  `<= 14,500 B` |
 | `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,875 B` | `12,228 B` | **`10,954 B`** | `147,237 B` |  `<= 20,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `97,386 B` | `34,033 B` | **`29,957 B`** | `417,972 B` | `<= 114,000 B` |
-| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,607 B` | `12,743 B` | **`11,467 B`** | `163,691 B` |  `<= 54,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `60,633 B` | `21,943 B` | **`19,363 B`** | `254,367 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `97,043 B` | `33,826 B` | **`29,847 B`** | `415,470 B` | `<= 114,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,372 B` | `12,572 B` | **`11,363 B`** | `161,150 B` |  `<= 54,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `60,561 B` | `21,955 B` | **`19,375 B`** | `254,179 B` |  `<= 66,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |  `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |   `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->

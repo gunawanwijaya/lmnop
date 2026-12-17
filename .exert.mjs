@@ -517,6 +517,7 @@ export function loadExertConfig() {
     );
   const bundlesFact = rows.find((r) => r.kind === "fact" && r.id === "cfg_bundles");
   const covFact = rows.find((r) => r.kind === "fact" && r.id === "cfg_coverage");
+  const healthFact = rows.find((r) => r.kind === "fact" && r.id === "cfg_code_health");
   /** @type {ExertBundleRow[]} */
   const bundles = Array.isArray(bundlesFact?.default)
     ? bundlesFact.default.map((/** @type {Record<string, unknown>} */ b) => ({
@@ -531,7 +532,9 @@ export function loadExertConfig() {
         ...c,
       }))
     : rows.filter((r) => r.kind === "coverage");
-  return { rows, rules, bundles, coverage };
+  const codeHealth =
+    healthFact?.default && typeof healthFact.default === "object" ? healthFact.default : null;
+  return { rows, rules, bundles, coverage, codeHealth };
 }
 
 /** @param {string} filename */
@@ -652,7 +655,7 @@ async function stageLint(write) {
 
 async function stageTypecheck() {
   const { tscBin } = syncNodeBuiltins();
-  const configs = ["tsconfig.json", "tsconfig.headless.json"];
+  const configs = ["tsconfig.json", "tsconfig.headless.json", "tsconfig.js.json"];
   /** @type {ExertErrorItem[]} */
   const errors = [];
   for (const cfg of configs) {
@@ -1335,6 +1338,445 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
     },
     async "doc-markers"() {
       if (!stagedOnly) await syncReadme({ write: false, requireAllBenchmarks: false });
+    },
+    "code-health"() {
+      const { codeHealth } = loadExertConfig();
+      const cfg = Object.assign(
+        {
+          cloneWindowTokens: 75,
+          maxClonePct: 5.7,
+          maxBraceDepth: 11,
+          maxFunctionLines: 260,
+          maxFunctionBranches: 65,
+          maxFileLines: 2450,
+          maxFanOut: 14,
+          forbidCycles: true,
+          forbidOrphanFiles: true,
+        },
+        codeHealth ?? {},
+      );
+      const kwSet = new Set([
+        "async",
+        "await",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "default",
+        "delete",
+        "do",
+        "else",
+        "export",
+        "extends",
+        "finally",
+        "for",
+        "from",
+        "function",
+        "if",
+        "import",
+        "in",
+        "instanceof",
+        "let",
+        "new",
+        "of",
+        "return",
+        "static",
+        "super",
+        "switch",
+        "this",
+        "throw",
+        "try",
+        "typeof",
+        "var",
+        "void",
+        "while",
+        "yield",
+      ]);
+      const rePre = new Set([
+        "(",
+        "[",
+        "{",
+        ",",
+        ";",
+        ":",
+        "=",
+        "?",
+        "!",
+        "&",
+        "|",
+        "^",
+        "~",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "<",
+        ">",
+        "return",
+        "throw",
+        "case",
+        "in",
+        "of",
+        "typeof",
+        "void",
+        "delete",
+        "await",
+        "yield",
+      ]);
+      const branchWords = new Set(["if", "for", "while", "case", "catch"]);
+      const branchOps = new Set(["?", "&&", "||", "??"]);
+
+      /** @param {string} src */
+      const lexTokens = (src) => {
+        /** @type {Array<{ kind: string, raw: string, norm: string, line: number }>} */
+        const out = [];
+        let idx = 0;
+        let ln = 1;
+        let prev = ";";
+        const len = src.length;
+        while (idx < len) {
+          const c = src[idx];
+          if (c === "\n") {
+            ln += 1;
+            idx += 1;
+            continue;
+          }
+          if (c === " " || c === "\t" || c === "\r") {
+            idx += 1;
+            continue;
+          }
+          if (c === "/" && src[idx + 1] === "/") {
+            idx += 2;
+            while (idx < len && src[idx] !== "\n") idx += 1;
+            continue;
+          }
+          if (c === "/" && src[idx + 1] === "*") {
+            idx += 2;
+            while (idx < len && !(src[idx] === "*" && src[idx + 1] === "/")) {
+              if (src[idx] === "\n") ln += 1;
+              idx += 1;
+            }
+            idx += 2;
+            continue;
+          }
+          if (c === '"' || c === "'" || c === "`") {
+            const q = c;
+            const sLn = ln;
+            idx += 1;
+            while (idx < len && src[idx] !== q) {
+              if (src[idx] === "\\") {
+                if (src[idx + 1] === "\n") ln += 1;
+                idx += 2;
+                continue;
+              }
+              if (src[idx] === "\n") ln += 1;
+              idx += 1;
+            }
+            idx += 1;
+            out.push({ kind: "str", raw: q, norm: "$STR", line: sLn });
+            prev = "$STR";
+            continue;
+          }
+          if (c === "/" && src[idx + 1] !== "=" && rePre.has(prev)) {
+            const sLn = ln;
+            idx += 1;
+            let cls = false;
+            while (idx < len) {
+              if (src[idx] === "\\") {
+                idx += 2;
+                continue;
+              }
+              if (src[idx] === "[") cls = true;
+              else if (src[idx] === "]") cls = false;
+              else if (src[idx] === "/" && !cls) {
+                idx += 1;
+                break;
+              } else if (src[idx] === "\n") {
+                ln += 1;
+                break;
+              }
+              idx += 1;
+            }
+            while (idx < len && /[a-z]/i.test(src[idx])) idx += 1;
+            out.push({ kind: "re", raw: "/re/", norm: "$RE", line: sLn });
+            prev = "$RE";
+            continue;
+          }
+          if ((c >= "0" && c <= "9") || (c === "." && src[idx + 1] >= "0" && src[idx + 1] <= "9")) {
+            const sLn = ln;
+            while (idx < len && /[0-9a-fA-FxXoObBn._eE+-]/.test(src[idx])) {
+              if ((src[idx] === "+" || src[idx] === "-") && !/[eE]/.test(src[idx - 1])) break;
+              idx += 1;
+            }
+            out.push({ kind: "num", raw: "0", norm: "$NUM", line: sLn });
+            prev = "$NUM";
+            continue;
+          }
+          if (/[A-Za-z_$]/.test(c)) {
+            const st = idx;
+            while (idx < len && /[A-Za-z0-9_$]/.test(src[idx])) idx += 1;
+            const w = src.slice(st, idx);
+            out.push({
+              kind: kwSet.has(w) ? "kw" : "id",
+              raw: w,
+              norm: kwSet.has(w) ? w : "$ID",
+              line: ln,
+            });
+            prev = w;
+            continue;
+          }
+          const t3 = src.slice(idx, idx + 3);
+          const t2 = src.slice(idx, idx + 2);
+          let op = c;
+          if (["===", "!==", "...", ">>>", "**=", "&&=", "||=", "??="].includes(t3)) op = t3;
+          else if (
+            [
+              "==",
+              "!=",
+              "<=",
+              ">=",
+              "=>",
+              "&&",
+              "||",
+              "??",
+              "?.",
+              "++",
+              "--",
+              "+=",
+              "-=",
+              "*=",
+              "/=",
+              "%=",
+              "<<",
+              ">>",
+              "**",
+            ].includes(t2)
+          ) {
+            op = t2;
+          }
+          idx += op.length;
+          out.push({ kind: "op", raw: op, norm: op, line: ln });
+          prev = op;
+        }
+        return out;
+      };
+
+      /** @param {string} relDir @returns {string[]} */
+      const collectJs = (relDir) => {
+        const abs = path.resolve(root, relDir);
+        if (!fs.existsSync(abs)) return [];
+        /** @type {string[]} */
+        const acc = [];
+        for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {
+          const child = `${relDir}/${ent.name}`;
+          if (ent.isDirectory()) acc.push(...collectJs(child));
+          else if (ent.name.endsWith(".js")) acc.push(child);
+        }
+        return acc.sort();
+      };
+
+      const allSrc = collectJs("src");
+      const allExt = collectJs("extensions");
+      const winSize = Number(cfg.cloneWindowTokens) || 75;
+      let totalToks = 0;
+      /** @type {Map<string, Uint8Array>} */
+      const dupMasks = new Map();
+      /** @type {Map<string, { file: string, idx: number, line: number }>} */
+      const seenWins = new Map();
+      /** @type {string[]} */
+      const sampleClones = [];
+      /** @type {Map<string, string[]>} */
+      const adj = new Map();
+
+      const importRe = /(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["'](\.[^"']+\.js)["']/g;
+
+      for (const rel of [...allSrc, ...allExt]) {
+        const raw = fs.readFileSync(path.resolve(root, rel), "utf8");
+        const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+        /** @type {Set<string>} */
+        const depSet = new Set();
+        for (const m of stripped.matchAll(importRe)) {
+          const targetRel = path
+            .relative(root, path.resolve(root, path.dirname(rel), m[1]))
+            .replaceAll("\\", "/");
+          depSet.add(targetRel);
+        }
+        const deps = [...depSet];
+        adj.set(rel, deps);
+
+        if (!rel.startsWith("src/")) continue;
+
+        if (deps.length > cfg.maxFanOut) {
+          throw new Error(
+            `[X09] ${rel} exceeds maxFanOut (${deps.length} > ${cfg.maxFanOut} local imports).`,
+          );
+        }
+
+        const lineCount = raw.split("\n").length;
+        if (lineCount > cfg.maxFileLines) {
+          throw new Error(
+            `[X09] ${rel} exceeds maxFileLines (${lineCount} > ${cfg.maxFileLines}).`,
+          );
+        }
+
+        const toks = lexTokens(raw);
+        totalToks += toks.length;
+        dupMasks.set(rel, new Uint8Array(toks.length));
+
+        let depth = 0;
+        /** @type {Array<{ startLine: number, baseDepth: number, branches: number }>} */
+        const fnStack = [];
+
+        for (let i = 0; i < toks.length; i += 1) {
+          const t = toks[i];
+          if (t.raw === "{") {
+            depth += 1;
+            if (depth > cfg.maxBraceDepth) {
+              throw new Error(
+                `[X09] ${rel}:${t.line} exceeds maxBraceDepth (${depth} > ${cfg.maxBraceDepth}).`,
+              );
+            }
+            let k = i - 1;
+            let parenBal = 0;
+            let isFn = false;
+            while (k >= 0 && toks[k].line >= t.line - 6) {
+              if (toks[k].raw === ")") parenBal += 1;
+              else if (toks[k].raw === "(") {
+                parenBal -= 1;
+                if (parenBal === 0) {
+                  const prevTok = toks[k - 1];
+                  const prev2Tok = toks[k - 2];
+                  const prevKind = prevTok?.raw;
+                  if (
+                    prevKind === "=>" ||
+                    prevKind === "function" ||
+                    (prevTok?.kind === "id" && prev2Tok?.raw === "function") ||
+                    (prevTok?.kind === "id" &&
+                      !["if", "for", "while", "switch", "catch"].includes(prevKind ?? ""))
+                  ) {
+                    isFn = true;
+                  }
+                  break;
+                }
+              }
+              k -= 1;
+            }
+            if (isFn) {
+              fnStack.push({ startLine: t.line, baseDepth: depth, branches: 1 });
+            }
+          } else if (t.raw === "}") {
+            for (let sIdx = fnStack.length - 1; sIdx >= 0; sIdx -= 1) {
+              if (fnStack[sIdx].baseDepth === depth) {
+                const fn = fnStack.splice(sIdx, 1)[0];
+                const fnLines = t.line - fn.startLine + 1;
+                if (fnLines > cfg.maxFunctionLines) {
+                  throw new Error(
+                    `[X09] ${rel}:${fn.startLine} exceeds maxFunctionLines (${fnLines} > ${cfg.maxFunctionLines}).`,
+                  );
+                }
+                if (fn.branches > cfg.maxFunctionBranches) {
+                  throw new Error(
+                    `[X09] ${rel}:${fn.startLine} exceeds maxFunctionBranches (${fn.branches} > ${cfg.maxFunctionBranches}).`,
+                  );
+                }
+                break;
+              }
+            }
+            depth = Math.max(0, depth - 1);
+          } else if (branchWords.has(t.raw) || branchOps.has(t.raw)) {
+            if (fnStack.length > 0) fnStack[fnStack.length - 1].branches += 1;
+          }
+        }
+
+        for (let i = 0; i <= toks.length - winSize; i += 1) {
+          const sig = toks
+            .slice(i, i + winSize)
+            .map((t) => t.norm)
+            .join(" ");
+          const prev = seenWins.get(sig);
+          if (prev && (prev.file !== rel || Math.abs(prev.idx - i) >= winSize)) {
+            const mA = /** @type {Uint8Array} */ (dupMasks.get(prev.file));
+            const mB = /** @type {Uint8Array} */ (dupMasks.get(rel));
+            for (let k = 0; k < winSize; k += 1) {
+              mA[prev.idx + k] = 1;
+              mB[i + k] = 1;
+            }
+            if (sampleClones.length < 3) {
+              sampleClones.push(`${prev.file}:${prev.line} ~ ${rel}:${toks[i].line}`);
+            }
+          } else if (!prev) {
+            seenWins.set(sig, { file: rel, idx: i, line: toks[i].line });
+          }
+        }
+      }
+
+      let dupCount = 0;
+      for (const mask of dupMasks.values()) {
+        for (let i = 0; i < mask.length; i += 1) dupCount += mask[i];
+      }
+      const clonePct = Number(((dupCount / Math.max(1, totalToks)) * 100).toFixed(2));
+      if (clonePct > cfg.maxClonePct) {
+        const detail = sampleClones.length > 0 ? ` Top clones: ${sampleClones.join(", ")}` : "";
+        throw new Error(
+          `[X09] Structural clone ratio ${clonePct}% exceeds maxClonePct (${cfg.maxClonePct}%).${detail}`,
+        );
+      }
+
+      if (cfg.forbidCycles) {
+        /** @type {Map<string, 1 | 2>} */
+        const color = new Map();
+        /** @type {string[]} */
+        const stack = [];
+        /** @param {string} u */
+        const dfs = (u) => {
+          color.set(u, 1);
+          stack.push(u);
+          for (const v of adj.get(u) ?? []) {
+            const c = color.get(v);
+            if (c === 1) {
+              const cycle = [...stack.slice(stack.indexOf(v)), v].join(" -> ");
+              throw new Error(`[X09] Circular import detected: ${cycle}`);
+            }
+            if (!c && adj.has(v)) dfs(v);
+          }
+          stack.pop();
+          color.set(u, 2);
+        };
+        for (const node of adj.keys()) {
+          if (!color.has(node)) dfs(node);
+        }
+      }
+
+      if (cfg.forbidOrphanFiles) {
+        /** @type {Set<string>} */
+        const reachable = new Set();
+        /** @type {string[]} */
+        const queue = [...allExt];
+        for (const val of Object.values(pkg.exports ?? {})) {
+          const imp = typeof val === "string" ? val : (val?.import ?? val?.default);
+          if (typeof imp === "string" && imp.endsWith(".js")) {
+            queue.push(imp.replace(/^\.\//, ""));
+          }
+        }
+        while (queue.length > 0) {
+          const cur = /** @type {string} */ (queue.pop());
+          if (reachable.has(cur)) continue;
+          reachable.add(cur);
+          for (const nxt of adj.get(cur) ?? []) {
+            if (!reachable.has(nxt)) queue.push(nxt);
+          }
+        }
+        for (const srcRel of allSrc) {
+          if (!reachable.has(srcRel)) {
+            throw new Error(
+              `[X09] Orphan module "${srcRel}" is unreachable from package.json exports.`,
+            );
+          }
+        }
+      }
     },
   };
 

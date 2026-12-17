@@ -5,6 +5,7 @@ import {
   ensureValidityMask,
   FRAME_TAG,
   gatherRows,
+  inferDTypeFromSample,
   isDaBatch,
   isValidAt,
   notifyQuotaWake,
@@ -19,10 +20,685 @@ import {
   rowsToBatch,
   toFixedBigInt,
   UNSAFE_KEYS,
+  writeColumnCell,
 } from "./col.js";
 import { evalExpr } from "./expr.js";
 
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} upstream
+ * @param {any} node
+ * @param {Record<string, unknown>} mergedParams
+ */
+async function* runAssignStream(upstream, node, mergedParams) {
+  for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+    /** @type {Record<string, import("./col.js").DaCol>} */
+    const nextCols = Object.assign(Object.create(null), batch.cols);
+    const working = { rows: batch.rows, cols: nextCols };
+    for (const [colName, exprSpec] of Object.entries(node.cols)) {
+      if (!UNSAFE_KEYS.has(colName)) {
+        nextCols[colName] = evalExpr(exprSpec, working, mergedParams);
+      }
+    }
+    yield working;
+  }
+}
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} upstream
+ * @param {any} node
+ */
+async function* runDropNullsStream(upstream, node) {
+  for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+    const checkCols = node.cols ?? Object.keys(batch.cols);
+    /** @type {number[]} */
+    const keep = [];
+    for (let r = 0; r < batch.rows; r += 1) {
+      let ok = true;
+      for (const c of checkCols) {
+        if (batch.cols[c] && !isValidAt(batch.cols[c], r)) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) keep.push(r);
+    }
+    if (keep.length === batch.rows) yield batch;
+    else if (keep.length > 0) yield gatherRows(batch, keep);
+  }
+}
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} upstream
+ * @param {any} node
+ */
+async function* runWindowStream(upstream, node) {
+  const winSize = Math.max(2, Math.trunc(node.size));
+  const step = Math.max(1, Math.trunc(node.step ?? 1));
+  const specs = Object.entries(/** @type {Record<string, [string, string]>} */ (node.cols));
+  /** @type {Record<string, Float64Array>} */
+  const rings = Object.create(null);
+  let seen = 0;
+
+  for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+    /** @type {number[]} */
+    const emitIndices = [];
+    /** @type {Record<string, number[]>} */
+    const computed = Object.create(null);
+    for (const [outCol] of specs) computed[outCol] = [];
+    for (const [, [, ref]] of specs) {
+      const cName = ref.slice(1);
+      if (!rings[cName]) rings[cName] = new Float64Array(winSize);
+    }
+
+    for (let r = 0; r < batch.rows; r += 1) {
+      const slot = seen % winSize;
+      for (const [, [, ref]] of specs) {
+        const cName = ref.slice(1);
+        rings[cName][slot] = batch.cols[cName] ? readAsNumber(batch.cols[cName], r) : Number.NaN;
+      }
+      seen += 1;
+
+      if ((seen - 1) % step === 0) {
+        const len = Math.min(seen, winSize);
+        emitIndices.push(r);
+        for (const [outCol, [agg, ref]] of specs) {
+          computed[outCol].push(computeWindowAgg(rings[ref.slice(1)], len, agg));
+        }
+      }
+    }
+
+    if (emitIndices.length > 0) {
+      const sub = gatherRows(batch, emitIndices);
+      for (const [outCol] of specs) {
+        const col = allocCol("f64", emitIndices.length);
+        const arr = computed[outCol];
+        for (let i = 0; i < arr.length; i += 1) {
+          /** @type {Float64Array} */ (col.data)[i] = Number.isFinite(arr[i]) ? arr[i] : Number.NaN;
+        }
+        sub.cols[outCol] = col;
+      }
+      yield sub;
+    }
+  }
+}
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} upstream
+ * @param {any} node
+ * @param {any} ctx
+ */
+async function* runGroupByStream(upstream, node, ctx) {
+  const keys = /** @type {string[]} */ (node.keys ?? []);
+  const aggs = Object.entries(/** @type {Record<string, [string, string, number?]>} */ (node.aggs));
+  const maxGroups = node.maxGroups ?? 100_000;
+
+  /** @param {unknown[]} keyVals */
+  const makeEntry = (keyVals) => {
+    /** @type {Record<string, any>} */
+    const states = Object.create(null);
+    for (const [outName, [agg, , qArg]] of aggs) {
+      states[outName] = {
+        agg,
+        fixedScale: null,
+        count: 0,
+        sumBig: 0n,
+        minBig: null,
+        maxBig: null,
+        sum: 0,
+        comp: 0,
+        m2: 0,
+        mean: 0,
+        min: Number.POSITIVE_INFINITY,
+        max: Number.NEGATIVE_INFINITY,
+        sample: [],
+        q: qArg ?? 0.5,
+      };
+    }
+    return { keyVals, states };
+  };
+
+  /** @param {{ keyVals: unknown[], states: Record<string, any> }} entry @param {import("./col.js").DaBatch} batch @param {number} r */
+  const stepEntry = (entry, batch, r) => {
+    for (const [outName, [, ref]] of aggs) {
+      const st = entry.states[outName];
+      const col = batch.cols[ref.slice(1)];
+      if (!col || !isValidAt(col, r)) continue;
+      st.count += 1;
+
+      if (
+        col.dtype.startsWith("fixed:") &&
+        (st.agg === "sum" || st.agg === "min" || st.agg === "max" || st.agg === "mean")
+      ) {
+        st.fixedScale = col.scale;
+        const bv = /** @type {BigInt64Array} */ (col.data)[r];
+        st.sumBig += bv;
+        if (st.minBig === null || bv < st.minBig) st.minBig = bv;
+        if (st.maxBig === null || bv > st.maxBig) st.maxBig = bv;
+        continue;
+      }
+
+      const v = readAsNumber(col, r);
+      if (!Number.isFinite(v)) continue;
+      if (v < st.min) st.min = v;
+      if (v > st.max) st.max = v;
+      const t = st.sum + v;
+      st.comp += Math.abs(st.sum) >= Math.abs(v) ? st.sum - t + v : v - t + st.sum;
+      st.sum = t;
+      const dx = v - st.mean;
+      st.mean += dx / st.count;
+      st.m2 += dx * (v - st.mean);
+      if (st.agg === "quantile" && st.sample.length < 2048) st.sample.push(v);
+    }
+  };
+
+  /** @param {Array<{ keyVals: unknown[], states: Record<string, any> }>} entries */
+  const flushEntries = (entries) => {
+    const rows = entries.map((e) => {
+      /** @type {Record<string, unknown>} */
+      const row = Object.create(null);
+      for (let i = 0; i < keys.length; i += 1) row[keys[i]] = e.keyVals[i];
+      for (const [outName] of aggs) {
+        const st = e.states[outName];
+        if (st.agg === "count") row[outName] = st.count;
+        else if (st.count === 0) row[outName] = null;
+        else if (st.fixedScale !== null) {
+          row[outName] =
+            st.agg === "sum"
+              ? st.sumBig
+              : st.agg === "min"
+                ? (st.minBig ?? 0n)
+                : st.agg === "max"
+                  ? (st.maxBig ?? 0n)
+                  : st.sumBig / BigInt(st.count);
+        } else if (st.agg === "sum") row[outName] = st.sum + st.comp;
+        else if (st.agg === "mean") row[outName] = (st.sum + st.comp) / st.count;
+        else if (st.agg === "min") row[outName] = st.min;
+        else if (st.agg === "max") row[outName] = st.max;
+        else if (st.agg === "std") {
+          row[outName] = st.count > 1 ? Math.sqrt(st.m2 / (st.count - 1)) : 0;
+        } else {
+          const sorted = [...st.sample].sort((a, b) => a - b);
+          const idx = Math.min(sorted.length - 1, Math.floor(st.q * (sorted.length - 1)));
+          row[outName] = sorted[idx] ?? null;
+        }
+      }
+      return row;
+    });
+
+    /** @type {Record<string, string>} */
+    const outSchema = {};
+    for (const [outName] of aggs) {
+      const scale = entries[0]?.states[outName]?.fixedScale;
+      if (scale !== null && scale !== undefined) outSchema[outName] = `fixed:${scale}`;
+      else if (entries[0]?.states[outName]?.agg === "count") outSchema[outName] = "i32";
+    }
+    return rowsToBatch(rows, outSchema);
+  };
+  if (node.ordered) {
+    let curKeyStr = "";
+    /** @type {{ keyVals: unknown[], states: Record<string, any> } | null} */
+    let active = null;
+    /** @type {Array<{ keyVals: unknown[], states: Record<string, any> }>} */
+    let ready = [];
+
+    for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+      for (let r = 0; r < batch.rows; r += 1) {
+        const kv = keys.map((k) => {
+          const col = batch.cols[k];
+          return col && isValidAt(col, r) ? col.data[r] : null;
+        });
+        const ks = encodeGroupKey(kv);
+        if (!active) {
+          curKeyStr = ks;
+          active = makeEntry(kv);
+        } else if (ks !== curKeyStr) {
+          ready.push(active);
+          if (ready.length >= ctx.batchRows) {
+            yield flushEntries(ready);
+            ready = [];
+          }
+          curKeyStr = ks;
+          active = makeEntry(kv);
+        }
+        stepEntry(active, batch, r);
+      }
+    }
+    if (active) ready.push(active);
+    if (ready.length > 0) yield flushEntries(ready);
+    return;
+  }
+
+  /** @type {Map<string, { keyVals: unknown[], states: Record<string, any> }>} */
+  const groups = new Map();
+  for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+    for (let r = 0; r < batch.rows; r += 1) {
+      const kv = keys.map((k) => {
+        const col = batch.cols[k];
+        return col && isValidAt(col, r) ? col.data[r] : null;
+      });
+      const ks = encodeGroupKey(kv);
+      let entry = groups.get(ks);
+      if (!entry) {
+        if (groups.size >= maxGroups) {
+          yield flushEntries([...groups.values()]);
+          groups.clear();
+        }
+        entry = makeEntry(kv);
+        groups.set(ks, entry);
+      }
+      stepEntry(entry, batch, r);
+    }
+  }
+  const all = [...groups.values()];
+  for (let i = 0; i < all.length; i += ctx.batchRows) {
+    yield flushEntries(all.slice(i, i + ctx.batchRows));
+  }
+}
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} upstream
+ * @param {any} node
+ * @param {any} ctx
+ */
+async function* runSortByStream(upstream, node, ctx) {
+  const desc = node.dir === "desc";
+  /** @type {import("./col.js").DaBatch[]} */
+  const batches = [];
+  let totalRows = 0;
+  const maxRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
+  for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+    if (totalRows + batch.rows > maxRows) {
+      throw new RangeError(`da.sortBy: exceeded maxRamBytes row cap (${maxRows})`);
+    }
+    if (batch.rows > 0) {
+      batches.push(batch);
+      totalRows += batch.rows;
+    }
+  }
+  if (totalRows === 0) return;
+
+  // Merge batches column-wise (zero row objects)
+  /** @type {Record<string, import("./col.js").DaCol>} */
+  const mergedCols = Object.create(null);
+  const colNames = Object.keys(batches[0].cols);
+  for (let c = 0; c < colNames.length; c += 1) {
+    const name = colNames[c];
+    const firstCol = batches[0].cols[name];
+    const dst = allocCol(firstCol.dtype, totalRows);
+    const isFloat = dst.data instanceof Float64Array || dst.data instanceof Float32Array;
+    let off = 0;
+    for (let b = 0; b < batches.length; b += 1) {
+      const src = batches[b].cols[name];
+      const len = batches[b].rows;
+      for (let r = 0; r < len; r += 1) {
+        if (!src || !isValidAt(src, r)) {
+          if (isFloat) /** @type {Float64Array | Float32Array} */ (dst.data)[off + r] = Number.NaN;
+          else ensureValidityMask(dst, totalRows)[off + r] = 0;
+        } else {
+          dst.data[off + r] = src.data[r];
+        }
+      }
+      off += len;
+    }
+    mergedCols[name] = dst;
+  }
+
+  const merged = { rows: totalRows, cols: mergedCols };
+  const perm = new Int32Array(totalRows);
+  for (let i = 0; i < totalRows; i += 1) perm[i] = i;
+
+  const sortCol = mergedCols[node.col];
+  if (sortCol) {
+    const isBig = sortCol.data instanceof BigInt64Array;
+    const isStr = sortCol.dtype === "utf8" || sortCol.dtype === "dict";
+    perm.sort((ia, ib) => {
+      const vaOk = isValidAt(sortCol, ia);
+      const vbOk = isValidAt(sortCol, ib);
+      if (!vaOk && !vbOk) return 0;
+      if (!vaOk) return 1;
+      if (!vbOk) return -1;
+      let cmp = 0;
+      if (isBig) {
+        const ba = /** @type {BigInt64Array} */ (sortCol.data)[ia];
+        const bb = /** @type {BigInt64Array} */ (sortCol.data)[ib];
+        cmp = ba < bb ? -1 : ba > bb ? 1 : 0;
+      } else if (isStr) {
+        cmp = String(sortCol.data[ia]).localeCompare(String(sortCol.data[ib]));
+      } else {
+        cmp = Number(sortCol.data[ia]) - Number(sortCol.data[ib]);
+      }
+      return desc ? -cmp : cmp;
+    });
+  }
+
+  for (let i = 0; i < totalRows; i += ctx.batchRows) {
+    yield gatherRows(merged, perm.subarray(i, Math.min(totalRows, i + ctx.batchRows)));
+  }
+}
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} leftStream
+ * @param {AsyncIterable<import("./col.js").DaBatch>} rightStream
+ * @param {any} node
+ * @param {any} ctx
+ */
+async function* runJoinStream(leftStream, rightStream, node, ctx) {
+  const how = node.how === "left" ? "left" : "inner";
+  const leftKey = Array.isArray(node.on) ? node.on[0] : node.on;
+  const rightKey = Array.isArray(node.on) ? node.on[1] : node.on;
+  const selectCols = Array.isArray(node.select) ? node.select : null;
+  const maxRightRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
+  /** @type {Array<Record<string, unknown>>} */
+  const rightRows = [];
+  /** @type {Record<string, string>} */
+  const rightSchema = Object.create(null);
+  for await (const rBatch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
+    rightStream
+  )) {
+    if (ctx.signal.aborted) return;
+    for (const [k, col] of Object.entries(rBatch.cols)) {
+      if (!UNSAFE_KEYS.has(k) && !(k in rightSchema)) rightSchema[k] = col.dtype;
+    }
+    for (let r = 0; r < rBatch.rows; r += 1) {
+      if (rightRows.length + 1 > maxRightRows) {
+        throw new RangeError(`da.join: right side exceeded maxRamBytes row cap (${maxRightRows})`);
+      }
+      /** @type {Record<string, unknown>} */
+      const row = Object.create(null);
+      for (const [k, col] of Object.entries(rBatch.cols)) {
+        if (!UNSAFE_KEYS.has(k)) {
+          row[k] = isValidAt(col, r) ? col.data[r] : null;
+        }
+      }
+      rightRows.push(row);
+    }
+  }
+
+  /** @type {Map<string, Array<Record<string, unknown>>>} */
+  const index = new Map();
+  for (const rr of rightRows) {
+    const kv = rr[rightKey];
+    if (kv === null || kv === undefined) continue;
+    const ks = encodeGroupKey([kv]);
+    let bucket = index.get(ks);
+    if (!bucket) {
+      bucket = [];
+      index.set(ks, bucket);
+    }
+    bucket.push(rr);
+  }
+
+  for await (const lBatch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
+    leftStream
+  )) {
+    if (ctx.signal.aborted) return;
+    /** @type {Array<Record<string, unknown>>} */
+    const joinedRows = [];
+    for (let r = 0; r < lBatch.rows; r += 1) {
+      /** @type {Record<string, unknown>} */
+      const lRow = Object.create(null);
+      for (const [k, col] of Object.entries(lBatch.cols)) {
+        if (!UNSAFE_KEYS.has(k)) {
+          lRow[k] = isValidAt(col, r) ? col.data[r] : null;
+        }
+      }
+      const lv = lRow[leftKey];
+      const matches = lv !== null && lv !== undefined ? index.get(encodeGroupKey([lv])) : undefined;
+
+      if (matches && matches.length > 0) {
+        for (const rRow of matches) {
+          /** @type {Record<string, unknown>} */
+          const merged = Object.assign(Object.create(null), rRow, lRow);
+          joinedRows.push(merged);
+        }
+      } else if (how === "left") {
+        joinedRows.push(lRow);
+      }
+    }
+
+    if (joinedRows.length > 0) {
+      /** @type {Record<string, string>} */
+      const joinedSchema = Object.assign(Object.create(null), rightSchema);
+      for (const [k, col] of Object.entries(lBatch.cols)) {
+        if (!UNSAFE_KEYS.has(k)) joinedSchema[k] = col.dtype;
+      }
+      if (!selectCols) {
+        yield rowsToBatch(joinedRows, joinedSchema);
+      } else {
+        /** @type {Record<string, string>} */
+        const projectedSchema = Object.create(null);
+        for (const c of selectCols) {
+          if (!UNSAFE_KEYS.has(c) && c in joinedSchema) projectedSchema[c] = joinedSchema[c];
+        }
+        const projected = joinedRows.map((jr) => {
+          /** @type {Record<string, unknown>} */
+          const out = Object.create(null);
+          for (const c of selectCols) {
+            if (!UNSAFE_KEYS.has(c)) out[c] = jr[c] ?? null;
+          }
+          return out;
+        });
+        yield rowsToBatch(projected, projectedSchema);
+      }
+    }
+  }
+}
+
+/**
+ * @param {AsyncIterable<any>[]} branches
+ * @param {any} ctx
+ */
+async function* runMuxStream(branches, ctx) {
+  const iters = branches.map((b) => b[Symbol.asyncIterator]());
+  const pending = new Map(iters.map((it, idx) => [idx, it.next().then((res) => ({ idx, res }))]));
+  try {
+    while (pending.size > 0 && !ctx.signal.aborted) {
+      const { idx, res } = await Promise.race(pending.values());
+      if (res.done) {
+        pending.delete(idx);
+      } else {
+        pending.set(
+          idx,
+          iters[idx].next().then((nextRes) => ({ idx, res: nextRes })),
+        );
+        yield res.value;
+      }
+    }
+  } finally {
+    await Promise.all(iters.map((it) => it.return?.()));
+  }
+}
+
+/**
+ * @param {Float64Array} origins
+ * @param {import("./col.js").DaBatch} batch
+ * @param {string[]} colNames
+ * @param {number} D
+ * @param {number} N
+ */
+function fillF32Origins(origins, batch, colNames, D, N) {
+  for (let c = 0; c < D; c += 1) {
+    const col = batch.cols[colNames[c]];
+    if (!col) continue;
+    for (let r = 0; r < N; r += 1) {
+      const v = readAsNumber(col, r);
+      if (Number.isFinite(v)) {
+        origins[c] = v;
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * @param {AsyncIterable<import("./col.js").DaBatch>} upstream
+ * @param {any} node
+ * @param {any} ctx
+ */
+async function* runPackStream(upstream, node, ctx) {
+  const colNames = /** @type {string[]} */ (node.cols);
+  const D = colNames.length;
+  const useF32 = (node.precision ?? "f32") === "f32";
+  const kind = node.kind === "grid" ? "grid" : "cols";
+  /** @type {ArrayBuffer[]} */
+  const freeBuffers = [];
+  /** @type {Float64Array | null} */
+  let origins = null;
+  /** @type {Set<() => void>} */
+  const inflightReleases = new Set();
+
+  try {
+    for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (upstream)) {
+      if (ctx.signal.aborted) break;
+      const N = batch.rows;
+      if (N === 0) continue;
+
+      if (!origins) {
+        origins = new Float64Array(D);
+        if (useF32) fillF32Origins(origins, batch, colNames, D, N);
+      }
+
+      const points = D * N;
+      await acquireFrameQuota(points, ctx.signal, ctx.atomics);
+      if (ctx.signal.aborted) break;
+
+      const bytesNeeded = points * (useF32 ? 4 : 8);
+      const recycled =
+        freeBuffers.length > 0 && freeBuffers[freeBuffers.length - 1].byteLength === bytesNeeded
+          ? freeBuffers.pop()
+          : new ArrayBuffer(bytesNeeded);
+      const data = useF32
+        ? new Float32Array(/** @type {ArrayBuffer} */ (recycled))
+        : new Float64Array(/** @type {ArrayBuffer} */ (recycled));
+
+      if (kind === "cols") {
+        for (let c = 0; c < D; c += 1) {
+          const col = batch.cols[colNames[c]];
+          const base = origins[c];
+          const offset = c * N;
+          for (let r = 0; r < N; r += 1) {
+            const v = col ? readAsNumber(col, r) : Number.NaN;
+            data[offset + r] = Number.isFinite(v) ? v - base : Number.NaN;
+          }
+        }
+      } else {
+        for (let r = 0; r < N; r += 1) {
+          for (let c = 0; c < D; c += 1) {
+            const col = batch.cols[colNames[c]];
+            const v = col ? readAsNumber(col, r) : Number.NaN;
+            data[r * D + c] = Number.isFinite(v) ? v - origins[c] : Number.NaN;
+          }
+        }
+      }
+
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        inflightReleases.delete(release);
+        Atomics.sub(ctx.atomics, Q_DA_CHUNKS_INFLIGHT, 1);
+        Atomics.sub(ctx.atomics, Q_DA_POINTS_INFLIGHT, points);
+        if (data.buffer.byteLength === bytesNeeded && freeBuffers.length < 8) {
+          freeBuffers.push(data.buffer);
+        }
+        notifyQuotaWake();
+      };
+      inflightReleases.add(release);
+
+      yield/** @type {import("./col.js").VisFrame} */ ({
+        [FRAME_TAG]: true,
+        kind,
+        shape: kind === "cols" ? [D, N] : [N, D],
+        data,
+        origins: origins.slice(),
+        cols: colNames,
+        release,
+      });
+    }
+  } finally {
+    for (const rel of [...inflightReleases]) rel();
+  }
+}
+
+/**
+ * @param {import("./col.js").DaCol} src
+ * @param {string} k
+ * @param {number} rows
+ * @param {any} strategy
+ * @param {Record<string, any>} lastSeen
+ * @param {Record<string, { n: number, sum: number }>} running
+ */
+function fillNullColumn(src, k, rows, strategy, lastSeen, running) {
+  const isFloat = src.data instanceof Float64Array || src.data instanceof Float32Array;
+  if (!src.valid && !isFloat) {
+    if (rows > 0) lastSeen[k] = src.data[rows - 1];
+    return src;
+  }
+  const dst = allocCol(src.dtype, rows);
+  const isFixed = dst.dtype.startsWith("fixed:");
+  const hasMapDefault = typeof strategy === "object" && strategy !== null && k in strategy;
+  for (let i = 0; i < rows; i += 1) {
+    if (isValidAt(src, i)) {
+      const val = src.data[i];
+      dst.data[i] = val;
+      lastSeen[k] = val;
+      if (typeof val === "number") {
+        if (!running[k]) running[k] = { n: 0, sum: 0 };
+        const stat = running[k];
+        stat.n += 1;
+        stat.sum += val;
+      }
+      continue;
+    }
+    if (strategy === "forward" && k in lastSeen) {
+      dst.data[i] = lastSeen[k];
+    } else if (strategy === "mean" && running[k]?.n > 0) {
+      /** @type {Float64Array} */ (dst.data)[i] = running[k].sum / running[k].n;
+    } else if (hasMapDefault) {
+      dst.data[i] = isFixed ? (toFixedBigInt(strategy[k], dst.scale) ?? 0n) : strategy[k];
+    } else {
+      dst.data[i] = isFixed ? 0n : dst.dtype === "utf8" ? "" : 0;
+    }
+  }
+  return dst;
+}
+
+/**
+ * @param {Float64Array} buf
+ * @param {number} len
+ * @param {string} agg
+ * @returns {number}
+ */
+function computeWindowAgg(buf, len, agg) {
+  let sum = 0;
+  let comp = 0;
+  let count = 0;
+  let lo = Number.POSITIVE_INFINITY;
+  let hi = Number.NEGATIVE_INFINITY;
+  for (let j = 0; j < len; j += 1) {
+    const v = buf[j];
+    if (!Number.isFinite(v)) continue;
+    count += 1;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+    const t = sum + v;
+    comp += Math.abs(sum) >= Math.abs(v) ? sum - t + v : v - t + sum;
+    sum = t;
+  }
+  if (count === 0) return Number.NaN;
+  const exactSum = sum + comp;
+  const mean = exactSum / count;
+  if (agg === "std" && count > 1) {
+    let s2 = 0;
+    for (let j = 0; j < len; j += 1) {
+      if (Number.isFinite(buf[j])) s2 += (buf[j] - mean) ** 2;
+    }
+    return Math.sqrt(s2 / (count - 1));
+  }
+  return agg === "min" ? lo : agg === "max" ? hi : agg === "sum" ? exactSum : mean;
+}
 
 /**
  * Slice a columnar `{ col: TypedArray | Array }` object directly into a `DaBatch` with zero row objects.
@@ -56,13 +732,7 @@ function sliceColumnarBatch(table, keys, start, end, schema) {
             break;
           }
         }
-        spec =
-          typeof sample === "boolean"
-            ? "bool"
-            : typeof sample === "number" ||
-                (typeof sample === "string" && /^-?\d+(?:\.\d+)?$/.test(sample.trim()))
-              ? "f64"
-              : "utf8";
+        spec = inferDTypeFromSample(sample);
       }
     }
 
@@ -79,32 +749,7 @@ function sliceColumnarBatch(table, keys, start, end, schema) {
 
     const col = allocCol(spec, n);
     for (let i = 0; i < n; i += 1) {
-      const raw = src[start + i];
-      if (raw === null || raw === undefined || raw === "") {
-        if (kind === "f64" || kind === "f32") {
-          /** @type {Float64Array | Float32Array} */ (col.data)[i] = Number.NaN;
-        } else {
-          ensureValidityMask(col, n)[i] = 0;
-        }
-      } else if (kind === "fixed") {
-        const bi = toFixedBigInt(raw, scale);
-        if (bi === null) ensureValidityMask(col, n)[i] = 0;
-        /** @type {BigInt64Array} */ else col.data[i] = bi;
-      } else if (kind === "i32") {
-        const num = Number(raw);
-        if (!Number.isFinite(num)) ensureValidityMask(col, n)[i] = 0;
-        /** @type {Int32Array} */ else col.data[i] = Math.trunc(num);
-      } else if (kind === "bool") {
-        /** @type {Uint8Array} */ (col.data)[i] =
-          raw === true || raw === 1 || raw === "true" || raw === "1" ? 1 : 0;
-      } else if (kind === "utf8" || kind === "dict") {
-        /** @type {Array<any>} */ (col.data)[i] = String(raw);
-      } else {
-        const num = typeof raw === "number" ? raw : Number(raw);
-        /** @type {Float64Array | Float32Array} */ (col.data)[i] = Number.isFinite(num)
-          ? num
-          : Number.NaN;
-      }
+      writeColumnCell(col, kind, scale, n, i, src[start + i]);
     }
     cols[key] = col;
   }
@@ -513,50 +1158,12 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
 
     if (node.op === "assign") {
       const upstream = resolveStream(node.from);
-      return {
-        async *[Symbol.asyncIterator]() {
-          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            upstream
-          )) {
-            /** @type {Record<string, import("./col.js").DaCol>} */
-            const nextCols = Object.assign(Object.create(null), batch.cols);
-            const working = { rows: batch.rows, cols: nextCols };
-            for (const [colName, exprSpec] of Object.entries(node.cols)) {
-              if (!UNSAFE_KEYS.has(colName)) {
-                nextCols[colName] = evalExpr(exprSpec, working, mergedParams);
-              }
-            }
-            yield working;
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runAssignStream(upstream, node, mergedParams) };
     }
 
     if (node.op === "dropNulls") {
       const upstream = resolveStream(node.from);
-      return {
-        async *[Symbol.asyncIterator]() {
-          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            upstream
-          )) {
-            const checkCols = node.cols ?? Object.keys(batch.cols);
-            /** @type {number[]} */
-            const keep = [];
-            for (let r = 0; r < batch.rows; r += 1) {
-              let ok = true;
-              for (const c of checkCols) {
-                if (batch.cols[c] && !isValidAt(batch.cols[c], r)) {
-                  ok = false;
-                  break;
-                }
-              }
-              if (ok) keep.push(r);
-            }
-            if (keep.length === batch.rows) yield batch;
-            else if (keep.length > 0) yield gatherRows(batch, keep);
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runDropNullsStream(upstream, node) };
     }
 
     if (node.op === "fillNull") {
@@ -574,40 +1181,7 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
             /** @type {Record<string, import("./col.js").DaCol>} */
             const cols = Object.create(null);
             for (const [k, src] of Object.entries(batch.cols)) {
-              const isFloat = src.data instanceof Float64Array || src.data instanceof Float32Array;
-              if (!src.valid && !isFloat) {
-                if (batch.rows > 0) lastSeen[k] = src.data[batch.rows - 1];
-                cols[k] = src;
-                continue;
-              }
-              const dst = allocCol(src.dtype, batch.rows);
-              for (let i = 0; i < batch.rows; i += 1) {
-                if (isValidAt(src, i)) {
-                  const val = src.data[i];
-                  dst.data[i] = val;
-                  lastSeen[k] = val;
-                  if (typeof val === "number") {
-                    if (!running[k]) running[k] = { n: 0, sum: 0 };
-                    running[k].n += 1;
-                    running[k].sum += val;
-                  }
-                } else if (node.strategy === "forward" && k in lastSeen) {
-                  dst.data[i] = lastSeen[k];
-                } else if (node.strategy === "mean" && running[k]?.n > 0) {
-                  /** @type {Float64Array} */ (dst.data)[i] = running[k].sum / running[k].n;
-                } else if (
-                  typeof node.strategy === "object" &&
-                  node.strategy !== null &&
-                  k in node.strategy
-                ) {
-                  dst.data[i] = dst.dtype.startsWith("fixed:")
-                    ? (toFixedBigInt(node.strategy[k], dst.scale) ?? 0n)
-                    : node.strategy[k];
-                } else {
-                  dst.data[i] = dst.dtype.startsWith("fixed:") ? 0n : dst.dtype === "utf8" ? "" : 0;
-                }
-              }
-              cols[k] = dst;
+              cols[k] = fillNullColumn(src, k, batch.rows, node.strategy, lastSeen, running);
             }
             yield { rows: batch.rows, cols };
           }
@@ -617,470 +1191,23 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
 
     if (node.op === "window") {
       const upstream = resolveStream(node.from);
-      const winSize = Math.max(2, Math.trunc(node.size));
-      const step = Math.max(1, Math.trunc(node.step ?? 1));
-      const specs = Object.entries(/** @type {Record<string, [string, string]>} */ (node.cols));
-
-      return {
-        async *[Symbol.asyncIterator]() {
-          /** @type {Record<string, Float64Array>} */
-          const rings = Object.create(null);
-          let seen = 0;
-
-          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            upstream
-          )) {
-            /** @type {number[]} */
-            const emitIndices = [];
-            /** @type {Record<string, number[]>} */
-            const computed = Object.create(null);
-            for (const [outCol] of specs) computed[outCol] = [];
-            for (const [, [, ref]] of specs) {
-              const cName = ref.slice(1);
-              if (!rings[cName]) rings[cName] = new Float64Array(winSize);
-            }
-
-            for (let r = 0; r < batch.rows; r += 1) {
-              const slot = seen % winSize;
-              for (const [, [, ref]] of specs) {
-                const cName = ref.slice(1);
-                rings[cName][slot] = batch.cols[cName]
-                  ? readAsNumber(batch.cols[cName], r)
-                  : Number.NaN;
-              }
-              seen += 1;
-
-              if ((seen - 1) % step === 0) {
-                const len = Math.min(seen, winSize);
-                emitIndices.push(r);
-                for (const [outCol, [agg, ref]] of specs) {
-                  const buf = rings[ref.slice(1)];
-                  let sum = 0;
-                  let comp = 0;
-                  let count = 0;
-                  let lo = Number.POSITIVE_INFINITY;
-                  let hi = Number.NEGATIVE_INFINITY;
-
-                  for (let j = 0; j < len; j += 1) {
-                    const v = buf[j];
-                    if (!Number.isFinite(v)) continue;
-                    count += 1;
-                    if (v < lo) lo = v;
-                    if (v > hi) hi = v;
-                    const t = sum + v;
-                    comp += Math.abs(sum) >= Math.abs(v) ? sum - t + v : v - t + sum;
-                    sum = t;
-                  }
-                  const exactSum = sum + comp;
-                  const mean = count > 0 ? exactSum / count : Number.NaN;
-                  let val =
-                    agg === "min" ? lo : agg === "max" ? hi : agg === "sum" ? exactSum : mean;
-                  if (agg === "std" && count > 1) {
-                    let s2 = 0;
-                    for (let j = 0; j < len; j += 1) {
-                      if (Number.isFinite(buf[j])) s2 += (buf[j] - mean) ** 2;
-                    }
-                    val = Math.sqrt(s2 / (count - 1));
-                  }
-                  computed[outCol].push(count > 0 ? val : Number.NaN);
-                }
-              }
-            }
-
-            if (emitIndices.length > 0) {
-              const sub = gatherRows(batch, emitIndices);
-              for (const [outCol] of specs) {
-                const col = allocCol("f64", emitIndices.length);
-                const arr = computed[outCol];
-                for (let i = 0; i < arr.length; i += 1) {
-                  /** @type {Float64Array} */ (col.data)[i] = Number.isFinite(arr[i])
-                    ? arr[i]
-                    : Number.NaN;
-                }
-                sub.cols[outCol] = col;
-              }
-              yield sub;
-            }
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runWindowStream(upstream, node) };
     }
 
     if (node.op === "groupBy") {
       const upstream = resolveStream(node.from);
-      const keys = /** @type {string[]} */ (node.keys ?? []);
-      const aggs = Object.entries(
-        /** @type {Record<string, [string, string, number?]>} */ (node.aggs),
-      );
-      const maxGroups = node.maxGroups ?? 100_000;
-
-      /** @param {unknown[]} keyVals */
-      const makeEntry = (keyVals) => {
-        /** @type {Record<string, any>} */
-        const states = Object.create(null);
-        for (const [outName, [agg, , qArg]] of aggs) {
-          states[outName] = {
-            agg,
-            fixedScale: null,
-            count: 0,
-            sumBig: 0n,
-            minBig: null,
-            maxBig: null,
-            sum: 0,
-            comp: 0,
-            m2: 0,
-            mean: 0,
-            min: Number.POSITIVE_INFINITY,
-            max: Number.NEGATIVE_INFINITY,
-            sample: [],
-            q: qArg ?? 0.5,
-          };
-        }
-        return { keyVals, states };
-      };
-
-      /** @param {{ keyVals: unknown[], states: Record<string, any> }} entry @param {import("./col.js").DaBatch} batch @param {number} r */
-      const stepEntry = (entry, batch, r) => {
-        for (const [outName, [, ref]] of aggs) {
-          const st = entry.states[outName];
-          const col = batch.cols[ref.slice(1)];
-          if (!col || !isValidAt(col, r)) continue;
-          st.count += 1;
-
-          if (
-            col.dtype.startsWith("fixed:") &&
-            (st.agg === "sum" || st.agg === "min" || st.agg === "max" || st.agg === "mean")
-          ) {
-            st.fixedScale = col.scale;
-            const bv = /** @type {BigInt64Array} */ (col.data)[r];
-            st.sumBig += bv;
-            if (st.minBig === null || bv < st.minBig) st.minBig = bv;
-            if (st.maxBig === null || bv > st.maxBig) st.maxBig = bv;
-            continue;
-          }
-
-          const v = readAsNumber(col, r);
-          if (!Number.isFinite(v)) continue;
-          if (v < st.min) st.min = v;
-          if (v > st.max) st.max = v;
-          const t = st.sum + v;
-          st.comp += Math.abs(st.sum) >= Math.abs(v) ? st.sum - t + v : v - t + st.sum;
-          st.sum = t;
-          const dx = v - st.mean;
-          st.mean += dx / st.count;
-          st.m2 += dx * (v - st.mean);
-          if (st.agg === "quantile" && st.sample.length < 2048) st.sample.push(v);
-        }
-      };
-
-      /** @param {Array<{ keyVals: unknown[], states: Record<string, any> }>} entries */
-      const flushEntries = (entries) => {
-        const rows = entries.map((e) => {
-          /** @type {Record<string, unknown>} */
-          const row = Object.create(null);
-          for (let i = 0; i < keys.length; i += 1) row[keys[i]] = e.keyVals[i];
-          for (const [outName] of aggs) {
-            const st = e.states[outName];
-            if (st.agg === "count") row[outName] = st.count;
-            else if (st.count === 0) row[outName] = null;
-            else if (st.fixedScale !== null) {
-              row[outName] =
-                st.agg === "sum"
-                  ? st.sumBig
-                  : st.agg === "min"
-                    ? (st.minBig ?? 0n)
-                    : st.agg === "max"
-                      ? (st.maxBig ?? 0n)
-                      : st.sumBig / BigInt(st.count);
-            } else if (st.agg === "sum") row[outName] = st.sum + st.comp;
-            else if (st.agg === "mean") row[outName] = (st.sum + st.comp) / st.count;
-            else if (st.agg === "min") row[outName] = st.min;
-            else if (st.agg === "max") row[outName] = st.max;
-            else if (st.agg === "std") {
-              row[outName] = st.count > 1 ? Math.sqrt(st.m2 / (st.count - 1)) : 0;
-            } else {
-              const sorted = [...st.sample].sort((a, b) => a - b);
-              const idx = Math.min(sorted.length - 1, Math.floor(st.q * (sorted.length - 1)));
-              row[outName] = sorted[idx] ?? null;
-            }
-          }
-          return row;
-        });
-
-        /** @type {Record<string, string>} */
-        const outSchema = {};
-        for (const [outName] of aggs) {
-          const scale = entries[0]?.states[outName]?.fixedScale;
-          if (scale !== null && scale !== undefined) outSchema[outName] = `fixed:${scale}`;
-          else if (entries[0]?.states[outName]?.agg === "count") outSchema[outName] = "i32";
-        }
-        return rowsToBatch(rows, outSchema);
-      };
-
-      return {
-        async *[Symbol.asyncIterator]() {
-          if (node.ordered) {
-            let curKeyStr = "";
-            /** @type {{ keyVals: unknown[], states: Record<string, any> } | null} */
-            let active = null;
-            /** @type {Array<{ keyVals: unknown[], states: Record<string, any> }>} */
-            let ready = [];
-
-            for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-              upstream
-            )) {
-              for (let r = 0; r < batch.rows; r += 1) {
-                const kv = keys.map((k) => {
-                  const col = batch.cols[k];
-                  return col && isValidAt(col, r) ? col.data[r] : null;
-                });
-                const ks = encodeGroupKey(kv);
-                if (!active) {
-                  curKeyStr = ks;
-                  active = makeEntry(kv);
-                } else if (ks !== curKeyStr) {
-                  ready.push(active);
-                  if (ready.length >= ctx.batchRows) {
-                    yield flushEntries(ready);
-                    ready = [];
-                  }
-                  curKeyStr = ks;
-                  active = makeEntry(kv);
-                }
-                stepEntry(active, batch, r);
-              }
-            }
-            if (active) ready.push(active);
-            if (ready.length > 0) yield flushEntries(ready);
-            return;
-          }
-
-          /** @type {Map<string, { keyVals: unknown[], states: Record<string, any> }>} */
-          const groups = new Map();
-          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            upstream
-          )) {
-            for (let r = 0; r < batch.rows; r += 1) {
-              const kv = keys.map((k) => {
-                const col = batch.cols[k];
-                return col && isValidAt(col, r) ? col.data[r] : null;
-              });
-              const ks = encodeGroupKey(kv);
-              let entry = groups.get(ks);
-              if (!entry) {
-                if (groups.size >= maxGroups) {
-                  yield flushEntries([...groups.values()]);
-                  groups.clear();
-                }
-                entry = makeEntry(kv);
-                groups.set(ks, entry);
-              }
-              stepEntry(entry, batch, r);
-            }
-          }
-          const all = [...groups.values()];
-          for (let i = 0; i < all.length; i += ctx.batchRows) {
-            yield flushEntries(all.slice(i, i + ctx.batchRows));
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runGroupByStream(upstream, node, ctx) };
     }
 
     if (node.op === "sortBy") {
       const upstream = resolveStream(node.from);
-      const desc = node.dir === "desc";
-      return {
-        async *[Symbol.asyncIterator]() {
-          /** @type {import("./col.js").DaBatch[]} */
-          const batches = [];
-          let totalRows = 0;
-          const maxRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
-          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            upstream
-          )) {
-            if (totalRows + batch.rows > maxRows) {
-              throw new RangeError(`da.sortBy: exceeded maxRamBytes row cap (${maxRows})`);
-            }
-            if (batch.rows > 0) {
-              batches.push(batch);
-              totalRows += batch.rows;
-            }
-          }
-          if (totalRows === 0) return;
-
-          // Merge batches column-wise (zero row objects)
-          /** @type {Record<string, import("./col.js").DaCol>} */
-          const mergedCols = Object.create(null);
-          const colNames = Object.keys(batches[0].cols);
-          for (let c = 0; c < colNames.length; c += 1) {
-            const name = colNames[c];
-            const firstCol = batches[0].cols[name];
-            const dst = allocCol(firstCol.dtype, totalRows);
-            const isFloat = dst.data instanceof Float64Array || dst.data instanceof Float32Array;
-            let off = 0;
-            for (let b = 0; b < batches.length; b += 1) {
-              const src = batches[b].cols[name];
-              const len = batches[b].rows;
-              for (let r = 0; r < len; r += 1) {
-                if (!src || !isValidAt(src, r)) {
-                  if (isFloat)
-                    /** @type {Float64Array | Float32Array} */ (dst.data)[off + r] = Number.NaN;
-                  else ensureValidityMask(dst, totalRows)[off + r] = 0;
-                } else {
-                  dst.data[off + r] = src.data[r];
-                }
-              }
-              off += len;
-            }
-            mergedCols[name] = dst;
-          }
-
-          const merged = { rows: totalRows, cols: mergedCols };
-          const perm = new Int32Array(totalRows);
-          for (let i = 0; i < totalRows; i += 1) perm[i] = i;
-
-          const sortCol = mergedCols[node.col];
-          if (sortCol) {
-            const isBig = sortCol.data instanceof BigInt64Array;
-            const isStr = sortCol.dtype === "utf8" || sortCol.dtype === "dict";
-            perm.sort((ia, ib) => {
-              const vaOk = isValidAt(sortCol, ia);
-              const vbOk = isValidAt(sortCol, ib);
-              if (!vaOk && !vbOk) return 0;
-              if (!vaOk) return 1;
-              if (!vbOk) return -1;
-              let cmp = 0;
-              if (isBig) {
-                const ba = /** @type {BigInt64Array} */ (sortCol.data)[ia];
-                const bb = /** @type {BigInt64Array} */ (sortCol.data)[ib];
-                cmp = ba < bb ? -1 : ba > bb ? 1 : 0;
-              } else if (isStr) {
-                cmp = String(sortCol.data[ia]).localeCompare(String(sortCol.data[ib]));
-              } else {
-                cmp = Number(sortCol.data[ia]) - Number(sortCol.data[ib]);
-              }
-              return desc ? -cmp : cmp;
-            });
-          }
-
-          for (let i = 0; i < totalRows; i += ctx.batchRows) {
-            yield gatherRows(merged, perm.subarray(i, Math.min(totalRows, i + ctx.batchRows)));
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runSortByStream(upstream, node, ctx) };
     }
 
     if (node.op === "join") {
       const leftStream = resolveStream(node.from);
       const rightStream = resolveStream(node.right);
-      const how = node.how === "left" ? "left" : "inner";
-      const leftKey = Array.isArray(node.on) ? node.on[0] : node.on;
-      const rightKey = Array.isArray(node.on) ? node.on[1] : node.on;
-      const selectCols = Array.isArray(node.select) ? node.select : null;
-      const maxRightRows = Math.max(16, Math.floor(ctx.maxRamBytes / 128));
-
-      return {
-        async *[Symbol.asyncIterator]() {
-          /** @type {Array<Record<string, unknown>>} */
-          const rightRows = [];
-          /** @type {Record<string, string>} */
-          const rightSchema = Object.create(null);
-          for await (const rBatch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            rightStream
-          )) {
-            if (ctx.signal.aborted) return;
-            for (const [k, col] of Object.entries(rBatch.cols)) {
-              if (!UNSAFE_KEYS.has(k) && !(k in rightSchema)) rightSchema[k] = col.dtype;
-            }
-            for (let r = 0; r < rBatch.rows; r += 1) {
-              if (rightRows.length + 1 > maxRightRows) {
-                throw new RangeError(
-                  `da.join: right side exceeded maxRamBytes row cap (${maxRightRows})`,
-                );
-              }
-              /** @type {Record<string, unknown>} */
-              const row = Object.create(null);
-              for (const [k, col] of Object.entries(rBatch.cols)) {
-                if (!UNSAFE_KEYS.has(k)) {
-                  row[k] = isValidAt(col, r) ? col.data[r] : null;
-                }
-              }
-              rightRows.push(row);
-            }
-          }
-
-          /** @type {Map<string, Array<Record<string, unknown>>>} */
-          const index = new Map();
-          for (const rr of rightRows) {
-            const kv = rr[rightKey];
-            if (kv === null || kv === undefined) continue;
-            const ks = encodeGroupKey([kv]);
-            let bucket = index.get(ks);
-            if (!bucket) {
-              bucket = [];
-              index.set(ks, bucket);
-            }
-            bucket.push(rr);
-          }
-
-          for await (const lBatch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            leftStream
-          )) {
-            if (ctx.signal.aborted) return;
-            /** @type {Array<Record<string, unknown>>} */
-            const joinedRows = [];
-            for (let r = 0; r < lBatch.rows; r += 1) {
-              /** @type {Record<string, unknown>} */
-              const lRow = Object.create(null);
-              for (const [k, col] of Object.entries(lBatch.cols)) {
-                if (!UNSAFE_KEYS.has(k)) {
-                  lRow[k] = isValidAt(col, r) ? col.data[r] : null;
-                }
-              }
-              const lv = lRow[leftKey];
-              const matches =
-                lv !== null && lv !== undefined ? index.get(encodeGroupKey([lv])) : undefined;
-
-              if (matches && matches.length > 0) {
-                for (const rRow of matches) {
-                  /** @type {Record<string, unknown>} */
-                  const merged = Object.assign(Object.create(null), rRow, lRow);
-                  joinedRows.push(merged);
-                }
-              } else if (how === "left") {
-                joinedRows.push(lRow);
-              }
-            }
-
-            if (joinedRows.length > 0) {
-              /** @type {Record<string, string>} */
-              const joinedSchema = Object.assign(Object.create(null), rightSchema);
-              for (const [k, col] of Object.entries(lBatch.cols)) {
-                if (!UNSAFE_KEYS.has(k)) joinedSchema[k] = col.dtype;
-              }
-              if (!selectCols) {
-                yield rowsToBatch(joinedRows, joinedSchema);
-              } else {
-                /** @type {Record<string, string>} */
-                const projectedSchema = Object.create(null);
-                for (const c of selectCols) {
-                  if (!UNSAFE_KEYS.has(c) && c in joinedSchema)
-                    projectedSchema[c] = joinedSchema[c];
-                }
-                const projected = joinedRows.map((jr) => {
-                  /** @type {Record<string, unknown>} */
-                  const out = Object.create(null);
-                  for (const c of selectCols) {
-                    if (!UNSAFE_KEYS.has(c)) out[c] = jr[c] ?? null;
-                  }
-                  return out;
-                });
-                yield rowsToBatch(projected, projectedSchema);
-              }
-            }
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runJoinStream(leftStream, rightStream, node, ctx) };
     }
 
     if (node.op === "concat") {
@@ -1099,136 +1226,12 @@ export function buildExecutionGraph(spec, bindings, targetIds, ctx) {
 
     if (node.op === "mux") {
       const branches = /** @type {string[]} */ (node.from).map((u) => resolveStream(u));
-      return {
-        async *[Symbol.asyncIterator]() {
-          const iters = branches.map((b) => b[Symbol.asyncIterator]());
-          const pending = new Map(
-            iters.map((it, idx) => [idx, it.next().then((res) => ({ idx, res }))]),
-          );
-          try {
-            while (pending.size > 0 && !ctx.signal.aborted) {
-              const { idx, res } = await Promise.race(pending.values());
-              if (res.done) {
-                pending.delete(idx);
-              } else {
-                pending.set(
-                  idx,
-                  iters[idx].next().then((nextRes) => ({ idx, res: nextRes })),
-                );
-                yield res.value;
-              }
-            }
-          } finally {
-            await Promise.all(iters.map((it) => it.return?.()));
-          }
-        },
-      };
+      return { [Symbol.asyncIterator]: () => runMuxStream(branches, ctx) };
     }
 
     // `node.op === "pack"` (validated by `validate()` against `VALID_OPS`)
     const upstream = resolveStream(node.from);
-    const colNames = /** @type {string[]} */ (node.cols);
-    const D = colNames.length;
-    const useF32 = (node.precision ?? "f32") === "f32";
-    const kind = node.kind === "grid" ? "grid" : "cols";
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        /** @type {ArrayBuffer[]} */
-        const freeBuffers = [];
-        /** @type {Float64Array | null} */
-        let origins = null;
-        /** @type {Set<() => void>} */
-        const inflightReleases = new Set();
-
-        try {
-          for await (const batch of /** @type {AsyncIterable<import("./col.js").DaBatch>} */ (
-            upstream
-          )) {
-            if (ctx.signal.aborted) break;
-            const N = batch.rows;
-            if (N === 0) continue;
-
-            if (!origins) {
-              origins = new Float64Array(D);
-              if (useF32) {
-                for (let c = 0; c < D; c += 1) {
-                  const col = batch.cols[colNames[c]];
-                  if (!col) continue;
-                  for (let r = 0; r < N; r += 1) {
-                    const v = readAsNumber(col, r);
-                    if (Number.isFinite(v)) {
-                      origins[c] = v;
-                      break;
-                    }
-                  }
-                }
-              }
-            }
-
-            const points = D * N;
-            await acquireFrameQuota(points, ctx.signal, ctx.atomics);
-            if (ctx.signal.aborted) break;
-
-            const bytesNeeded = points * (useF32 ? 4 : 8);
-            const recycled =
-              freeBuffers.length > 0 &&
-              freeBuffers[freeBuffers.length - 1].byteLength === bytesNeeded
-                ? freeBuffers.pop()
-                : new ArrayBuffer(bytesNeeded);
-            const data = useF32
-              ? new Float32Array(/** @type {ArrayBuffer} */ (recycled))
-              : new Float64Array(/** @type {ArrayBuffer} */ (recycled));
-
-            if (kind === "cols") {
-              for (let c = 0; c < D; c += 1) {
-                const col = batch.cols[colNames[c]];
-                const base = origins[c];
-                const offset = c * N;
-                for (let r = 0; r < N; r += 1) {
-                  const v = col ? readAsNumber(col, r) : Number.NaN;
-                  data[offset + r] = Number.isFinite(v) ? v - base : Number.NaN;
-                }
-              }
-            } else {
-              for (let r = 0; r < N; r += 1) {
-                for (let c = 0; c < D; c += 1) {
-                  const col = batch.cols[colNames[c]];
-                  const v = col ? readAsNumber(col, r) : Number.NaN;
-                  data[r * D + c] = Number.isFinite(v) ? v - origins[c] : Number.NaN;
-                }
-              }
-            }
-
-            let released = false;
-            const release = () => {
-              if (released) return;
-              released = true;
-              inflightReleases.delete(release);
-              Atomics.sub(ctx.atomics, Q_DA_CHUNKS_INFLIGHT, 1);
-              Atomics.sub(ctx.atomics, Q_DA_POINTS_INFLIGHT, points);
-              if (data.buffer.byteLength === bytesNeeded && freeBuffers.length < 8) {
-                freeBuffers.push(data.buffer);
-              }
-              notifyQuotaWake();
-            };
-            inflightReleases.add(release);
-
-            yield/** @type {import("./col.js").VisFrame} */ ({
-              [FRAME_TAG]: true,
-              kind,
-              shape: kind === "cols" ? [D, N] : [N, D],
-              data,
-              origins: origins.slice(),
-              cols: colNames,
-              release,
-            });
-          }
-        } finally {
-          for (const rel of [...inflightReleases]) rel();
-        }
-      },
-    };
+    return { [Symbol.asyncIterator]: () => runPackStream(upstream, node, ctx) };
   };
 
   return { resolveStream };
