@@ -1,14 +1,15 @@
 // @ts-check
+
+import { UNSAFE_KEYS } from "../../_shared.js";
+import { POW10_BIG } from "./_shared.js";
 import {
   allocCol,
   ensureValidityMask,
   formatFixed,
   isValidAt,
-  POW10_BIG,
   parseDType,
   readAsNumber,
   toFixedBigInt,
-  UNSAFE_KEYS,
 } from "./col.js";
 
 const MAX_EXPR_DEPTH = 64;

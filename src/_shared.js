@@ -64,3 +64,5 @@ export function hopChildPath(root, path) {
   }
   return cur;
 }
+
+export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);

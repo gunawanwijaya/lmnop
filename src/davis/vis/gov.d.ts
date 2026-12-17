@@ -1,9 +1,6 @@
 export declare const FRAME_TAG: unique symbol;
 export declare const QUOTA_TAG: unique symbol;
 export declare const OPEN_TAG: unique symbol;
-export declare const SELF_TAG: unique symbol;
-export declare const INIT_CAP = 2048;
-export declare const SELF_MAX_POINTS = 4096;
 export type VisMode =
   | "auto"
   | "bins"
@@ -136,9 +133,7 @@ export declare const localCfg: {
 export declare const registry: Map<number, ManagedChart>;
 export declare function allocChartId(): number;
 export declare function bumpTouchClock(): number;
-/** @returns {Readonly<VisBudget>} */
-export declare function readBudget(): Readonly<VisBudget>;
-export declare function readTelemetrySnapshot(): Readonly<{
+declare function readTelemetrySnapshot(): Readonly<{
   ts: number;
   da_plans_active: number;
   da_chunks_inflight: number;

@@ -7,15 +7,8 @@ import {
   getRetainedPoints,
   recordCompaction,
 } from "../_quota.js";
-import {
-  ensureQuotaLedger,
-  FRAME_TAG,
-  INIT_CAP,
-  localCfg,
-  reclaimGlobalHeadroom,
-  SELF_MAX_POINTS,
-  SELF_TAG,
-} from "./gov.js";
+import { INIT_CAP, SELF_MAX_POINTS, SELF_TAG } from "./_shared.js";
+import { ensureQuotaLedger, FRAME_TAG, localCfg, reclaimGlobalHeadroom } from "./gov.js";
 
 /** @param {unknown} v @returns {v is import("./gov.js").VisFrame} */
 export function isVisFrame(v) {

@@ -21,14 +21,12 @@ import {
   setQuotaLimits,
   tryClaimInteractiveSlot,
 } from "../_quota.js";
+import { SELF_TAG } from "./_shared.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
 export { claimChartSlot, ensureQuotaLedger, QUOTA_TAG, releaseChartSlot };
 export const OPEN_TAG = Symbol.for("davis.open");
-export const SELF_TAG = Symbol("davis.self");
 
-export const INIT_CAP = 2048;
-export const SELF_MAX_POINTS = 4096;
 const FRAME_RING = 64;
 
 /**
@@ -119,7 +117,7 @@ export function bumpTouchClock() {
 }
 
 /** @returns {Readonly<VisBudget>} */
-export function readBudget() {
+function readBudget() {
   const q = readQuota();
   return Object.freeze({
     maxTotalPoints: q.maxTotalPoints,
@@ -132,7 +130,7 @@ export function readBudget() {
   });
 }
 
-export function readTelemetrySnapshot() {
+function readTelemetrySnapshot() {
   const q = readQuota();
   const { sharedMemory } = q;
   let memBytes = 0;

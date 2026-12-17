@@ -4,8 +4,6 @@ import { FRAME_TAG } from "../davis.d.ts";
 
 export { FRAME_TAG };
 
-export type TimeUnit = "auto" | "ms" | "s" | "us" | "ns" | "iso";
-
 export type VisFrame = {
   readonly [FRAME_TAG]: true;
   readonly kind: "cols" | "grid" | "geo";
@@ -15,11 +13,6 @@ export type VisFrame = {
   readonly cols: readonly string[];
   readonly labels?: readonly string[];
   readonly release: () => void;
-};
-
-export declare function createTimeNormalizer(unit?: TimeUnit): {
-  toMs(raw: unknown): number;
-  reset(): void;
 };
 
 export declare function frameFromArrays(

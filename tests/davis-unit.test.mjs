@@ -1714,7 +1714,7 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       const { arcPath } = await import("../src/davis/vis/part.js");
       const { fmtNum, fmtTick } = await import("../src/davis/vis/store.js");
-      const { SELF_TAG } = await import("../src/davis/vis/gov.js");
+      const { SELF_TAG } = await import("../src/davis/vis/_shared.js");
       arcPath(0, 0, 0, 1);
       arcPath(0, 20, 0, Math.PI * 2);
       arcPath(10, 20, 0, Math.PI * 2);
@@ -2894,9 +2894,8 @@ function visBrowserUnit({ da, vis, lmn }) {
           [40, 50],
         ])
       );
-      const { SELF_TAG: GOV_SELF_TAG, reclaimGlobalHeadroom } = await import(
-        "../src/davis/vis/gov.js"
-      );
+      const { SELF_TAG: GOV_SELF_TAG } = await import("../src/davis/vis/_shared.js");
+      const { reclaimGlobalHeadroom } = await import("../src/davis/vis/gov.js");
       selfRefundFrame[GOV_SELF_TAG] = true;
       refundStore.ingest(selfRefundFrame);
       storeDead = true;

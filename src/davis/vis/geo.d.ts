@@ -7,18 +7,6 @@ export declare function assertGeoProjection(
   projection: unknown,
 ): import("../davis.d.ts").GeoProjection;
 /**
- * Project `(lon, lat)` into degree-scaled 2D plane coordinates.
- * @param {number} lon
- * @param {number} lat
- * @param {import("../davis.d.ts").GeoProjection} projection
- * @returns {readonly [number, number]}
- */
-export declare function projectGeo(
-  lon: number,
-  lat: number,
-  projection: import("../davis.d.ts").GeoProjection,
-): readonly [number, number];
-/**
  * Compute projected 2D bounding box + value range from a `geo` or `cols` (`D >= 2`) `Frame`.
  * Pads degenerate single-point bounds so aspect-locked transforms never divide by zero.
  * @param {import("./gov.js").VisFrame} frame

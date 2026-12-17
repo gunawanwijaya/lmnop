@@ -1,6 +1,6 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
-import { ensureLayarCss, LAY_EVT, setToken } from "./_shared.js";
+import { ensureLayarCss, setToken } from "./_shared.js";
 
 /**
  * Create a flat `<div data-layar="pane slot">` host with optional collapse ARIA state.
@@ -30,5 +30,3 @@ export function pane(props = {}, ...children) {
   if (collapsed) setToken(el, "data-layar", "collapsed", true);
   return el;
 }
-
-export { LAY_EVT };

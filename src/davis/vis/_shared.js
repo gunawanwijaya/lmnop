@@ -83,3 +83,8 @@ export function bindMountVis(fn) {
 export function mountVisMode(mode, input, opts) {
   return /** @type {(m: any, i: any, o?: any) => any} */ (mountVisImpl)(mode, input, opts);
 }
+
+export const SELF_TAG = Symbol("davis.self");
+export const INIT_CAP = 2048;
+export const SELF_MAX_POINTS = 4096;
+export const SERIES_PALETTE = ["#38bdf8", "#34d399", "#f472b6", "#c084fc", "#fb923c", "#22d3ee"];

@@ -1,5 +1,6 @@
 // @ts-check
 
+import { UNSAFE_KEYS } from "../../_shared.js";
 import { releaseDaInflight, tryAcquireDaInflight } from "../_quota.js";
 import {
   runAssignStream,
@@ -23,7 +24,6 @@ import {
   readAsNumber,
   rowsToBatch,
   toFixedBigInt,
-  UNSAFE_KEYS,
   writeColumnCell,
 } from "./col.js";
 import { evalExpr } from "./expr.js";

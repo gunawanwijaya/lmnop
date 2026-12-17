@@ -8,11 +8,4 @@ export interface PaneProps extends LmnAttrs<HTMLDivElement> {
   collapsed?: boolean;
 }
 
-export declare const LAY_EVT: Readonly<{
-  CHANGE: "lay:change";
-  COLLAPSE: "lay:collapse";
-  DRAGSTART: "lay:dragstart";
-  DRAGEND: "lay:dragend";
-}>;
-
 export declare function pane(props?: PaneProps, ...children: LmnNode[]): HTMLDivElement;

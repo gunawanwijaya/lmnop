@@ -72,3 +72,5 @@ export function createTimeNormalizer(unit = "auto") {
     },
   };
 }
+
+export const POW10_BIG = Array.from({ length: 19 }, (_, i) => 10n ** BigInt(i));

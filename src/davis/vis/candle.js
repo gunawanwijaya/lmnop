@@ -23,7 +23,7 @@ function candlePoint(g, i, th) {
  * Compute X-coordinate-aligned stock candle pitch & body width (~82% of X-bin pitch).
  * @param {any} g
  */
-export function candleLayout(g) {
+function candleLayout(g) {
   let pitchX = 0;
   const end = Math.min(g.visEnd, g.visStart + 32);
   for (let i = g.visStart + 1; i <= end; i += 1) {

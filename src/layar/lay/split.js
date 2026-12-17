@@ -1,6 +1,6 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
-import { ensureLayarCss, LAY_EVT, setToken } from "./_shared.js";
+import { ensureLayarCss, setToken } from "./_shared.js";
 
 /**
  * Create a flat `<div data-layar="split row|col">` container.
@@ -48,5 +48,3 @@ export function sash(axis, opts = {}) {
   setToken(el, "data-layar", isCol ? "col" : "row", true);
   return el;
 }
-
-export { LAY_EVT };

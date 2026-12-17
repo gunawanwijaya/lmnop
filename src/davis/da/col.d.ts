@@ -3,10 +3,6 @@ import { FRAME_TAG, frameFromArrays, frameFromGeoJson, type VisFrame } from "./f
 export { FRAME_TAG, frameFromArrays, frameFromGeoJson, type VisFrame };
 export declare const QUOTA_TAG: unique symbol;
 export declare const OPEN_TAG: unique symbol;
-export declare const UNSAFE_KEYS: Set<string>;
-export declare const MAX_I32 = 2147483647;
-export declare const POW10_BIG: bigint[];
-export declare const POW10_NUM: number[];
 export type DaCol = {
   dtype: string;
   scale: number;
@@ -46,8 +42,6 @@ export type QuotaLedger = {
  *   wake?: Set<() => void>,
  * }} QuotaLedger
  */
-/** @param {number} n */
-export declare function clampI32(n: number): number;
 /** @returns {QuotaLedger} */
 export declare function ensureQuotaLedger(): QuotaLedger;
 /** Wake any same-realm producers stalled on quota headroom. */

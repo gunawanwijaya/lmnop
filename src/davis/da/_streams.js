@@ -1,5 +1,6 @@
 // @ts-check
 
+import { UNSAFE_KEYS } from "../../_shared.js";
 import {
   allocCol,
   ensureValidityMask,
@@ -7,7 +8,6 @@ import {
   isValidAt,
   readAsNumber,
   rowsToBatch,
-  UNSAFE_KEYS,
 } from "./col.js";
 import { evalExpr } from "./expr.js";
 

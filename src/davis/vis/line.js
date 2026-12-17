@@ -1,8 +1,6 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
-import { mountVisMode } from "./_shared.js";
-
-export const SERIES_PALETTE = ["#38bdf8", "#34d399", "#f472b6", "#c084fc", "#fb923c", "#22d3ee"];
+import { mountVisMode, SERIES_PALETTE } from "./_shared.js";
 
 /**
  * Build SVG `<path>` strokes for 1..N line series (or midline of an area band).

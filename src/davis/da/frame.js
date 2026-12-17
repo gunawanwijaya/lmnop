@@ -1,7 +1,4 @@
 // @ts-check
-import { createTimeNormalizer } from "./_shared.js";
-
-export { createTimeNormalizer };
 
 export const FRAME_TAG = Symbol.for("davis.frame");
 

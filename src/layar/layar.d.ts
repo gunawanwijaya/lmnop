@@ -375,25 +375,6 @@ export declare function lay<TScope extends Record<string, any> = Record<string, 
 /** Zero-DOM attention-aware job scheduler (`lmnop/ar`). */
 export declare const ar: ArNamespace;
 
-/** Built-in 16x16 stroke SVG icon strings for pane chrome and stage toolbars. */
-export declare const LAY_ICONS: Readonly<
-  Record<
-    | "dock"
-    | "pin"
-    | "zoom"
-    | "unzoom"
-    | "minimize"
-    | "expand"
-    | "swap"
-    | "equalize"
-    | "undo"
-    | "redo"
-    | "reset"
-    | "copy",
-    string
-  >
->;
-
 export declare namespace lay {
   /** Return a cloned 16x16 stroke `<svg class="lay-icon">` built once via `lmn`. Pass `paths` to register or override an icon. */
   function icon(name: LayIconName | (string & {}), paths?: readonly string[]): SVGSVGElement;

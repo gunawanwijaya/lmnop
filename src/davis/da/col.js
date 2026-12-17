@@ -1,24 +1,21 @@
 // @ts-check
 
-import { clampI32, ensureQuotaLedger, MAX_I32, notifyQuotaWake, QUOTA_TAG } from "../_quota.js";
+import { UNSAFE_KEYS } from "../../_shared.js";
+import { ensureQuotaLedger, notifyQuotaWake, QUOTA_TAG } from "../_quota.js";
+import { POW10_BIG } from "./_shared.js";
 import { FRAME_TAG, frameFromArrays, frameFromGeoJson } from "./frame.js";
 
 export {
-  clampI32,
   ensureQuotaLedger,
   FRAME_TAG,
   frameFromArrays,
   frameFromGeoJson,
-  MAX_I32,
   notifyQuotaWake,
   QUOTA_TAG,
 };
 export const OPEN_TAG = Symbol.for("davis.open");
 
-export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-export const POW10_BIG = Array.from({ length: 19 }, (_, i) => 10n ** BigInt(i));
-export const POW10_NUM = Array.from({ length: 19 }, (_, i) => 10 ** i);
+const POW10_NUM = Array.from({ length: 19 }, (_, i) => 10 ** i);
 
 /**
  * @typedef {{

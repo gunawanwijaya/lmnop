@@ -25,7 +25,7 @@ export function assertGeoProjection(projection) {
  * @param {import("../davis.d.ts").GeoProjection} projection
  * @returns {readonly [number, number]}
  */
-export function projectGeo(lon, lat, projection) {
+function projectGeo(lon, lat, projection) {
   if (projection === "mercator") {
     const clamped = Math.max(-MAX_MERC_LAT, Math.min(MAX_MERC_LAT, lat));
     const rad = clamped * DEG2RAD;

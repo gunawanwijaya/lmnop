@@ -1,8 +1,10 @@
 // @ts-check
+
 import { lmn } from "../../lmn/lmn.js";
+import { SERIES_PALETTE } from "./_shared.js";
 import { buildAreaSvg, paintAreaCanvas } from "./area.js";
 import { buildCandleSvg, paintCandleCanvas } from "./candle.js";
-import { buildLineSvg, paintLineCanvas, SERIES_PALETTE } from "./line.js";
+import { buildLineSvg, paintLineCanvas } from "./line.js";
 import { bisectNearest, fmtNum, fmtTick, niceAxis } from "./store.js";
 
 const TAU = Math.PI * 2;

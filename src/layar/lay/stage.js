@@ -24,7 +24,6 @@ import {
   setPaneAnimations,
   UNSAFE_KEYS,
 } from "./_helpers.js";
-import { ensureLayarCss, LAY_EVT, setToken } from "./_shared.js";
 import { createTiling } from "./_tiling.js";
 
 /** @typedef {import("./_tree.js").SplitNode} SplitNode */
@@ -821,4 +820,4 @@ export function lay(sources, wiring = {}, options = {}) {
 
 lay.icon = getIcon;
 
-export { ensureLayarCss, LAY_EVT, lay as stage, setToken };
+export { lay as stage };

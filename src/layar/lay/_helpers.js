@@ -1,10 +1,11 @@
 // @ts-check
 
+import { UNSAFE_KEYS } from "../../_shared.js";
 import { features as hintsFeatures } from "../../lmn/hints.js";
 import { lmn } from "../../lmn/lmn.js";
 import { op } from "../../op/op.js";
 
-export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+export { UNSAFE_KEYS };
 export const ON_REFRESH = Symbol.for("layar.onRefresh");
 export const ON_WAKE = Symbol.for("layar.wake");
 export const ON_INSPECT = Symbol.for("lmnop.inspect");
