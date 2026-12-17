@@ -2,12 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import csvExt from "../extensions/davis/csv.js";
-import {
-  createTileUnderlay,
-  formatTileUrl,
-  normalizeGeoStream,
-  syncMapCamera,
-} from "../extensions/davis/geo.js";
+import { formatTileUrl, normalizeGeoStream, syncMapCamera } from "../extensions/davis/geo.js";
 import {
   normalizeLoki,
   normalizePrometheus,

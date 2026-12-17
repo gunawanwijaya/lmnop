@@ -533,23 +533,23 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 ### 1. Bundle Size Breakdown (`bench-size.md`)
 
 <!-- bench-size.md -->
-| Bundle                                       |    Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
-| :------------------------------------------- | ----------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)                     |  `19,202 B` |  `7,579 B` |  **`6,837 B`** |  `97,742 B` |  `<= 18,500 B` |
-| `lmnop/lmn` (`src/lmn/lmn.js`)               |  `13,617 B` |  `5,432 B` |  **`4,866 B`** |  `63,449 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op/op.js`)                  |   `5,537 B` |  `2,438 B` |  **`2,248 B`** |  `34,434 B` |   `<= 5,700 B` |
-| `lmnop/ssr` (`src/lmn/ssr.js`)               |   `8,053 B` |  `3,085 B` |  **`2,792 B`** |  `33,547 B` |   `<= 5,700 B` |
-| `lmnop/lmn/hints` (`src/lmn/hints.js`)       |   `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
-| `lmnop/op/scheduler` (`src/op/scheduler.js`) |   `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
-| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |   `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |   `<= 3,200 B` |
-| `lmnop/layar` (`src/layar/layar.js`)         |  `40,422 B` | `14,929 B` | **`13,411 B`** | `187,064 B` |  `<= 14,500 B` |
-| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `35,748 B` | `13,189 B` | **`11,835 B`** | `163,764 B` |  `<= 20,000 B` |
-| `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `100,362 B` | `34,529 B` | **`30,429 B`** | `431,033 B` | `<= 114,000 B` |
-| `lmnop/davis/da` (`src/davis/da/da.js`)      |  `37,290 B` | `12,841 B` | **`11,570 B`** | `172,206 B` |  `<= 54,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,554 B` | `22,856 B` | **`20,090 B`** | `270,150 B` |  `<= 66,000 B` |
-| `layar.css` (`src/layar/layar.css`)          |   `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |   `<= 2,500 B` |
-| `davis.css` (`src/davis/davis.css`)          |   `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |   `<= 2,000 B` |
+| Bundle                                       |    Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |        Budget |
+| :------------------------------------------- | ----------: | ---------: | -------------: | ----------: | ------------: |
+| `lmnop` (`src/lmnop.js`)                     |  `19,202 B` |  `7,579 B` |  **`6,837 B`** |  `97,742 B` |  `<= 8,500 B` |
+| `lmnop/lmn` (`src/lmn/lmn.js`)               |  `13,617 B` |  `5,432 B` |  **`4,866 B`** |  `63,449 B` |  `<= 6,000 B` |
+| `lmnop/op` (`src/op/op.js`)                  |   `5,537 B` |  `2,438 B` |  **`2,248 B`** |  `34,434 B` |  `<= 3,000 B` |
+| `lmnop/ssr` (`src/lmn/ssr.js`)               |   `8,053 B` |  `3,085 B` |  **`2,792 B`** |  `33,547 B` |  `<= 3,600 B` |
+| `lmnop/lmn/hints` (`src/lmn/hints.js`)       |   `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |  `<= 1,800 B` |
+| `lmnop/op/scheduler` (`src/op/scheduler.js`) |   `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |  `<= 1,800 B` |
+| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |   `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |  `<= 3,200 B` |
+| `lmnop/layar` (`src/layar/layar.js`)         |  `40,422 B` | `14,929 B` | **`13,411 B`** | `186,611 B` | `<= 14,500 B` |
+| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `35,748 B` | `13,189 B` | **`11,835 B`** | `163,311 B` | `<= 14,000 B` |
+| `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |  `<= 2,600 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `100,333 B` | `34,500 B` | **`30,358 B`** | `430,859 B` | `<= 36,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      |  `37,290 B` | `12,841 B` | **`11,570 B`** | `172,206 B` | `<= 14,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,525 B` | `22,826 B` | **`20,116 B`** | `269,972 B` | `<= 24,000 B` |
+| `layar.css` (`src/layar/layar.css`)          |   `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |  `<= 2,500 B` |
+| `davis.css` (`src/davis/davis.css`)          |   `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |  `<= 1,400 B` |
 <!-- /bench-size.md -->
 
 ### 2. Standalone `op` Reactivity & Concurrency (`bench-lmnop-op.md`)
@@ -628,7 +628,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
 ## Development & Architectural Verification (`.exert.jsonl`)
 
-Requires **Node.js >= 26** and a local Chrome/Chromium binary for real-browser CDP coverage and benchmarks.
+Requires **Node.js >= 26**, a local Chrome/Chromium binary (`CHROME_BIN` if not on `PATH`; `CHROME_NO_SANDBOX=1` when un-sandboxed) for CDP coverage and benchmarks, and `tar` plus outbound HTTPS on first run to download SHA-256-verified `exert` and `esbuild` binaries into `node_modules/.cache/lmnop/bin/` (`ESBUILD_BINARY_PATH` / `EXERT_BINARY_PATH` / `EXERT_UI_FILE` override the cache; unpinned platforms require `EXERT_ALLOW_UNPINNED_BIN=1` or explicit `*_SHA256`).
 
 ```sh
 npm run check      # lint + typecheck + dual-runtime V8 coverage + Brotli size + verify
@@ -637,16 +637,17 @@ npm run sync       # sync generated tables into README.md, layar/README.md, davi
 npm run ci         # actions:check + check + bench
 ```
 
-Repository invariants enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI via `.exert.jsonl` + `scripts/hooks.mjs`:
+Repository invariants enforced on `pre-commit`, `commit-msg`, `pre-push`, and CI via `.exert.jsonl` + `.exert.mjs` (`npm run check` is read-only; pass `--write` or run `npm run sync` / `npm run lint:fix` to auto-update):
 
-- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, `src/{lmn,op,hints,loop}.js` zero-import; `src/{dom,ssr}.js` import `./lmn.js` only; `src/gesture.js` imports `./loop.js` only; decoupled `layar/src/{lay,ar}.js` and `davis/src/{da,vis}*.js`; zero-DOM `ar.js` and `da*.js`; dangling zero-import `extensions/*/*.js`.
-- **`X02` Browser-Safe Sources:** `src/*.js`, `layar/src/*.js`, and `davis/src/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
-- **`X03` Brotli Budgets & External Maps:** `lmnop <= 16,350 B`, `dom <= 6,600 B`, `op <= 5,700 B`, `hints <= 1,500 B`, `loop <= 2,500 B`, `gesture <= 3,000 B`, `layar <= 13,200 B`, `lay <= 20,000 B`, `ar <= 6,900 B`, `davis <= 114,000 B`, `da <= 54,000 B`, `vis <= 66,000 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
-- **`X04` V8 Coverage Gates:** `100%` lines and `100%` functions across all `19` runtime modules (`8` Node V8 + `11` Chromium CDP V8), `>= 95%` Node branches (per-file & aggregate), and `>= 93%` aggregate CDP branches (`>= 90%` per-file floor; `>= 95%` on `loop`, `gesture`, `vis`, `vis-store`, `vis-part`, `vis-geo`).
-- **`X05` Formatting, LF & Single-Config TS 7:** LF-only line endings, Biome clean, and strict `tsc -p tsconfig.json`.
+- **`X01` Two-Layer Zero-Dep DAG:** `0` runtime dependencies in `package.json`, zero cross-imports between `lay` & `ar` or `da` & `vis`, and zero-DOM headless modules.
+- **`X02` Browser-Safe Sources:** `src/**/*.js` and `extensions/**/*.js` never reference `node:*` builtins, `process`, or `Buffer`.
+- **`X03` Brotli Budgets & External Maps:** `lmnop <= 8,500 B`, `lmn <= 6,000 B`, `op <= 3,000 B`, `ssr <= 3,600 B`, `hints <= 1,800 B`, `scheduler <= 1,800 B`, `gesture <= 3,200 B`, `layar <= 14,500 B`, `lay <= 14,000 B`, `ar <= 2,600 B`, `davis <= 36,000 B`, `da <= 14,000 B`, `vis <= 24,000 B`, `layar-css <= 2,500 B`, `davis-css <= 1,400 B` (minified + Brotli Q11) with external `.map` files under `node_modules/.cache/lmnop/bundle/`.
+- **`X04` V8 Coverage Gates:** `100%` lines and `100%` functions across all `28` gated modules (`11` Node V8 + `17` Chromium CDP V8), `>= 95%` Node branches, and `>= 90%–97%` per-file CDP branch floors.
+- **`X05` Formatting, LF & Strict TS 7:** LF-only line endings, Biome `--error-on-warnings` clean (read-only on `check`/`ci`/`pre-push`), and strict TypeScript across `tsconfig.json`, `tsconfig.headless.json`, and `tsconfig.js.json` (`noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`).
 - **`X06` SHA-Pinned Workflows:** External GitHub Actions pinned to 40-char commit SHAs (`npm run actions:check`).
-- **`X07` Clean Workspace Root:** Ephemeral artifacts stay under `node_modules/.cache/lmnop/`.
-- **`X08` 1:1 Living Documentation:** Named markers (`<!-- *.md -->`), Brotli budget badge, and `.exert.jsonl` `X03` rule match `package.json`, `.d.ts`, `scripts/builder.mjs`, and benchmark fragments 1:1.
+- **`X07` Clean Workspace Root:** Ephemeral fragments, bundles, maps, and coverage artifacts stay under `node_modules/.cache/lmnop/`.
+- **`X08` 1:1 Living Documentation & Export Parity:** Named markers (`30`) stay in sync across `README.md`, `QUALITY.md`, and `docs/*.md`, and every `package.json` JS entry matches its `.d.ts` value exports.
+- **`X09` Code Health & Supply-Chain/Sink Guards:** `maxFileLines: 850`, `maxFunctionLines: 650`, `maxFunctionBranches: 195`, `maxBraceDepth: 7`, `maxClonePct: 4.4`, `maxFanOut: 16`, zero cycles/orphans, static security sink scanning (`innerHTML`, `eval`, `new Function`, dynamic `new RegExp`, unallowlisted `style.cssText`), and SHA-256 verification of cached `exert`, `esbuild`, and `admin.min.html` artifacts.
 
 ---
 

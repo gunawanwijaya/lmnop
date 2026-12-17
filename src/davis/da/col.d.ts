@@ -106,18 +106,3 @@ export declare function batchToRows(batch: DaBatch, limit?: number): Record<stri
  * @returns {DaBatch}
  */
 export declare function gatherRows(batch: DaBatch, keep: ArrayLike<number>): DaBatch;
-/**
- * Build a standalone `Frame` directly from planar columns (`kind: "cols"`) or 2D rows (`kind: "grid"`).
- * @param {ReadonlyArray<ArrayLike<number>>} colsOrRows
- * @param {{ kind?: "cols" | "grid", cols?: readonly string[], precision?: "f32" | "f64" }} [opts]
- * @returns {VisFrame}
- */
-export function inferDTypeFromSample(sample: unknown): string;
-export function writeColumnCell(
-  col: DaCol,
-  kind: string,
-  scale: number,
-  n: number,
-  idx: number,
-  raw: unknown,
-): void;

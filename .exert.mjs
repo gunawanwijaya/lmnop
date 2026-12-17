@@ -9,6 +9,36 @@
 const ESBUILD_VERSION = "0.28.2";
 const EXERT_VERSION = "0.5.2";
 const EXERT_REPO = "gunawanwijaya/exert";
+const ESBUILD_BIN_SHA256 = /** @type {Record<string, string>} */ ({
+  "linux-x64": "e1698a3d5c6c0798fee4fd3b5cc816651f460c63d390a7a26ea4beb0b1884100",
+});
+const EXERT_BIN_SHA256 = /** @type {Record<string, string>} */ ({
+  "linux-x64": "0a5dc38dd6234ebb46357c2a72a40299f09d16e6a39ad39211bad3a4b3e767f4",
+});
+const ADMIN_UI_SHA256 = "01823972d254718d1dabdf61668c8a7c940961e296a6c17c5b5389b61ec688b7";
+
+/**
+ * Verify a binary/UI artifact SHA-256 digest; fail closed on mismatch or unpinned platform.
+ * @param {typeof import("node:crypto")} cryptoMod
+ * @param {typeof import("node:fs")} fsMod
+ * @param {string} filePath
+ * @param {string | undefined} expected
+ * @param {string} label
+ */
+function assertSha256(cryptoMod, fsMod, filePath, expected, label) {
+  const actual = cryptoMod.createHash("sha256").update(fsMod.readFileSync(filePath)).digest("hex");
+  if (expected) {
+    if (actual !== expected) {
+      throw new Error(`[security] ${label} SHA-256 mismatch: expected ${expected}, got ${actual}`);
+    }
+    return;
+  }
+  if (process.env.EXERT_ALLOW_UNPINNED_BIN !== "1") {
+    throw new Error(
+      `[security] ${label} has no pinned SHA-256 (got ${actual}). Pin it or set EXERT_ALLOW_UNPINNED_BIN=1.`,
+    );
+  }
+}
 const KERNEL_EXTERNALS = [
   "lmn",
   "op",
@@ -644,7 +674,7 @@ function parseStageErrors(stage, code, output) {
 /** @param {boolean} write */
 async function stageLint(write) {
   const { biomeBin } = syncNodeBuiltins();
-  const args = ["check", ...(write ? ["--write"] : []), ".", ".exert.mjs"];
+  const args = ["check", "--error-on-warnings", ...(write ? ["--write"] : []), ".", ".exert.mjs"];
   const res = runCapture(biomeBin, args);
   return {
     ok: res.status === 0,
@@ -763,7 +793,7 @@ export async function buildBundles(customOutDir) {
   const binDir = path.join(cacheRoot, "bin");
   const stageDir = path.join(cacheRoot, "stage");
 
-  const ensureEsbuild = () => {
+  const ensureEsbuild = async () => {
     if (process.env.ESBUILD_BINARY_PATH && fs.existsSync(process.env.ESBUILD_BINARY_PATH)) {
       return process.env.ESBUILD_BINARY_PATH;
     }
@@ -777,22 +807,43 @@ export async function buildBundles(customOutDir) {
     const pkg = pkgMap[key];
     if (!pkg) throw new Error(`Unsupported platform for standalone esbuild binary: ${key}`);
     const binPath = path.join(binDir, `esbuild-${ESBUILD_VERSION}`);
-    if (fs.existsSync(binPath)) return binPath;
+    const expectedSha = process.env.ESBUILD_BINARY_SHA256 || ESBUILD_BIN_SHA256[key];
+    if (fs.existsSync(binPath)) {
+      assertSha256(crypto, fs, binPath, expectedSha, `esbuild-${ESBUILD_VERSION} (${key})`);
+      return binPath;
+    }
     fs.mkdirSync(binDir, { recursive: true });
     const tgzUrl = `https://registry.npmjs.org/@esbuild/${pkg}/-/${pkg}-${ESBUILD_VERSION}.tgz`;
+    const dl = await fetch(tgzUrl, { headers: { "User-Agent": "lmnop-exert" } });
+    if (!dl.ok) {
+      throw new Error(`[esbuild:bin] Download failed for ${tgzUrl} (HTTP ${dl.status})`);
+    }
     const tmpPath = `${binPath}.tmp.${process.pid}`;
-    cp.execFileSync(
-      "sh",
-      [
-        "-c",
-        `curl -fsSL "${tgzUrl}" | tar -xzO package/bin/esbuild > "${tmpPath}" && chmod 755 "${tmpPath}" && mv "${tmpPath}" "${binPath}"`,
-      ],
-      { stdio: quietStdout ? "pipe" : "inherit" },
-    );
+    const tgzPath = `${tmpPath}.tgz`;
+    const extractDir = `${tmpPath}.dir`;
+    fs.writeFileSync(tgzPath, new Uint8Array(await dl.arrayBuffer()));
+    fs.mkdirSync(extractDir, { recursive: true });
+    try {
+      cp.execFileSync("tar", ["-xzf", tgzPath, "-C", extractDir], {
+        stdio: quietStdout ? "pipe" : "inherit",
+      });
+      const extracted = path.join(extractDir, "package", "bin", "esbuild");
+      if (!fs.existsSync(extracted)) {
+        throw new Error(`[esbuild:bin] Missing package/bin/esbuild inside ${tgzUrl}`);
+      }
+      assertSha256(crypto, fs, extracted, expectedSha, `esbuild-${ESBUILD_VERSION} (${key})`);
+      fs.copyFileSync(extracted, tmpPath);
+      fs.chmodSync(tmpPath, 0o755);
+      fs.renameSync(tmpPath, binPath);
+    } finally {
+      fs.rmSync(tmpPath, { force: true });
+      fs.rmSync(tgzPath, { force: true });
+      fs.rmSync(extractDir, { recursive: true, force: true });
+    }
     return binPath;
   };
 
-  const esbuildBin = ensureEsbuild();
+  const esbuildBin = await ensureEsbuild();
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   fs.rmSync(stageDir, { recursive: true, force: true });
@@ -1825,10 +1876,225 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
     checked.push(r.id);
   }
 
+  if (!onlyCheck) {
+    const vDeps = syncNodeBuiltins();
+    verifySecuritySinks(vDeps.fs, vDeps.path, vDeps.root);
+    verifySubpathDtsParity(vDeps.fs, vDeps.path, vDeps.root);
+  }
   infoLog(
     `[exert:verify] verified ${checked.length} rules (${stagedOnly ? "staged" : "workspace"}).`,
   );
   return { rulesVerified: checked.length, ids: checked };
+}
+
+/**
+ * Fail closed on unsafe DOM/code-exec/dynamic-RegExp/cleartext sinks in browser-facing sources.
+ * @param {typeof import("node:fs")} fsMod
+ * @param {typeof import("node:path")} pathMod
+ * @param {string} rootDir
+ */
+function verifySecuritySinks(fsMod, pathMod, rootDir) {
+  const skip = new Set(["node_modules", ".git", "dist", "coverage", ".exert"]);
+  const allow = new Set([
+    'src/davis/vis/xy.js::colorProbe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;";',
+  ]);
+  const sinkRe =
+    /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|dangerouslySetInnerHTML|setHTMLUnsafe|srcdoc|innerText|outerText)\b|\beval\s*\(|\bnew\s+Function\s*\(|\bnew\s+RegExp\s*\(|setAttribute\s*\(\s*["']style["']|style\.cssText\s*=|http:\/\/(?!www\.w3\.org|localhost|127\.0\.0\.1)/;
+
+  /**
+   * @param {string} dir
+   * @param {RegExp} fileRe
+   * @param {string[]} out
+   * @returns {string[]}
+   */
+  const walk = (dir, fileRe, out) => {
+    const abs = pathMod.join(rootDir, dir);
+    if (!fsMod.existsSync(abs)) return out;
+    for (const ent of fsMod.readdirSync(abs, { withFileTypes: true })) {
+      if (skip.has(ent.name)) continue;
+      const rel = pathMod.posix.join(dir, ent.name);
+      if (ent.isDirectory()) walk(rel, fileRe, out);
+      else if (fileRe.test(ent.name)) out.push(rel);
+    }
+    return out;
+  };
+
+  const files = [...walk("src", /\.js$/, []), ...walk("extensions", /\.(?:js|mjs)$/, [])].sort();
+  /** @type {string[]} */
+  const violations = [];
+  for (const rel of files) {
+    const lines = fsMod.readFileSync(pathMod.join(rootDir, rel), "utf8").split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) continue;
+      if (allow.has(`${rel}::${trimmed}`)) continue;
+      if (sinkRe.test(lines[i])) {
+        violations.push(`${rel}:${i + 1}: ${trimmed.slice(0, 120)}`);
+      }
+    }
+  }
+  if (violations.length > 0) {
+    throw new Error(`[security] Unsafe sink(s) detected:\n  ${violations.join("\n  ")}`);
+  }
+}
+
+/**
+ * Verify 1:1 value-export parity between every package.json JS entry and its .d.ts file.
+ * @param {typeof import("node:fs")} fsMod
+ * @param {typeof import("node:path")} pathMod
+ * @param {string} rootDir
+ */
+function verifySubpathDtsParity(fsMod, pathMod, rootDir) {
+  /** @param {string} raw */
+  const stripComments = (raw) => raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  /** @param {string} raw */
+  const parseBraces = (raw) =>
+    stripComments(raw)
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((entry) => {
+        const isType = /^type\s+/.test(entry);
+        const clean = entry.replace(/^type\s+/, "").trim();
+        const [orig, alias] = clean.split(/\s+as\s+/).map((part) => part.trim());
+        return { isType, orig, exported: alias || orig };
+      });
+  /**
+   * @param {string} fromFile
+   * @param {string} spec
+   * @param {boolean} dtsMode
+   * @returns {string | null}
+   */
+  const resolveRel = (fromFile, spec, dtsMode) => {
+    if (!spec.startsWith(".")) return null;
+    const norm = pathMod.posix.normalize(pathMod.posix.join(pathMod.posix.dirname(fromFile), spec));
+    const normAbs = pathMod.join(rootDir, norm);
+    if (fsMod.existsSync(normAbs) && fsMod.statSync(normAbs).isFile()) {
+      if (!dtsMode || norm.endsWith(".d.ts")) return norm;
+    }
+    if (dtsMode && norm.endsWith(".js")) {
+      const dts = norm.replace(/\.js$/, ".d.ts");
+      if (fsMod.existsSync(pathMod.join(rootDir, dts))) return dts;
+    }
+    if (dtsMode && fsMod.existsSync(pathMod.join(rootDir, `${norm}.d.ts`))) return `${norm}.d.ts`;
+    if (!dtsMode && fsMod.existsSync(pathMod.join(rootDir, `${norm}.js`))) return `${norm}.js`;
+    return null;
+  };
+  /**
+   * @param {string} file
+   * @param {Set<string>} seen
+   * @returns {Set<string>}
+   */
+  const parseJsValues = (file, seen) => {
+    /** @type {Set<string>} */
+    const out = new Set();
+    const abs = pathMod.join(rootDir, file);
+    if (seen.has(file) || !fsMod.existsSync(abs)) return out;
+    seen.add(file);
+    const code = fsMod.readFileSync(abs, "utf8");
+    for (const m of code.matchAll(
+      /^export\s+(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([A-Za-z0-9_$]+)/gm,
+    )) {
+      out.add(m[1]);
+    }
+    for (const m of code.matchAll(
+      /^export\s*\*\s*as\s+([A-Za-z0-9_$]+)\s+from\s*["']([^"']+)["']/gm,
+    )) {
+      out.add(m[1]);
+    }
+    for (const m of code.matchAll(/^export\s*\*\s*from\s*["']([^"']+)["']/gm)) {
+      const target = resolveRel(file, m[1], false);
+      if (target) for (const v of parseJsValues(target, seen)) out.add(v);
+    }
+    for (const m of code.matchAll(/^export\s*\{([^}]*)\}(?:\s*from\s*["']([^"']+)["'])?/gm)) {
+      for (const item of parseBraces(m[1])) {
+        if (!item.isType) out.add(item.exported);
+      }
+    }
+    return out;
+  };
+  /**
+   * @param {string} file
+   * @param {Set<string>} seen
+   * @returns {{ values: Set<string>, types: Set<string> }}
+   */
+  const parseDtsExports = (file, seen) => {
+    /** @type {Set<string>} */
+    const values = new Set();
+    /** @type {Set<string>} */
+    const types = new Set();
+    const abs = pathMod.join(rootDir, file);
+    if (seen.has(file) || !fsMod.existsSync(abs)) return { values, types };
+    seen.add(file);
+    const code = fsMod.readFileSync(abs, "utf8");
+    for (const m of code.matchAll(
+      /^(?:export\s+)?(?:declare\s+)?(?:type|interface)\s+([A-Za-z0-9_$]+)/gm,
+    )) {
+      types.add(m[1]);
+    }
+    for (const m of code.matchAll(/^import\s+type\s*\{([^}]*)\}\s*from\s*["'][^"']+["']/gm)) {
+      for (const item of parseBraces(m[1])) types.add(item.exported);
+    }
+    for (const m of code.matchAll(/^import\s*\{([^}]*)\}\s*from\s*["'][^"']+["']/gm)) {
+      for (const item of parseBraces(m[1])) if (item.isType) types.add(item.exported);
+    }
+    for (const m of code.matchAll(
+      /^export\s+(?:declare\s+)?(?:async\s+)?(?:function|const|let|var|class|enum|namespace)\s+([A-Za-z0-9_$]+)/gm,
+    )) {
+      values.add(m[1]);
+    }
+    for (const m of code.matchAll(
+      /^export\s*\*\s*as\s+([A-Za-z0-9_$]+)\s+from\s*["']([^"']+)["']/gm,
+    )) {
+      values.add(m[1]);
+    }
+    for (const m of code.matchAll(/^export\s*\*\s*from\s*["']([^"']+)["']/gm)) {
+      const target = resolveRel(file, m[1], true);
+      if (target) {
+        const sub = parseDtsExports(target, seen);
+        for (const v of sub.values) values.add(v);
+        for (const t of sub.types) types.add(t);
+      }
+    }
+    for (const m of code.matchAll(/^export\s*\{([^}]*)\}(?:\s*from\s*["']([^"']+)["'])?/gm)) {
+      const target = m[2] ? resolveRel(file, m[2], true) : null;
+      const sub = target ? parseDtsExports(target, new Set(seen)) : null;
+      for (const item of parseBraces(m[1])) {
+        if (item.isType) {
+          types.add(item.exported);
+          continue;
+        }
+        if (sub) {
+          if (sub.values.has(item.orig)) values.add(item.exported);
+          else if (sub.types.has(item.orig)) types.add(item.exported);
+          else values.add(item.exported);
+        } else if (!types.has(item.orig)) {
+          values.add(item.exported);
+        }
+      }
+    }
+    return { values, types };
+  };
+
+  const pkg = JSON.parse(fsMod.readFileSync(pathMod.join(rootDir, "package.json"), "utf8"));
+  /** @type {string[]} */
+  const drift = [];
+  for (const [spec, val] of Object.entries(pkg.exports ?? {})) {
+    if (!val || typeof val !== "object" || !val.import || !val.types) continue;
+    const jsFile = String(val.import).replace(/^\.\//, "");
+    const dtsFile = String(val.types).replace(/^\.\//, "");
+    if (!jsFile.endsWith(".js")) continue;
+    const jsVals = parseJsValues(jsFile, new Set());
+    const dtsVals = parseDtsExports(dtsFile, new Set()).values;
+    const onlyJs = [...jsVals].filter((n) => !dtsVals.has(n)).sort();
+    const onlyDts = [...dtsVals].filter((n) => !jsVals.has(n)).sort();
+    if (onlyJs.length || onlyDts.length) {
+      drift.push(`${spec}: onlyInJs=[${onlyJs.join(",")}] onlyInDts=[${onlyDts.join(",")}]`);
+    }
+  }
+  if (drift.length > 0) {
+    throw new Error(`[X08] .js/.d.ts value-export parity drift:\n  ${drift.join("\n  ")}`);
+  }
 }
 
 /** @param {boolean} writeMode */
@@ -2337,7 +2603,7 @@ async function runHooksSubcommand(/** @type {string[]} */ args) {
       /\.(?:m?js|d\.ts|css|json|html|md)$/.test(f),
     );
     if (staged.length > 0) {
-      run(biomeBin, ["check", "--write", ...staged]);
+      run(biomeBin, ["check", "--error-on-warnings", "--write", ...staged]);
       run("git", ["add", "--", ...staged]);
     }
     const tc = await stageTypecheck();
@@ -2362,7 +2628,7 @@ async function runHooksSubcommand(/** @type {string[]} */ args) {
     const env = await executeStages(
       ["actions", "lint", "typecheck", "cov", "size", "sync", "verify"],
       {
-        write: true,
+        write: false,
       },
     );
     if (env.errors?.length) throw new Error(env.errors[0].message);
@@ -2377,19 +2643,33 @@ async function runHooksSubcommand(/** @type {string[]} */ args) {
  */
 export async function ensureExert() {
   const { cp, fs, path, cacheRoot } = syncNodeBuiltins();
+  const crypto = await import("node:crypto");
   const binDir = path.join(cacheRoot, "bin");
   const isWin = process.platform === "win32";
-  const binPath =
-    process.env.EXERT_BINARY_PATH && fs.existsSync(process.env.EXERT_BINARY_PATH)
-      ? process.env.EXERT_BINARY_PATH
-      : path.join(binDir, `exert-${EXERT_VERSION}${isWin ? ".exe" : ""}`);
-  const uiPath =
-    process.env.EXERT_UI_FILE && fs.existsSync(process.env.EXERT_UI_FILE)
-      ? process.env.EXERT_UI_FILE
-      : path.join(binDir, `admin-${EXERT_VERSION}.min.html`);
+  const key = `${process.platform}-${process.arch}`;
+  const usingCustomBin = Boolean(
+    process.env.EXERT_BINARY_PATH && fs.existsSync(process.env.EXERT_BINARY_PATH),
+  );
+  const usingCustomUi = Boolean(
+    process.env.EXERT_UI_FILE && fs.existsSync(process.env.EXERT_UI_FILE),
+  );
+  const binPath = usingCustomBin
+    ? /** @type {string} */ (process.env.EXERT_BINARY_PATH)
+    : path.join(binDir, `exert-${EXERT_VERSION}${isWin ? ".exe" : ""}`);
+  const uiPath = usingCustomUi
+    ? /** @type {string} */ (process.env.EXERT_UI_FILE)
+    : path.join(binDir, `admin-${EXERT_VERSION}.min.html`);
+  const expectedBinSha = process.env.EXERT_BINARY_SHA256 || EXERT_BIN_SHA256[key];
+  const expectedUiSha = process.env.EXERT_UI_SHA256 || ADMIN_UI_SHA256;
 
   const hasBin = fs.existsSync(binPath);
   const hasUi = fs.existsSync(uiPath);
+  if (hasBin && !usingCustomBin) {
+    assertSha256(crypto, fs, binPath, expectedBinSha, `exert-${EXERT_VERSION} (${key})`);
+  }
+  if (hasUi && !usingCustomUi) {
+    assertSha256(crypto, fs, uiPath, expectedUiSha, `admin-${EXERT_VERSION}.min.html`);
+  }
   if (hasBin && hasUi) return { binPath, uiPath };
 
   fs.mkdirSync(binDir, { recursive: true });
@@ -2469,22 +2749,34 @@ export async function ensureExert() {
     } else {
       fs.writeFileSync(tmpPath, bytes);
     }
-    if (!isWin) fs.chmodSync(tmpPath, 0o755);
-    fs.renameSync(tmpPath, binPath);
+    try {
+      assertSha256(crypto, fs, tmpPath, expectedBinSha, `exert-${EXERT_VERSION} (${key})`);
+      if (!isWin) fs.chmodSync(tmpPath, 0o755);
+      fs.renameSync(tmpPath, binPath);
+    } finally {
+      fs.rmSync(tmpPath, { force: true });
+    }
   }
 
   if (!hasUi) {
     const uiAsset = assets.find((a) => /admin.min.html$/i.test(a.name));
-    if (uiAsset) {
-      infoLog(`[exert:bin] downloading ${uiAsset.name} -> ${uiPath}`);
-      const dl = await fetch(uiAsset.browser_download_url, {
-        headers: { "User-Agent": "lmnop-exert" },
-      });
-      if (dl.ok) {
-        const tmpUi = `${uiPath}.tmp.${process.pid}`;
-        fs.writeFileSync(tmpUi, new Uint8Array(await dl.arrayBuffer()));
-        fs.renameSync(tmpUi, uiPath);
-      }
+    if (!uiAsset) {
+      throw new Error(`[exert:bin] Release v${EXERT_VERSION} missing admin.min.html asset`);
+    }
+    infoLog(`[exert:bin] downloading ${uiAsset.name} -> ${uiPath}`);
+    const dl = await fetch(uiAsset.browser_download_url, {
+      headers: { "User-Agent": "lmnop-exert" },
+    });
+    if (!dl.ok) {
+      throw new Error(`[exert:bin] Download failed for ${uiAsset.name} (HTTP ${dl.status})`);
+    }
+    const tmpUi = `${uiPath}.tmp.${process.pid}`;
+    try {
+      fs.writeFileSync(tmpUi, new Uint8Array(await dl.arrayBuffer()));
+      assertSha256(crypto, fs, tmpUi, expectedUiSha, `admin-${EXERT_VERSION}.min.html`);
+      fs.renameSync(tmpUi, uiPath);
+    } finally {
+      fs.rmSync(tmpUi, { force: true });
     }
   }
 
@@ -2674,7 +2966,7 @@ if (isDirectMain) {
   } else if (cmd === "check") {
     finish(
       await executeStages(["lint", "typecheck", "cov", "size", "sync", "verify"], {
-        write: true,
+        write: rest.includes("--write"),
       }),
     );
   } else if (cmd === "ci") {
@@ -2682,7 +2974,7 @@ if (isDirectMain) {
       await executeStages(
         ["actions", "bench", "lint", "typecheck", "cov", "size", "sync", "verify"],
         {
-          write: true,
+          write: false,
           strict: true,
         },
       ),

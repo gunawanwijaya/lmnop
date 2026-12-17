@@ -24,6 +24,15 @@ function parseCsvCells(line) {
   return out;
 }
 
+/** @param {string} line @param {string} lowerPrefix */
+function matchesHeaderPrefix(line, lowerPrefix) {
+  if (line.length < lowerPrefix.length) return false;
+  if (line.slice(0, lowerPrefix.length).toLowerCase() !== lowerPrefix) return false;
+  const lastIsWord = /\w/.test(lowerPrefix[lowerPrefix.length - 1]);
+  const nextIsWord = lowerPrefix.length < line.length && /\w/.test(line[lowerPrefix.length]);
+  return lastIsWord !== nextIsWord;
+}
+
 /**
  * Dangling zero-import RFC 4180 CSV stream extension for `da` `via` nodes.
  * Supports optional `params.headerPrefix` (skips preamble lines) and `params.withSeq`.
@@ -36,9 +45,10 @@ export default async function* csv(upstream, ctx) {
   /** @type {string[] | null} */
   let headers = null;
   let seq = 0;
-  const headerRe = ctx.params?.headerPrefix
-    ? new RegExp(`^${ctx.params.headerPrefix}\\b`, "i")
-    : null;
+  const headerPrefix =
+    typeof ctx.params?.headerPrefix === "string" && ctx.params.headerPrefix.length > 0
+      ? ctx.params.headerPrefix.toLowerCase()
+      : "";
 
   for await (const chunk of upstream) {
     if (ctx.signal.aborted) return;
@@ -54,7 +64,7 @@ export default async function* csv(upstream, ctx) {
 
       if (!line.trim()) continue;
       if (!headers) {
-        if (headerRe && !headerRe.test(line)) continue;
+        if (headerPrefix && !matchesHeaderPrefix(line, headerPrefix)) continue;
         headers = parseCsvCells(line).map((h) =>
           h
             .replace(/\s*\([^)]*\)\s*/g, "")

@@ -260,11 +260,11 @@ Dangling adapters live outside the npm tarball (shipped as standalone `.min.js` 
 
 ## Benchmarks, Coverage & Bundle Budgets
 
-| Entry                                |   Minified |  Gzip (L9) |   Brotli (Q11) |         Budget | V8 Coverage (Lines)            |
-| :----------------------------------- | ---------: | ---------: | -------------: | -------------: | :----------------------------- |
-| `lmnop/da` (`davis/src/da.js`)       | `36,603 B` | `12,723 B` | **`11,431 B`** |  `<= 54,000 B` | `100.00%` (`da*.js` Node)      |
-| `lmnop/vis` (`davis/src/vis.js`)     | `58,032 B` | `20,827 B` | **`18,436 B`** |  `<= 66,000 B` | `100.00%` (`vis*.js` CDP)      |
-| `lmnop/davis` (`davis/src/davis.js`) | `94,781 B` | `32,881 B` | **`28,935 B`** | `<= 114,000 B` | Combined barrel (`da` + `vis`) |
+| Entry                                |    Minified |  Gzip (L9) |   Brotli (Q11) |        Budget | V8 Coverage (Lines)            |
+| :----------------------------------- | ----------: | ---------: | -------------: | ------------: | :----------------------------- |
+| `lmnop/da` (`src/davis/da/da.js`)    |  `37,290 B` | `12,841 B` | **`11,570 B`** | `<= 14,000 B` | `100.00%` (`da` Node)          |
+| `lmnop/vis` (`src/davis/vis/vis.js`) |  `64,525 B` | `22,826 B` | **`20,116 B`** | `<= 24,000 B` | `100.00%` (`vis` CDP)          |
+| `lmnop/davis` (`src/davis/davis.js`) | `100,333 B` | `34,500 B` | **`30,358 B`** | `<= 36,000 B` | Combined barrel (`da` + `vis`) |
 
 Full per-file V8 coverage and cross-suite ledger live in [`../QUALITY.md`](../QUALITY.md).
 

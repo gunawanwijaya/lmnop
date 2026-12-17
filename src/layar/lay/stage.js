@@ -92,24 +92,6 @@ export function lay(sources, wiring = {}, options = {}) {
   /** @type {Map<string, MountedPane>} */
   const mounted = new Map();
 
-  /**
-   * @typedef {{
-   *   el: HTMLElement,
-   *   ctrl: AbortController,
-   *   node: Extract<SplitNode, { kind: "split" }>,
-   *   originPct: number,
-   *   spanPct: number,
-   *   posPct: number,
-   *   startPct: number,
-   *   endPct: number,
-   * }} ActiveSash
-   * @typedef {{
-   *   el: HTMLElement,
-   *   ctrl: AbortController,
-   *   cluster: import("../ar/model.d.ts").JunctionCluster,
-   * }} ActiveJunction
-   */
-
   /** @type {Map<string, SplitNode | null>} */
   const viewTrees = new Map();
   /** @type {Map<string, number>} */

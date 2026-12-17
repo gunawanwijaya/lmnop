@@ -254,25 +254,8 @@ export function paintPartCanvas(c, g) {
  * @param {any} h
  */
 export function hitTestPart(h) {
-  const {
-    mode,
-    mousePx,
-    mousePy,
-    pw,
-    ph,
-    plotBox,
-    cw,
-    ch,
-    len,
-    labels,
-    minX,
-    maxX,
-    minY,
-    maxY,
-    grid,
-    valAt,
-    svgBinsCount,
-  } = h;
+  const { mode, mousePx, mousePy, pw, ph, plotBox, cw, ch, len, labels, minY, maxY, grid, valAt } =
+    h;
 
   if (mode === "grid") {
     if (mousePx === undefined || mousePy === undefined || grid.rows === 0 || grid.cols === 0) {

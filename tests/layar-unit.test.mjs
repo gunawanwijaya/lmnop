@@ -1677,6 +1677,7 @@ test("layar (unit)", async (t) => {
             onError(_err, { attempt }) {
               if (attempt === 1) return 12;
               if (attempt === 2) return false;
+              return undefined;
             },
           },
         )(cb.ctx);
