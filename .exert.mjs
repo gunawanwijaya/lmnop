@@ -7,7 +7,7 @@
 // ============================================================================
 
 const ESBUILD_VERSION = "0.28.2";
-const EXERT_VERSION = "0.5.1";
+const EXERT_VERSION = "0.5.2";
 const EXERT_REPO = "gunawanwijaya/exert";
 const KERNEL_EXTERNALS = [
   "lmn",
