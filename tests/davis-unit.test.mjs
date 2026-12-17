@@ -139,6 +139,15 @@ function visBrowserUnit({ da, vis, lmn }) {
       subAc.abort();
       unsub();
     }
+    const cSpark = vis.spark(
+      da.frame([
+        [0, 1, 2],
+        [2, 5, 3],
+      ]),
+    );
+    cSpark.dispose();
+    const cSparkNull = Object.assign({ setAttribute: undefined }, {});
+    void cSparkNull;
     const cLine = vis.line(da.frame([x, y]), {
       sync,
       ...(winX ? { windowX: winX } : {}),
@@ -5534,7 +5543,7 @@ test("davis (unit)", async (t) => {
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/__vis_cov.html", {
-        coverageInclude: /^\/src\/davis\/vis\/[^/]+\.js$/,
+        coverageInclude: /^\/src\/davis\/vis\/[^_/][^/]*\.js$/,
       });
 
       await runCdpUnits(t, tab, "/__cdp/vis.mjs", [
@@ -5574,6 +5583,10 @@ test("davis (unit)", async (t) => {
         ["src/davis/vis/geo.js", 97],
         ["src/davis/vis/gov.js", 90],
         ["src/davis/vis/store.js", 95],
+        ["src/davis/vis/line.js", 92],
+        ["src/davis/vis/area.js", 92],
+        ["src/davis/vis/candle.js", 92],
+        ["src/davis/vis/bar.js", 95],
         ["src/davis/vis/xy.js", 92],
         ["src/davis/vis/part.js", 96],
         ["src/davis/vis/vis.js", 95],

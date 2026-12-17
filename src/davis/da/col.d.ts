@@ -1,4 +1,6 @@
-export declare const FRAME_TAG: unique symbol;
+import { FRAME_TAG, frameFromArrays, frameFromGeoJson, type VisFrame } from "./frame.d.ts";
+
+export { FRAME_TAG, frameFromArrays, frameFromGeoJson, type VisFrame };
 export declare const QUOTA_TAG: unique symbol;
 export declare const OPEN_TAG: unique symbol;
 export declare const UNSAFE_KEYS: Set<string>;
@@ -26,16 +28,6 @@ export type DaCol = {
 export type DaBatch = {
   rows: number;
   cols: Record<string, DaCol>;
-};
-export type VisFrame = {
-  readonly [FRAME_TAG]: true;
-  readonly kind: "cols" | "grid" | "geo";
-  readonly shape: readonly [number, number];
-  readonly data: Float32Array | Float64Array;
-  readonly origins: Float64Array;
-  readonly cols: readonly string[];
-  readonly labels?: readonly string[];
-  readonly release: () => void;
 };
 export type QuotaLedger = {
   atomics: Int32Array;
@@ -138,23 +130,3 @@ export declare function gatherRows(batch: DaBatch, keep: ArrayLike<number>): DaB
  * @param {{ kind?: "cols" | "grid", cols?: readonly string[], precision?: "f32" | "f64" }} [opts]
  * @returns {VisFrame}
  */
-export declare function frameFromArrays(
-  colsOrRows: ReadonlyArray<ArrayLike<number>>,
-  opts?: {
-    kind?: "cols" | "grid";
-    cols?: readonly string[];
-    precision?: "f32" | "f64";
-  },
-): VisFrame;
-/**
- * Unpack GeoJSON (`FeatureCollection`, `Feature`, `GeometryCollection`, `Point`, `LineString`, `Polygon`, etc.)
- * into a planar origin-anchored `Frame` (`kind: "geo"`, shape `[5, N]` = `[lon, lat, value, geomKind, featId]`).
- * `geomKind`: `1` = Point, `2` = LineString, `3` = Polygon; `NaN` rows delimit rings and multi-geometries.
- * @param {any} geojson
- * @param {import("../davis.d.ts").GeoOptions} [opts]
- * @returns {VisFrame}
- */
-export declare function frameFromGeoJson(
-  geojson: any,
-  opts?: import("../davis.d.ts").GeoOptions,
-): VisFrame;

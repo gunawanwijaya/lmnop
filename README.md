@@ -144,6 +144,20 @@ npm install lmnop
 | `lmnop/davis/vis/xy`          | `./src/davis/vis/xy.js`      | `./src/davis/vis/xy.d.ts`      |
 | `lmnop/schemas/layar.v1.json` | `./schemas/layar.v1.json`    | `—`                            |
 | `lmnop/schemas/davis.v1.json` | `./schemas/davis.v1.json`    | `—`                            |
+| `lmnop/davis/da/frame`        | `./src/davis/da/frame.js`    | `./src/davis/da/frame.d.ts`    |
+| `lmnop/davis/vis/area`        | `./src/davis/vis/area.js`    | `./src/davis/vis/area.d.ts`    |
+| `lmnop/davis/vis/bar`         | `./src/davis/vis/bar.js`     | `./src/davis/vis/bar.d.ts`     |
+| `lmnop/davis/vis/candle`      | `./src/davis/vis/candle.js`  | `./src/davis/vis/candle.d.ts`  |
+| `lmnop/davis/vis/line`        | `./src/davis/vis/line.js`    | `./src/davis/vis/line.d.ts`    |
+| `lmnop/davis/vis/spark`       | `./src/davis/vis/spark.js`   | `./src/davis/vis/spark.d.ts`   |
+| `lmnop/layar/ar/model`        | `./src/layar/ar/model.js`    | `./src/layar/ar/model.d.ts`    |
+| `lmnop/layar/ar/snapshot`     | `./src/layar/ar/snapshot.js` | `./src/layar/ar/snapshot.d.ts` |
+| `lmnop/layar/lay/pane`        | `./src/layar/lay/pane.js`    | `./src/layar/lay/pane.d.ts`    |
+| `lmnop/layar/lay/split`       | `./src/layar/lay/split.js`   | `./src/layar/lay/split.d.ts`   |
+| `lmnop/layar/lay/stage`       | `./src/layar/lay/stage.js`   | `./src/layar/lay/stage.d.ts`   |
+| `lmnop/lmn/dom`               | `./src/lmn/dom.js`           | `./src/lmn/dom.d.ts`           |
+| `lmnop/op/scope`              | `./src/op/scope.js`          | `./src/op/scope.d.ts`          |
+| `lmnop/op/signal`             | `./src/op/signal.js`         | `./src/op/signal.d.ts`         |
 <!-- /doc-exports.md -->
 
 For zero-build browser applications, map subpaths with a standard HTML `<script type="importmap">`:
@@ -273,11 +287,12 @@ _(Layer-2 API contracts live in [`layar/README.md`](./docs/layar.md) and [`davis
 | `LmnAttrs<T extends Element = Element>`                                               | `interface` | `{ do, [key] }`                                                                                                                                                                                                                                 | Flat 1:1 attribute dictionary plus optional `do({ el, on, fx, signal, evt, slots })` lifecycle callback.                       |
 | `AnnounceOptions`                                                                     | `interface` | `{ politeness, cooldown }`                                                                                                                                                                                                                      | Politeness and throttle options for `lmn.announce()`.                                                                          |
 | `LmnFn`                                                                               | `interface` | `{ (), list(), define(), announce(), dispose() }`                                                                                                                                                                                               | Callable signature for `lmn(source, attrs?, content?)` plus `list`, `define`, `announce`, and `dispose`.                       |
-| `lmn.list`                                                                            | `method`    | `(parent: TParent, items: readonly TItem[], keyFn: (item: TItem, index: number) => unknown, createFn: (item: TItem, index: number) => TRow, updateFn?: (el: TRow, item: TItem, index: number) => void,) => TParent`                             | src/lmn/lmn.d.ts                                                                                                               |
-| `lmn.define`                                                                          | `method`    | `(tagName: string) => void`                                                                                                                                                                                                                     | src/lmn/lmn.d.ts                                                                                                               |
-| `lmn.announce`                                                                        | `method`    | `(text: string, opts?: AnnounceOptions) => void`                                                                                                                                                                                                | src/lmn/lmn.d.ts                                                                                                               |
-| `lmn.dispose`                                                                         | `method`    | `(el: Element) => void`                                                                                                                                                                                                                         | Abort the active `do` lifecycle controller on `el`, tearing down all `on()` and `fx()` hooks.                                  |
+| `dom.list`                                                                            | `method`    | `(parent: TParent, items: readonly TItem[], keyFn: (item: TItem, index: number) => unknown, createFn: (item: TItem, index: number) => TRow, updateFn?: (el: TRow, item: TItem, index: number) => void,) => TParent`                             | src/lmn/dom.d.ts                                                                                                               |
+| `dom.define`                                                                          | `method`    | `(tagName: string) => void`                                                                                                                                                                                                                     | src/lmn/dom.d.ts                                                                                                               |
+| `dom.announce`                                                                        | `method`    | `(text: string, opts?: AnnounceOptions) => void`                                                                                                                                                                                                | src/lmn/dom.d.ts                                                                                                               |
+| `dom.dispose`                                                                         | `method`    | `(el: Element) => void`                                                                                                                                                                                                                         | Abort the active `do` lifecycle controller on `el`, tearing down all `on()` and `fx()` hooks.                                  |
 | `lmn`                                                                                 | `const`     | `LmnFn`                                                                                                                                                                                                                                         | Stateless DOM/SVG/template creator and in-place <code>Element &#124; Element[]</code> mutator (`lmnop/lmn`).                   |
+| `dom`                                                                                 | `const`     | `LmnFn`                                                                                                                                                                                                                                         | Alias of `lmn` for `lmnop/lmn/dom` consumers.                                                                                  |
 | `ResizeBox`                                                                           | `interface` | `{ width, height, dprWidth, dprHeight }`                                                                                                                                                                                                        | Cached content-box and device-pixel-box dimensions emitted by `resize()`.                                                      |
 | `ResizeOptions`                                                                       | `interface` | `{ signal }`                                                                                                                                                                                                                                    | Lifecycle options for `resize()`.                                                                                              |
 | `resize`                                                                              | `function`  | `( el: Element, onResize: (box: ResizeBox) => void, opts?: ResizeOptions, ): () => void`                                                                                                                                                        | Observe an element through a singleton `ResizeObserver` caching CSS and device-pixel dimensions (`lmnop/lmn/resize`).          |
@@ -520,19 +535,19 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 <!-- bench-size.md -->
 | Bundle                                       |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)                     | `19,213 B` |  `7,592 B` |  **`6,826 B`** |  `94,652 B` |  `<= 18,500 B` |
-| `lmnop/lmn` (`src/lmn/lmn.js`)               | `13,592 B` |  `5,412 B` |  **`4,838 B`** |  `61,450 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op/op.js`)                  |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,285 B` |   `<= 5,700 B` |
+| `lmnop` (`src/lmnop.js`)                     | `19,260 B` |  `7,611 B` |  **`6,836 B`** |  `95,803 B` |  `<= 18,500 B` |
+| `lmnop/lmn` (`src/lmn/lmn.js`)               | `13,608 B` |  `5,422 B` |  **`4,854 B`** |  `61,497 B` |   `<= 6,600 B` |
+| `lmnop/op` (`src/op/op.js`)                  |  `5,605 B` |  `2,475 B` |  **`2,270 B`** |  `34,425 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/lmn/ssr.js`)               |  `8,053 B` |  `3,084 B` |  **`2,792 B`** |  `33,459 B` |   `<= 5,700 B` |
 | `lmnop/lmn/hints` (`src/lmn/hints.js`)       |  `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
 | `lmnop/op/scheduler` (`src/op/scheduler.js`) |  `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
 | `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |  `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |   `<= 3,200 B` |
-| `lmnop/layar` (`src/layar/layar.js`)         | `37,574 B` | `14,016 B` | **`12,560 B`** | `165,253 B` |  `<= 14,500 B` |
-| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,801 B` | `12,195 B` | **`10,906 B`** | `141,932 B` |  `<= 20,000 B` |
+| `lmnop/layar` (`src/layar/layar.js`)         | `37,648 B` | `14,041 B` | **`12,602 B`** | `170,549 B` |  `<= 14,500 B` |
+| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,875 B` | `12,228 B` | **`10,954 B`** | `147,237 B` |  `<= 20,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `96,117 B` | `33,376 B` | **`29,375 B`** | `405,619 B` | `<= 114,000 B` |
-| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,024 B` |  `<= 54,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `59,368 B` | `21,333 B` | **`18,877 B`** | `242,699 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `97,386 B` | `34,033 B` | **`29,957 B`** | `417,972 B` | `<= 114,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,607 B` | `12,743 B` | **`11,467 B`** | `163,691 B` |  `<= 54,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `60,633 B` | `21,943 B` | **`19,363 B`** | `254,367 B` |  `<= 66,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |  `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |   `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->

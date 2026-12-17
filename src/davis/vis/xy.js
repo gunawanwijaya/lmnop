@@ -1,9 +1,11 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
+import { buildAreaSvg, paintAreaCanvas } from "./area.js";
+import { buildCandleSvg, paintCandleCanvas } from "./candle.js";
+import { buildLineSvg, paintLineCanvas, SERIES_PALETTE } from "./line.js";
 import { bisectNearest, fmtNum, fmtTick, niceAxis } from "./store.js";
 
 const TAU = Math.PI * 2;
-const SERIES_PALETTE = ["#38bdf8", "#34d399", "#f472b6", "#c084fc", "#fb923c", "#22d3ee"];
 
 /**
  * Compute width-aware horizontal axis ticks inside [loX, hiX].
@@ -24,29 +26,8 @@ function computeXTicks(loX, hiX, pw) {
 }
 
 /**
- * Compute X-coordinate-aligned stock candle pitch & body width (~82% of X-bin pitch).
- * @param {any} g
- */
-function candleLayout(g) {
-  let pitchX = 0;
-  const end = Math.min(g.visEnd, g.visStart + 32);
-  for (let i = g.visStart + 1; i <= end; i += 1) {
-    const d = g.valAt(0, i) - g.valAt(0, i - 1);
-    if (d > 0 && (pitchX === 0 || d < pitchX)) pitchX = d;
-  }
-  const spanX = Math.max(1e-9, g.hiX - g.loX);
-  if (!(pitchX > 0)) {
-    const count = Math.max(1, g.visEnd - g.visStart + 1);
-    pitchX = spanX / Math.max(1, count);
-  }
-  const stepPx = (pitchX / spanX) * g.pw;
-  const bw = Math.max(2.5, Math.min(28, stepPx * 0.82 - 1));
-  return { stepPx, bw };
-}
-
-/**
  * Build non-overlapping scrub tooltips:
- * - area / candle: 3 stacked pills (H, M, L)
+ * - area / candle: stacked pills (H, M, L or H, O, C, L)
  * - multi-series line (2..4): color-coded stacked pills
  * - multi-series line (>4): single grouped tooltip card (top 6 by Y + overflow)
  * - single line / scatter: 1 pill
@@ -356,43 +337,10 @@ export function buildXySvg(g) {
     );
   }
 
-  if (g.mode === "line" || g.mode === "area") {
-    if (g.mode === "area") {
-      let areaD = "";
-      for (let i = g.visStart; i <= g.visEnd; i += 1) {
-        areaD += `${i === g.visStart ? "M" : "L"}${g.sx(g.valAt(0, i)).toFixed(1)},${g.sy(g.valAt(2, i)).toFixed(1)}`;
-      }
-      for (let i = g.visEnd; i >= g.visStart; i -= 1) {
-        areaD += `L${g.sx(g.valAt(0, i)).toFixed(1)},${g.sy(g.valAt(1, i)).toFixed(1)}`;
-      }
-      nodes.push(lmn("path", { d: `${areaD}Z`, fill: accent, opacity: 0.22 }));
-    }
-    const seriesCount = g.mode === "line" && (g.dims ?? 2) > 2 ? g.dims - 1 : 1;
-    for (let sIdx = 0; sIdx < seriesCount; sIdx += 1) {
-      const colIdx = sIdx + 1;
-      const strokeCol = sIdx === 0 ? accent : SERIES_PALETTE[sIdx % SERIES_PALETTE.length];
-      let lineD = "";
-      let penDown = false;
-      for (let i = g.visStart; i <= g.visEnd; i += 1) {
-        const xv = g.valAt(0, i);
-        const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(colIdx, i);
-        if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
-          penDown = false;
-          continue;
-        }
-        lineD += `${penDown ? "L" : "M"}${g.sx(xv).toFixed(1)},${g.sy(yv).toFixed(1)}`;
-        penDown = true;
-      }
-      nodes.push(
-        lmn("path", {
-          d: lineD,
-          fill: "none",
-          stroke: strokeCol,
-          "stroke-width": 1.8,
-          "stroke-linejoin": "round",
-        }),
-      );
-    }
+  if (g.mode === "area") {
+    nodes.push(...buildAreaSvg(g, accent));
+  } else if (g.mode === "line") {
+    nodes.push(...buildLineSvg(g, accent));
   } else if (g.mode === "scatter") {
     let dots = "";
     for (let i = 0; i < g.len; i += 1) {
@@ -419,41 +367,7 @@ export function buildXySvg(g) {
       );
     }
   } else if (g.mode === "candle") {
-    const { bw } = candleLayout(g);
-    for (let i = g.visStart; i <= g.visEnd; i += 1) {
-      const cx = g.sx(g.valAt(0, i));
-      const q0 = g.valAt(1, i);
-      const q1 = g.valAt(2, i);
-      const q2 = g.valAt(3, i);
-      const q3 = g.valAt(4, i);
-      const q4 = g.valAt(5, i);
-      const col = q3 >= q1 ? (th.up ?? "#34d399") : (th.down ?? "#f87171");
-      const top = g.sy(Math.max(q1, q3));
-      const bot = g.sy(Math.min(q1, q3));
-      nodes.push(
-        lmn("line", {
-          x1: cx.toFixed(1),
-          y1: g.sy(q4).toFixed(1),
-          x2: cx.toFixed(1),
-          y2: g.sy(q0).toFixed(1),
-          stroke: col,
-        }),
-        lmn("rect", {
-          x: (cx - bw / 2).toFixed(1),
-          y: top.toFixed(1),
-          width: bw.toFixed(1),
-          height: Math.max(1.5, bot - top).toFixed(1),
-          fill: col,
-        }),
-        lmn("line", {
-          x1: (cx - bw / 2).toFixed(1),
-          y1: g.sy(q2).toFixed(1),
-          x2: (cx + bw / 2).toFixed(1),
-          y2: g.sy(q2).toFixed(1),
-          stroke: ink,
-        }),
-      );
-    }
+    nodes.push(...buildCandleSvg(g, th, ink));
   }
 
   if (g.scrub) {
@@ -638,48 +552,10 @@ export function paintXyCanvas(c, g) {
   c.rect(g.x0, g.y0, g.pw, g.ph);
   c.clip();
 
-  if ((g.mode === "line" || g.mode === "area") && g.len > 0) {
-    if (g.mode === "area") {
-      c.fillStyle = accent;
-      c.globalAlpha = 0.22;
-      c.beginPath();
-      let lastVisited = g.visStart;
-      for (let i = g.visStart; i <= g.visEnd; i += stride) {
-        lastVisited = i;
-        const px = g.sx(g.valAt(0, i));
-        const py = g.sy(g.valAt(2, i));
-        if (i === g.visStart) c.moveTo(px, py);
-        else c.lineTo(px, py);
-      }
-      for (let i = lastVisited; i >= g.visStart; i -= stride) {
-        c.lineTo(g.sx(g.valAt(0, i)), g.sy(g.valAt(1, i)));
-      }
-      c.closePath();
-      c.fill();
-      c.globalAlpha = 1;
-    }
-    const seriesCount = g.mode === "line" && (g.dims ?? 2) > 2 ? g.dims - 1 : 1;
-    for (let sIdx = 0; sIdx < seriesCount; sIdx += 1) {
-      const colIdx = sIdx + 1;
-      c.strokeStyle = sIdx === 0 ? accent : SERIES_PALETTE[sIdx % SERIES_PALETTE.length];
-      c.lineWidth = 1.65;
-      c.beginPath();
-      let penDown = false;
-      for (let i = g.visStart; i <= g.visEnd; i += stride) {
-        const xv = g.valAt(0, i);
-        const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(colIdx, i);
-        if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
-          penDown = false;
-          continue;
-        }
-        const px = g.sx(xv);
-        const py = g.sy(yv);
-        if (!penDown) c.moveTo(px, py);
-        else c.lineTo(px, py);
-        penDown = true;
-      }
-      c.stroke();
-    }
+  if (g.mode === "area" && g.len > 0) {
+    paintAreaCanvas(c, g, accent, stride);
+  } else if (g.mode === "line" && g.len > 0) {
+    paintLineCanvas(c, g, accent, stride);
   } else if (g.mode === "scatter" && g.len > 0) {
     const sStride = Math.max(1, Math.floor(g.len / 3500));
     c.fillStyle = accent;
@@ -709,30 +585,7 @@ export function paintXyCanvas(c, g) {
       c.setLineDash([]);
     }
   } else if (g.mode === "candle" && g.len > 0) {
-    const { bw } = candleLayout(g);
-    for (let i = g.visStart; i <= g.visEnd; i += stride) {
-      const cx = Math.round(g.sx(g.valAt(0, i))) + 0.5;
-      const q0 = g.valAt(1, i);
-      const q1 = g.valAt(2, i);
-      const q2 = g.valAt(3, i);
-      const q3 = g.valAt(4, i);
-      const q4 = g.valAt(5, i);
-      const col = q3 >= q1 ? (th.up ?? "#34d399") : (th.down ?? "#f87171");
-      const top = g.sy(Math.max(q1, q3));
-      const bot = g.sy(Math.min(q1, q3));
-      c.strokeStyle = col;
-      c.beginPath();
-      c.moveTo(cx, g.sy(q4));
-      c.lineTo(cx, g.sy(q0));
-      c.stroke();
-      c.fillStyle = col;
-      c.fillRect(cx - bw / 2, top, bw, Math.max(1.5, bot - top));
-      c.strokeStyle = ink;
-      c.beginPath();
-      c.moveTo(cx - bw / 2, g.sy(q2));
-      c.lineTo(cx + bw / 2, g.sy(q2));
-      c.stroke();
-    }
+    paintCandleCanvas(c, g, th, ink, stride);
   }
 
   if (g.scrub) {

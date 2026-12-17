@@ -3,12 +3,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import urlExt from "../extensions/layar/url.js";
 import { ar } from "../src/layar/ar/ar.js";
+import {
+  decodeSplitTree,
+  encodeSplitTree,
+  hydrateSnapshot,
+  isValidCssSize,
+  serializeSnapshot,
+  validateSnapshot,
+} from "../src/layar/ar/snapshot.js";
 import { findJunctions, snap, solve1d, solveJunction } from "../src/layar/ar/solver.js";
 import { op } from "../src/op/op.js";
 import { arHarness, cdpModule, runCdpUnits, sleep, withBrowser } from "./_lib.mjs";
 
-/** @param {typeof import("../src/layar/layar.js") & { lmn: typeof import("../src/lmn/lmn.js").lmn }} deps */
-function layBrowserUnit({ ar, lay, lmn }) {
+/**
+ * @param {typeof import("../src/layar/layar.js") & {
+ *   lmn: typeof import("../src/lmn/lmn.js").lmn,
+ *   pane: typeof import("../src/layar/lay/pane.js").pane,
+ *   sash: typeof import("../src/layar/lay/split.js").sash,
+ *   split: typeof import("../src/layar/lay/split.js").split,
+ * }} deps
+ */
+function layBrowserUnit({ ar, lay, lmn, pane, sash, split }) {
   /**
    * @param {unknown} a
    * @param {unknown} b
@@ -29,6 +44,22 @@ function layBrowserUnit({ ar, lay, lmn }) {
 
   return {
     async guardsAndValidation() {
+      const pEl1 = pane(
+        { id: "p1", size: 200, min: 100, collapsible: true, collapsed: false },
+        "a",
+      );
+      const pEl2 = pane({ collapsible: true, collapsed: true }, "a", "b");
+      const pEl3 = pane();
+      const spRow = split({}, pEl1, pEl2);
+      const spCol = split({ dir: "col" }, pEl3);
+      const spEmpty = split();
+      const shCol = sash("col", { valueNow: 40, controls: "p1", label: "Col" });
+      const shRow = sash("row");
+      assertEq(spRow.getAttribute("data-layar"), "split row", "split row token");
+      assertEq(spCol.getAttribute("data-layar"), "split col", "split col token");
+      assertEq(spEmpty.childNodes.length, 0, "empty split");
+      assertEq(shCol.getAttribute("aria-orientation"), "vertical", "vertical sash");
+      assertEq(shRow.getAttribute("aria-orientation"), "horizontal", "horizontal sash");
       let threwEmpty = false;
       try {
         lay([]);
@@ -2174,6 +2205,31 @@ test("layar (unit)", async (t) => {
         assert.equal(solved.positions.yMid, 250);
       },
     );
+    await t.test("ar/snapshot: encode/decode split trees & v1 snapshot guards", () => {
+      assert.equal(isValidCssSize("240px"), true);
+      assert.equal(isValidCssSize("16rem"), true);
+      assert.equal(isValidCssSize("0px"), false);
+      assert.equal(isValidCssSize("50%"), false);
+
+      /** @type {import("../src/layar/layar.d.ts").SerializedSplitNode} */
+      const rawTree = ["x", "220px", "explorer", ["y", 0.42, "metrics", "workflow"]];
+      const decoded = decodeSplitTree(rawTree, new Set(["explorer", "metrics", "workflow"]));
+      assert.ok(decoded && decoded.kind === "split");
+      assert.deepEqual(encodeSplitTree(decoded), rawTree);
+
+      const untrustedTrees = JSON.parse(
+        '{"main":["x","220px","explorer",["y",0.42,"metrics","workflow"]],"__proto__":"bad"}',
+      );
+      const snapObj = serializeSnapshot("main", untrustedTrees, { zoomed: "metrics" });
+      assert.equal(validateSnapshot(snapObj), true);
+      assert.equal(Object.hasOwn(snapObj.trees, "__proto__"), false);
+      const hydrated = hydrateSnapshot(snapObj);
+      assert.ok(hydrated);
+      assert.equal(hydrated.view, "main");
+      assert.equal(hydrated.zoomed, "metrics");
+      assert.equal(validateSnapshot({ v: 2, trees: {} }), false);
+      assert.equal(decodeSplitTree(["z", 0.5, "a", "b"]), null);
+    });
   });
 
   await t.test("lay (CDP)", async (t) => {
@@ -2182,12 +2238,16 @@ test("layar (unit)", async (t) => {
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><style id="dyn"></style></head><body><div id="app"></div></body></html>',
       "/__cdp/lay.mjs": cdpModule(layBrowserUnit, {
         "/src/layar/layar.js": ["ar", "lay"],
+        "/src/layar/lay/pane.js": ["pane"],
+        "/src/layar/lay/split.js": ["sash", "split"],
         "/src/lmn/lmn.js": ["lmn"],
       }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
-      const tab = await openTab("/lay.html", { coverageInclude: /^\/src\/layar\/lay\/lay\.js$/ });
+      const tab = await openTab("/lay.html", {
+        coverageInclude: /^\/src\/layar\/lay\/(?:stage|lay|pane|split)\.js$/,
+      });
       await runCdpUnits(t, tab, "/__cdp/lay.mjs", [
         [
           "negative: empty sources, non-object source, empty refresh & kill guards",
@@ -2216,8 +2276,8 @@ test("layar (unit)", async (t) => {
       ]);
 
       const cov = await tab.closeTab();
-      const stats = cov["src/layar/lay/lay.js"];
-      assert.ok(stats, "Expected V8 coverage entry for src/layar/lay/lay.js");
+      const stats = cov["src/layar/lay/stage.js"];
+      assert.ok(stats, "Expected V8 coverage entry for src/layar/lay/stage.js");
       assert.ok(
         stats.linePct >= 100 && stats.funcPct >= 100 && stats.branchPct >= 91,
         `src/layar/lay/lay.js coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,

@@ -65,3 +65,21 @@ const DAVIS_CORE_CSS = `
 export function ensureDavisCss(root) {
   adoptCss(DAVIS_CORE_CSS, root);
 }
+
+/** @type {((mode: any, input: any, opts?: any) => any) | null} */
+let mountVisImpl = null;
+
+/** @param {(mode: any, input: any, opts?: any) => any} fn */
+export function bindMountVis(fn) {
+  mountVisImpl = fn;
+}
+
+/**
+ * Mount a `<da-vis>` chart in `mode` via the registered visual governor.
+ * @param {import("./gov.d.ts").VisMode} mode
+ * @param {unknown} input
+ * @param {import("./gov.d.ts").VisOptions} [opts]
+ */
+export function mountVisMode(mode, input, opts) {
+  return /** @type {(m: any, i: any, o?: any) => any} */ (mountVisImpl)(mode, input, opts);
+}

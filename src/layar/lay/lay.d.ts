@@ -1,1 +1,1 @@
-export * from "../layar.d.ts";
+export * from "./stage.d.ts";

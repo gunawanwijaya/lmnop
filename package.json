@@ -140,7 +140,63 @@
       "import": "./src/davis/vis/xy.js"
     },
     "./schemas/layar.v1.json": "./schemas/layar.v1.json",
-    "./schemas/davis.v1.json": "./schemas/davis.v1.json"
+    "./schemas/davis.v1.json": "./schemas/davis.v1.json",
+    "./davis/da/frame": {
+      "types": "./src/davis/da/frame.d.ts",
+      "import": "./src/davis/da/frame.js"
+    },
+    "./davis/vis/area": {
+      "types": "./src/davis/vis/area.d.ts",
+      "import": "./src/davis/vis/area.js"
+    },
+    "./davis/vis/bar": {
+      "types": "./src/davis/vis/bar.d.ts",
+      "import": "./src/davis/vis/bar.js"
+    },
+    "./davis/vis/candle": {
+      "types": "./src/davis/vis/candle.d.ts",
+      "import": "./src/davis/vis/candle.js"
+    },
+    "./davis/vis/line": {
+      "types": "./src/davis/vis/line.d.ts",
+      "import": "./src/davis/vis/line.js"
+    },
+    "./davis/vis/spark": {
+      "types": "./src/davis/vis/spark.d.ts",
+      "import": "./src/davis/vis/spark.js"
+    },
+    "./layar/ar/model": {
+      "types": "./src/layar/ar/model.d.ts",
+      "import": "./src/layar/ar/model.js"
+    },
+    "./layar/ar/snapshot": {
+      "types": "./src/layar/ar/snapshot.d.ts",
+      "import": "./src/layar/ar/snapshot.js"
+    },
+    "./layar/lay/pane": {
+      "types": "./src/layar/lay/pane.d.ts",
+      "import": "./src/layar/lay/pane.js"
+    },
+    "./layar/lay/split": {
+      "types": "./src/layar/lay/split.d.ts",
+      "import": "./src/layar/lay/split.js"
+    },
+    "./layar/lay/stage": {
+      "types": "./src/layar/lay/stage.d.ts",
+      "import": "./src/layar/lay/stage.js"
+    },
+    "./lmn/dom": {
+      "types": "./src/lmn/dom.d.ts",
+      "import": "./src/lmn/dom.js"
+    },
+    "./op/scope": {
+      "types": "./src/op/scope.d.ts",
+      "import": "./src/op/scope.js"
+    },
+    "./op/signal": {
+      "types": "./src/op/signal.d.ts",
+      "import": "./src/op/signal.js"
+    }
   },
   "files": [
     "src",

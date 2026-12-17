@@ -812,6 +812,9 @@ export async function buildBundles(customOutDir) {
       }
     }
   };
+  fs.mkdirSync(path.join(stageDir, "src/lmn"), { recursive: true });
+  fs.copyFileSync(path.join(root, "src/_shared.js"), path.join(stageDir, "src/_shared.js"));
+  fs.copyFileSync(path.join(root, "src/lmn/_shared.js"), path.join(stageDir, "src/lmn/_shared.js"));
   stageTree(path.join(root, "src/layar"), path.join(stageDir, "src/layar"));
   stageTree(path.join(root, "src/davis"), path.join(stageDir, "src/davis"));
 
@@ -1001,7 +1004,7 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
     [
       "doc-definitions-lmnop.md",
       [
-        "src/lmn/lmn.d.ts",
+        "src/lmn/dom.d.ts",
         "src/lmn/resize.d.ts",
         "src/lmn/template.d.ts",
         "src/op/op.d.ts",
@@ -1206,10 +1209,15 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
       ) {
         throw new Error("[X01] extensions/ must remain excluded from package.json files.");
       }
-      for (const headlessFile of ["src/layar/ar/ar.js", "src/layar/ar/solver.js"]) {
+      for (const headlessFile of [
+        "src/layar/ar/ar.js",
+        "src/layar/ar/model.js",
+        "src/layar/ar/snapshot.js",
+        "src/layar/ar/solver.js",
+      ]) {
         const code = fs.readFileSync(path.resolve(root, headlessFile), "utf8");
         if (
-          /lmn\.js["']/.test(code) ||
+          /(?:lmn|dom)\.js["']/.test(code) ||
           /\b(window\.|document\.|HTMLElement|customElements|ResizeObserver)\b/.test(code)
         ) {
           throw new Error(`[X01] ${headlessFile} must remain zero-DOM.`);
@@ -1612,7 +1620,7 @@ export function executeQuery(q = {}) {
   }
   if (topic === "types") {
     const dtsFiles = [
-      "src/lmn/lmn.d.ts",
+      "src/lmn/dom.d.ts",
       "src/op/op.d.ts",
       "src/lmn/ssr.d.ts",
       "src/lmn/hints.d.ts",

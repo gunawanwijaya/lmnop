@@ -20,14 +20,17 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | File               |      Line % |   Branch % |     Funcs % | Uncovered Lines |
 | :----------------- | ----------: | ---------: | ----------: | :-------------- |
 | `shared.js`        |     100.00% |    100.00% |     100.00% | —               |
-| `col.js`           |     100.00% |     96.51% |     100.00% | —               |
+| `col.js`           |     100.00% |     95.36% |     100.00% | —               |
 | `da.js`            |     100.00% |     97.22% |     100.00% | —               |
 | `expr.js`          |     100.00% |     95.59% |     100.00% | —               |
 | `ops.js`           |     100.00% |     95.92% |     100.00% | —               |
 | `ar.js`            |     100.00% |     96.47% |     100.00% | —               |
 | `ssr.js`           |     100.00% |     96.75% |     100.00% | —               |
-| `op.js`            |     100.00% |     97.57% |     100.00% | —               |
-| **all node files** | **100.00%** | **96.39%** | **100.00%** | —               |
+| `shared.js`        |     100.00% |    100.00% |     100.00% | —               |
+| `op.js`            |     100.00% |    100.00% |     100.00% | —               |
+| `scope.js`         |     100.00% |    100.00% |     100.00% | —               |
+| `signal.js`        |     100.00% |     96.43% |     100.00% | —               |
+| **all node files** | **100.00%** | **96.30%** | **100.00%** | —               |
 <!-- /unit-cover-node.md -->
 
 ## 3. Browser V8 Coverage (CDP)
@@ -35,19 +38,28 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- unit-cover-cdp.md -->
 | File                      |      Line % |   Branch % |     Funcs % | Uncovered Lines |
 | :------------------------ | ----------: | ---------: | ----------: | :-------------- |
+| `src/davis/vis/area.js`   |     100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/bar.js`    |     100.00% |     96.67% |     100.00% | —               |
+| `src/davis/vis/candle.js` |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/cursor.js` |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/geo.js`    |     100.00% |     97.52% |     100.00% | —               |
 | `src/davis/vis/gov.js`    |     100.00% |     90.76% |     100.00% | —               |
-| `src/davis/vis/part.js`   |     100.00% |     96.26% |     100.00% | —               |
+| `src/davis/vis/line.js`   |     100.00% |     96.55% |     100.00% | —               |
+| `src/davis/vis/part.js`   |     100.00% |     96.15% |     100.00% | —               |
+| `src/davis/vis/spark.js`  |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/store.js`  |     100.00% |     95.40% |     100.00% | —               |
 | `src/davis/vis/vis.js`    |     100.00% |     95.07% |     100.00% | —               |
-| `src/davis/vis/xy.js`     |     100.00% |     94.66% |     100.00% | —               |
-| `src/layar/lay/lay.js`    |     100.00% |     91.78% |     100.00% | —               |
+| `src/davis/vis/xy.js`     |     100.00% |     93.87% |     100.00% | —               |
+| `src/layar/lay/lay.js`    |     100.00% |    100.00% |     100.00% | —               |
+| `src/layar/lay/pane.js`   |     100.00% |    100.00% |     100.00% | —               |
+| `src/layar/lay/split.js`  |     100.00% |     93.33% |     100.00% | —               |
+| `src/layar/lay/stage.js`  |     100.00% |     91.99% |     100.00% | —               |
+| `src/lmn/dom.js`          |     100.00% |     94.97% |     100.00% | —               |
 | `src/lmn/gesture.js`      |     100.00% |     96.32% |     100.00% | —               |
 | `src/lmn/hints.js`        |     100.00% |     96.00% |     100.00% | —               |
-| `src/lmn/lmn.js`          |     100.00% |     94.97% |     100.00% | —               |
+| `src/lmn/lmn.js`          |     100.00% |    100.00% |     100.00% | —               |
 | `src/op/scheduler.js`     |     100.00% |     95.06% |     100.00% | —               |
-| **all cdp files**         | **100.00%** | **94.25%** | **100.00%** | —               |
+| **all cdp files**         | **100.00%** | **94.34%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -55,19 +67,19 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- bench-size.md -->
 | Bundle                                       |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
 | :------------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)                     | `19,213 B` |  `7,592 B` |  **`6,826 B`** |  `94,652 B` |  `<= 18,500 B` |
-| `lmnop/lmn` (`src/lmn/lmn.js`)               | `13,592 B` |  `5,412 B` |  **`4,838 B`** |  `61,450 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op/op.js`)                  |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,285 B` |   `<= 5,700 B` |
+| `lmnop` (`src/lmnop.js`)                     | `19,260 B` |  `7,611 B` |  **`6,836 B`** |  `95,803 B` |  `<= 18,500 B` |
+| `lmnop/lmn` (`src/lmn/lmn.js`)               | `13,608 B` |  `5,422 B` |  **`4,854 B`** |  `61,497 B` |   `<= 6,600 B` |
+| `lmnop/op` (`src/op/op.js`)                  |  `5,605 B` |  `2,475 B` |  **`2,270 B`** |  `34,425 B` |   `<= 5,700 B` |
 | `lmnop/ssr` (`src/lmn/ssr.js`)               |  `8,053 B` |  `3,084 B` |  **`2,792 B`** |  `33,459 B` |   `<= 5,700 B` |
 | `lmnop/lmn/hints` (`src/lmn/hints.js`)       |  `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
 | `lmnop/op/scheduler` (`src/op/scheduler.js`) |  `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
 | `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |  `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |   `<= 3,200 B` |
-| `lmnop/layar` (`src/layar/layar.js`)         | `37,574 B` | `14,016 B` | **`12,560 B`** | `165,253 B` |  `<= 14,500 B` |
-| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,801 B` | `12,195 B` | **`10,906 B`** | `141,932 B` |  `<= 20,000 B` |
+| `lmnop/layar` (`src/layar/layar.js`)         | `37,648 B` | `14,041 B` | **`12,602 B`** | `170,549 B` |  `<= 14,500 B` |
+| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,875 B` | `12,228 B` | **`10,954 B`** | `147,237 B` |  `<= 20,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `96,117 B` | `33,376 B` | **`29,375 B`** | `405,619 B` | `<= 114,000 B` |
-| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,024 B` |  `<= 54,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `59,368 B` | `21,333 B` | **`18,877 B`** | `242,699 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `97,386 B` | `34,033 B` | **`29,957 B`** | `417,972 B` | `<= 114,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,607 B` | `12,743 B` | **`11,467 B`** | `163,691 B` |  `<= 54,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `60,633 B` | `21,943 B` | **`19,363 B`** | `254,367 B` |  `<= 66,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |  `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |   `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
@@ -200,6 +212,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Negative / Guard, Edge / Race / Scale | negative/edge: self-trigger guard, batch error isolation, cycle breaker & bounded ssrMarkupCache           |
 | Node    | Edge / Race / Scale                   | edge: dispose.mute(), debounce, and custom schedule                                                        |
 | Node    | Negative / Guard                      | positive/negative: fail() codes, op/scheduler 6ms slice, op/stream health, lmn/template pool & hints.float |
+| Node    | Positive                              | op/signal & op/scope direct subpath exports                                                                |
 <!-- /unit-lmnop-op.md -->
 
 <!-- unit-lmnop-ssr.md -->
@@ -245,6 +258,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Edge / Race / Scale                   | positive/edge: extensions/layar/url.js two-way :param path + query sync, popstate & push mode |
 | Node    | Negative / Guard, Edge / Race / Scale | edge: hidden scheduleNext hibernation, aborted AsyncIterable return & pool queue elision      |
 | Node    | Edge / Race / Scale                   | positive/edge: ar/solver 1D snap/collapse, T-junctions & non-shearing 4-way X-junctions       |
+| Node    | Negative / Guard                      | ar/snapshot: encode/decode split trees & v1 snapshot guards                                   |
 <!-- /unit-layar-ar.md -->
 
 <!-- unit-layar-lay.md -->

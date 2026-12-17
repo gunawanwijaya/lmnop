@@ -1,5 +1,6 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
+import { buildBinsSvg, hitTestBins, paintBinsCanvas } from "./bar.js";
 import { fmtNum } from "./store.js";
 
 const TAU = Math.PI * 2;
@@ -97,74 +98,7 @@ export function buildPartSvg(g) {
       angle += span;
     }
   } else if (g.mode === "bins") {
-    const bCount = 20;
-    const bins = new Uint32Array(bCount);
-    let peak = 1;
-    for (let i = 0; i < g.len; i += 1) {
-      const bi = Math.min(
-        bCount - 1,
-        Math.max(0, Math.floor(((g.valAt(0, i) - g.minX) / (g.maxX - g.minX || 1)) * bCount)),
-      );
-      bins[bi] += 1;
-      if (bins[bi] > peak) peak = bins[bi];
-    }
-    for (const frac of [0, 0.5, 1]) {
-      const py = Number((g.y1 - frac * g.ph).toFixed(1));
-      nodes.push(
-        lmn("line", { x1: g.x0, y1: py, x2: g.x1, y2: py, stroke: grid }),
-        lmn(
-          "text",
-          { x: g.x0 - 5, y: py + 3.5, fill: muted, "font-size": 10, "text-anchor": "end" },
-          String(Math.round(peak * frac)),
-        ),
-      );
-    }
-    const step = g.pw / bCount;
-    for (let i = 0; i < bCount; i += 1) {
-      const bh = (bins[i] / peak) * g.ph;
-      const isHit = g.scrub?.idx === i;
-      nodes.push(
-        lmn("rect", {
-          x: (g.x0 + i * step + 1).toFixed(1),
-          y: (g.y1 - bh).toFixed(1),
-          width: Math.max(1, step - 2).toFixed(1),
-          height: bh.toFixed(1),
-          fill: isHit ? scrub : accent,
-          opacity: isHit ? 1 : 0.82,
-        }),
-      );
-    }
-    if (Number.isFinite(g.minX) && Number.isFinite(g.maxX)) {
-      nodes.push(
-        lmn(
-          "text",
-          { x: g.x0, y: g.y1 + 12, fill: muted, "font-size": 10, "text-anchor": "start" },
-          fmtNum(g.minX),
-        ),
-        lmn(
-          "text",
-          {
-            x: ((g.x0 + g.x1) * 0.5).toFixed(1),
-            y: g.y1 + 12,
-            fill: muted,
-            "font-size": 10,
-            "text-anchor": "middle",
-          },
-          fmtNum((g.minX + g.maxX) * 0.5),
-        ),
-        lmn(
-          "text",
-          { x: g.x1, y: g.y1 + 12, fill: muted, "font-size": 10, "text-anchor": "end" },
-          fmtNum(g.maxX),
-        ),
-      );
-    }
-    if (g.scrub) {
-      const hx = (g.x0 + (g.scrub.idx + 0.5) * step).toFixed(1);
-      nodes.push(
-        lmn("line", { x1: hx, y1: g.y0, x2: hx, y2: g.y1, stroke: scrub, "stroke-width": 1 }),
-      );
-    }
+    nodes.push(...buildBinsSvg(g, { accent, scrub, muted, grid }));
   } else if (g.mode === "spans") {
     const lanes = Math.max(1, Math.round(g.maxY - g.minY) + 1);
     const lh = Math.max(4, Math.min(18, g.ph / lanes));
@@ -302,53 +236,7 @@ export function paintPartCanvas(c, g) {
   }
 
   if (g.mode === "bins" && g.len > 0) {
-    const bCount = 24;
-    const bins = new Uint32Array(bCount);
-    let peak = 1;
-    for (let i = 0; i < g.len; i += 1) {
-      const bi = Math.min(
-        bCount - 1,
-        Math.max(0, Math.floor(((g.valAt(0, i) - g.minX) / (g.maxX - g.minX || 1)) * bCount)),
-      );
-      bins[bi] += 1;
-      if (bins[bi] > peak) peak = bins[bi];
-    }
-    c.font = "10px ui-monospace, system-ui, sans-serif";
-    c.textAlign = "right";
-    for (const frac of [0, 0.5, 1]) {
-      const py = Math.round(g.y1 - frac * g.ph) + 0.5;
-      c.strokeStyle = grid;
-      c.beginPath();
-      c.moveTo(g.x0, py);
-      c.lineTo(g.x1, py);
-      c.stroke();
-      c.fillStyle = muted;
-      c.fillText(String(Math.round(peak * frac)), g.x0 - 5, py + 3.5);
-    }
-    const step = g.pw / bCount;
-    for (let i = 0; i < bCount; i += 1) {
-      const bh = (bins[i] / peak) * g.ph;
-      c.fillStyle = g.scrub?.idx === i ? scrub : accent;
-      c.fillRect(g.x0 + i * step + 1, g.y1 - bh, Math.max(1, step - 2), bh);
-    }
-    if (Number.isFinite(g.minX) && Number.isFinite(g.maxX)) {
-      c.fillStyle = muted;
-      c.textAlign = "left";
-      c.fillText(fmtNum(g.minX), g.x0, g.y1 + 12);
-      c.textAlign = "center";
-      c.fillText(fmtNum((g.minX + g.maxX) * 0.5), (g.x0 + g.x1) * 0.5, g.y1 + 12);
-      c.textAlign = "right";
-      c.fillText(fmtNum(g.maxX), g.x1, g.y1 + 12);
-    }
-    if (g.scrub) {
-      const hx = Math.round(g.x0 + (g.scrub.idx + 0.5) * step) + 0.5;
-      c.strokeStyle = scrub;
-      c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(hx, g.y0);
-      c.lineTo(hx, g.y1);
-      c.stroke();
-    }
+    paintBinsCanvas(c, g, { accent, scrub, muted, grid });
     return;
   }
 
@@ -465,30 +353,7 @@ export function hitTestPart(h) {
   }
 
   if (mode === "bins") {
-    if (mousePx === undefined) return { clear: false, scrub: null };
-    const bCount = svgBinsCount ?? 24;
-    const bi = Math.floor(((mousePx - plotBox.x0) / pw) * bCount);
-    if (bi < 0 || bi >= bCount) return { clear: true, scrub: null };
-    const spanV = maxX - minX || 1;
-    const stepV = spanV / bCount;
-    let cnt = 0;
-    for (let i = 0; i < len; i += 1) {
-      const k = Math.min(
-        bCount - 1,
-        Math.max(0, Math.floor(((valAt(0, i) - minX) / spanV) * bCount)),
-      );
-      if (k === bi) cnt += 1;
-    }
-    const loB = minX + bi * stepV;
-    return {
-      clear: false,
-      scrub: {
-        idx: bi,
-        dataX: loB,
-        dataY: null,
-        label: `[${fmtNum(loB)}..${fmtNum(loB + stepV)}]: ${cnt} (${((cnt / len) * 100).toFixed(1)}%)`,
-      },
-    };
+    return hitTestBins(h);
   }
 
   if (mode === "spans") {

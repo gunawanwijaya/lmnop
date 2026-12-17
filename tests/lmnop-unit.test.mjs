@@ -8,6 +8,8 @@ import { ssr, lmn as ssrLmn } from "../src/lmn/ssr.js";
 import { template } from "../src/lmn/template.js";
 import { op } from "../src/op/op.js";
 import { flush as flushSched, measure, mutate, pressure } from "../src/op/scheduler.js";
+import { scope as runScope } from "../src/op/scope.js";
+import { batch, effect, computed as sigComputed, signal as sigState } from "../src/op/signal.js";
 import { stream } from "../src/op/stream.js";
 import { cdpModule, runCdpUnits, withBrowser } from "./_lib.mjs";
 
@@ -2424,6 +2426,27 @@ test("lmnop (unit)", async (t) => {
     }
   });
 
+  await t.test("op/signal & op/scope direct subpath exports", async () => {
+    const s = sigState({ n: 1 });
+    const doubled = sigComputed(() => s.n * 2);
+    /** @type {number[]} */
+    const seen = [];
+    const stop = effect(() => {
+      seen.push(doubled());
+    });
+    batch(() => {
+      s.n = 3;
+    });
+    await Promise.resolve();
+    assert.deepEqual(seen, [2, 6]);
+    stop();
+    const res = await runScope(({ state }) => {
+      state.ok = true;
+      return state.ok;
+    });
+    assert.equal(res, true);
+  });
+
   await t.test("lmn (CDP)", async (t) => {
     ssr.tpl(
       "ssr-card",
@@ -2469,7 +2492,7 @@ test("lmnop (unit)", async (t) => {
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/lmn.html", {
-        coverageInclude: /^\/src\/(?:lmn\/(?:lmn|hints|gesture)|op\/scheduler)\.js$/,
+        coverageInclude: /^\/src\/(?:lmn\/(?:dom|lmn|hints|gesture)|op\/scheduler)\.js$/,
       });
       await runCdpUnits(t, tab, "/__cdp/lmn.mjs", [
         ["negative: source validation & batch guards", "sourceValidationAndBatchGuards"],
@@ -2515,6 +2538,7 @@ test("lmnop (unit)", async (t) => {
       const cov = await tab.closeTab();
       /** @type {ReadonlyArray<[string, number]>} */
       const kernelExpected = [
+        ["src/lmn/dom.js", 92],
         ["src/lmn/lmn.js", 92],
         ["src/lmn/hints.js", 90],
         ["src/op/scheduler.js", 94],

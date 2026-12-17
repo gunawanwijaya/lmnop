@@ -31,6 +31,16 @@
     "src/davis/da/*.d.ts",
     "extensions/davis/csv.js",
     "extensions/davis/sse.js",
-    "extensions/davis/lgtm.js"
+    "extensions/davis/lgtm.js",
+    "src/op/_shared.js",
+    "src/op/signal.js",
+    "src/op/signal.d.ts",
+    "src/op/scope.js",
+    "src/op/scope.d.ts",
+    "src/layar/ar/_shared.js",
+    "src/layar/ar/model.js",
+    "src/layar/ar/model.d.ts",
+    "src/layar/ar/snapshot.js",
+    "src/layar/ar/snapshot.d.ts"
   ]
 }

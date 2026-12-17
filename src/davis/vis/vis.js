@@ -4,6 +4,10 @@ import { gesture } from "../../lmn/gesture.js";
 import { features as hintsFeatures } from "../../lmn/hints.js";
 import { lmn } from "../../lmn/lmn.js";
 import { pressure as loopPressure, watch as loopWatch } from "../../op/scheduler.js";
+import { bindMountVis } from "./_shared.js";
+import { area as mountArea } from "./area.js";
+import { bar as mountBar } from "./bar.js";
+import { candle as mountCandle } from "./candle.js";
 import { cursor } from "./cursor.js";
 import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./geo.js";
 import {
@@ -28,7 +32,9 @@ import {
   inspect as visInspect,
   stream as visStream,
 } from "./gov.js";
+import { line as mountLine } from "./line.js";
 import { buildPartSvg, hitTestPart, paintPartCanvas } from "./part.js";
+import { spark as mountSpark } from "./spark.js";
 import { bisectNearest, createChartStore, fmtNum, infer, isVisFrame } from "./store.js";
 import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } from "./xy.js";
 
@@ -1233,6 +1239,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   });
 }
 
+bindMountVis(mountVis);
+
 export const vis = Object.assign(
   (/** @type {any} */ input, /** @type {import("./gov.js").VisOptions} */ opts) =>
     mountVis("auto", input, opts),
@@ -1246,20 +1254,18 @@ export const vis = Object.assign(
     FRAME_TAG,
     QUOTA_TAG,
     OPEN_TAG,
-    bins: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
-      mountVis("bins", s, o),
+    bins: mountBar,
+    bar: mountBar,
     pie: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("pie", s, o),
-    line: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
-      mountVis("line", s, o),
+    line: mountLine,
+    spark: mountSpark,
     scatter: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("scatter", s, o),
-    area: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
-      mountVis("area", s, o),
+    area: mountArea,
     spans: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("spans", s, o),
-    candle: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
-      mountVis("candle", s, o),
+    candle: mountCandle,
     grid: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) =>
       mountVis("grid", s, o),
     geo: (/** @type {any} */ s, /** @type {import("./gov.js").VisOptions} */ o) => {
