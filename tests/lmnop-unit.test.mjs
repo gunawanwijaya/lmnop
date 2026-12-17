@@ -563,6 +563,85 @@ function kernelBrowserUnit({ hints, scheduler: loop, gesture }) {
       );
       await raf();
 
+      pad.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 95,
+          pointerType: "mouse",
+          button: 2,
+          clientX: 60,
+          clientY: 60,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 96,
+          pointerType: "mouse",
+          button: 0,
+          buttons: 1,
+          clientX: 40,
+          clientY: 40,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 96,
+          pointerType: "mouse",
+          button: 0,
+          buttons: 1,
+          clientX: 65,
+          clientY: 55,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 96,
+          pointerType: "mouse",
+          button: 0,
+          clientX: 65,
+          clientY: 55,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      pad.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 50,
+          clientY: 50,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 50,
+          clientY: 50,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 52,
+          clientY: 51,
+          bubbles: true,
+        }),
+      );
+      pad.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 52,
+          clientY: 51,
+          bubbles: true,
+        }),
+      );
       pad.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       pad.dispatchEvent(new PointerEvent("pointerleave"));
       pad.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
@@ -2446,7 +2525,7 @@ test("lmnop (unit)", async (t) => {
         assert.ok(stats, `Expected V8 coverage entry for ${file}`);
         assert.ok(
           stats.linePct >= 100 && stats.funcPct >= 100 && stats.branchPct >= minBranch,
-          `${file} coverage below gate: lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
+          `${file} coverage below gate: expected lines>=100.00% funcs>=100.00% branches>=${minBranch.toFixed(2)}%, actual lines=${stats.linePct.toFixed(2)}% funcs=${stats.funcPct.toFixed(2)}% branches=${stats.branchPct.toFixed(2)}%`,
         );
       }
     });

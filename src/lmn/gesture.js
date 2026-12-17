@@ -53,6 +53,10 @@ export function gesture(el, handlers, opts = {}) {
   /** @type {{ pointerId: number, x: number, y: number } | null} */
   let primaryDrag = null;
   let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+  let dragMoved = false;
+  let suppressNextClick = false;
 
   /** @type {import("./gesture.d.ts").GesturePoint | null} */
   let pendingMove = null;
@@ -177,6 +181,7 @@ export function gesture(el, handlers, opts = {}) {
       refreshBounds();
       handlers.onActivate?.(ev, { width, height });
 
+      if (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 1) return;
       if (pointers.size >= 2 && !pointers.has(ev.pointerId)) return;
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (pointers.size === 2) {
@@ -188,15 +193,23 @@ export function gesture(el, handlers, opts = {}) {
         primaryDrag = null;
       } else if (pointers.size === 1) {
         primaryDrag = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
-        const now = nowMs();
-        if (now - lastTapAt < 300) {
-          lastTapAt = 0;
-          panX = 0;
-          panY = 0;
-          zoomScale = 1;
-          handlers.onReset?.();
-        } else {
-          lastTapAt = now;
+        dragMoved = false;
+        if (ev.pointerType !== "mouse") {
+          const now = nowMs();
+          if (
+            now - lastTapAt < 300 &&
+            Math.hypot(ev.clientX - lastTapX, ev.clientY - lastTapY) < 24
+          ) {
+            lastTapAt = 0;
+            panX = 0;
+            panY = 0;
+            zoomScale = 1;
+            handlers.onReset?.();
+          } else {
+            lastTapAt = now;
+            lastTapX = ev.clientX;
+            lastTapY = ev.clientY;
+          }
         }
       }
       el.setPointerCapture?.(ev.pointerId);
@@ -259,6 +272,7 @@ export function gesture(el, handlers, opts = {}) {
           primaryDrag.x = ev.clientX;
           primaryDrag.y = ev.clientY;
         } else if (Math.hypot(dx, dy) >= deadzone && (dx !== 0 || dy !== 0)) {
+          if (Math.hypot(dx, dy) > 4) dragMoved = true;
           primaryDrag.x = ev.clientX;
           primaryDrag.y = ev.clientY;
           applyPanDelta(dx, dy, ev.pointerId, "pan");
@@ -290,11 +304,27 @@ export function gesture(el, handlers, opts = {}) {
     { signal: sig },
   );
 
+  el.addEventListener(
+    "click",
+    (ev) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+    },
+    { capture: true, signal: sig },
+  );
+
   const onPointerEnd = (/** @type {PointerEvent} */ ev) => {
     if (!pointers.has(ev.pointerId)) return;
     pointers.delete(ev.pointerId);
     if (pointers.size < 2) lastPinchDist = 0;
-    if (primaryDrag?.pointerId === ev.pointerId) primaryDrag = null;
+    if (primaryDrag?.pointerId === ev.pointerId) {
+      if (dragMoved) suppressNextClick = true;
+      dragMoved = false;
+      primaryDrag = null;
+    }
     try {
       el.releasePointerCapture?.(ev.pointerId);
     } catch {

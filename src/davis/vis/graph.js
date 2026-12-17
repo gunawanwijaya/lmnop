@@ -8,6 +8,32 @@ import { ensureDavisCss, setToken, VIS_EVT } from "./_shared.js";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const INTERACTIVE_SEL = "button, a, input, select, textarea, [data-no-pan]";
 const SLOP_PX = 4;
+let markerSeq = 0;
+
+/** @param {readonly (readonly [number, number])[]} pts @param {"LR" | "TB"} dir */
+function smoothEdgePath(pts, dir) {
+  if (pts.length === 0) return "";
+  if (pts.length === 1) return `M${pts[0][0]},${pts[0][1]}`;
+  if (pts.length === 2) {
+    const [a, b] = pts;
+    const dx = (b[0] - a[0]) * 0.5;
+    const dy = (b[1] - a[1]) * 0.5;
+    return dir === "LR"
+      ? `M${a[0]},${a[1]} C${a[0] + dx},${a[1]} ${b[0] - dx},${b[1]} ${b[0]},${b[1]}`
+      : `M${a[0]},${a[1]} C${a[0]},${a[1] + dy} ${b[0]},${b[1] - dy} ${b[0]},${b[1]}`;
+  }
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const mx = (p0[0] + p1[0]) * 0.5;
+    const my = (p0[1] + p1[1]) * 0.5;
+    d += ` Q${p0[0]},${p0[1]} ${mx},${my}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` T${last[0]},${last[1]}`;
+  return d;
+}
 
 /** @param {import("./graph.d.ts").GraphInput} input @param {import("./graph.d.ts").GraphOptions} opts */
 function resolveLayout(input, opts) {
@@ -41,8 +67,24 @@ export function graph(input, opts = {}) {
   setToken(root, "data-davis", "chart", true);
   setToken(root, "data-davis", "graph", true);
 
+  const markerId = `davis-arr-${++markerSeq}`;
   const edgeSvg = doc.createElementNS(SVG_NS, "svg");
   edgeSvg.setAttribute("data-davis", "layer edges");
+  const defs = doc.createElementNS(SVG_NS, "defs");
+  const marker = doc.createElementNS(SVG_NS, "marker");
+  marker.setAttribute("id", markerId);
+  marker.setAttribute("viewBox", "0 0 8 8");
+  marker.setAttribute("refX", "7");
+  marker.setAttribute("refY", "4");
+  marker.setAttribute("markerWidth", "6");
+  marker.setAttribute("markerHeight", "6");
+  marker.setAttribute("orient", "auto");
+  const arrowPoly = doc.createElementNS(SVG_NS, "path");
+  arrowPoly.setAttribute("d", "M0,1 L7,4 L0,7 Z");
+  arrowPoly.setAttribute("fill", "var(--davis-edge, #64748b)");
+  marker.appendChild(arrowPoly);
+  defs.appendChild(marker);
+  edgeSvg.appendChild(defs);
   const edgeGroup = doc.createElementNS(SVG_NS, "g");
   edgeSvg.appendChild(edgeGroup);
 
@@ -52,6 +94,7 @@ export function graph(input, opts = {}) {
 
   const nodeLayer = doc.createElement("div");
   nodeLayer.setAttribute("data-davis", "layer nodes");
+  nodeLayer.style.transformOrigin = "0 0";
 
   root.append(edgeSvg, lodCanvas, nodeLayer);
 
@@ -76,24 +119,60 @@ export function graph(input, opts = {}) {
   let dirty = false;
   let disposed = false;
 
+  const dir = opts.direction === "TB" ? "TB" : "LR";
   const rebuildEdges = () => {
     while (edgeGroup.firstChild) edgeGroup.removeChild(edgeGroup.firstChild);
     for (let i = 0; i < layout.edges.length; i += 1) {
       const e = layout.edges[i];
+      const d = smoothEdgePath(e.points, dir);
+      const g = doc.createElementNS(SVG_NS, "g");
+      g.setAttribute("data-from", e.from);
+      g.setAttribute("data-to", e.to);
+
+      const halo = doc.createElementNS(SVG_NS, "path");
+      halo.setAttribute("d", d);
+      halo.setAttribute("fill", "none");
+      halo.setAttribute("stroke", "var(--davis-bg, #0b0f17)");
+      halo.setAttribute("stroke-width", "4.5");
+      halo.setAttribute("stroke-linecap", "round");
+
       const path = doc.createElementNS(SVG_NS, "path");
-      let d = "";
-      for (let j = 0; j < e.points.length; j += 1) {
-        const pt = e.points[j];
-        d += `${j === 0 ? "M" : "L"}${pt[0]},${pt[1]} `;
-      }
-      path.setAttribute("d", d.trim());
+      path.setAttribute("d", d);
       path.setAttribute("fill", "none");
       path.setAttribute("stroke", "var(--davis-edge, #64748b)");
       path.setAttribute("stroke-width", "1.5");
+      path.setAttribute("marker-end", `url(#${markerId})`);
       if (e.backEdge) path.setAttribute("stroke-dasharray", "4 3");
-      edgeGroup.appendChild(path);
+
+      g.appendChild(halo);
+      g.appendChild(path);
+      edgeGroup.appendChild(g);
     }
   };
+
+  /** @param {string | null} activeId */
+  const applyHoverFocus = (activeId) => {
+    for (let i = 0; i < edgeGroup.children.length; i += 1) {
+      const g = /** @type {SVGElement} */ (edgeGroup.children[i]);
+      const match =
+        !activeId ||
+        g.getAttribute("data-from") === activeId ||
+        g.getAttribute("data-to") === activeId;
+      g.style.opacity = match ? "1" : "0.18";
+    }
+  };
+
+  nodeLayer.addEventListener(
+    "pointerover",
+    (ev) => {
+      const id = /** @type {Element | null} */ (ev.target)
+        ?.closest?.('[data-davis~="node"]')
+        ?.getAttribute("data-node-id");
+      if (id) applyHoverFocus(id);
+    },
+    { signal: sig },
+  );
+  nodeLayer.addEventListener("pointerleave", () => applyHoverFocus(null), { signal: sig });
 
   const paint = () => {
     dirty = false;

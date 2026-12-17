@@ -1,8 +1,8 @@
 // @ts-check
 
 /**
- * Cyclic-safe Sugiyama-lite DAG & FSA layout solver with greedy feedback-arc cycle breaking
- * and an O(1) spatial HitGrid for pointer hit-testing.
+ * Cyclic-safe Sugiyama-lite DAG & FSA layout solver with dummy-node lane routing,
+ * barycenter crossing reduction, distributed fan-out/fan-in ports, and an O(1) spatial HitGrid.
  * @param {{ readonly nodes: readonly import("./topology.d.ts").TopologyNodeInput[], readonly edges: readonly import("./topology.d.ts").TopologyEdgeInput[] }} input
  * @param {import("./topology.d.ts").TopologyOptions} [opts]
  * @returns {import("./topology.d.ts").TopologyLayout}
@@ -17,7 +17,7 @@ export function topology(input, opts = {}) {
   const rawNodes = input?.nodes ?? [];
   const rawEdges = input?.edges ?? [];
 
-  /** @type {Map<string, { id: string, width: number, height: number }>} */
+  /** @type {Map<string, { id: string, width: number, height: number, dummy?: boolean }>} */
   const nodeMap = new Map();
   for (let i = 0; i < rawNodes.length; i += 1) {
     const n = rawNodes[i];
@@ -62,11 +62,8 @@ export function topology(input, opts = {}) {
     for (let i = 0; i < nexts.length; i += 1) {
       const v = nexts[i];
       const st = color.get(v) ?? 0;
-      if (st === 1) {
-        backEdgePairs.add(`${u}\0${v}`);
-      } else if (st === 0) {
-        dfs(v);
-      }
+      if (st === 1) backEdgePairs.add(`${u}\0${v}`);
+      else if (st === 0) dfs(v);
     }
     color.set(u, 2);
   };
@@ -123,7 +120,7 @@ export function topology(input, opts = {}) {
     if (!rankOf.has(id)) rankOf.set(id, 0);
   }
 
-  // 3. Group by rank & assign finite coordinates
+  // 3. Insert virtual dummy nodes for multi-rank forward edges so paths route around pills
   /** @type {Map<number, string[]>} */
   const layers = new Map();
   let maxRank = 0;
@@ -137,10 +134,100 @@ export function topology(input, opts = {}) {
     list.push(id);
   }
 
+  /** @type {Map<string, string[]>} */
+  const layerPrev = new Map();
+  /** @type {Map<string, string[]>} */
+  const layerNext = new Map();
+  /** @param {string} u @param {string} v */
+  const linkLayer = (u, v) => {
+    let nxt = layerNext.get(u);
+    if (!nxt) {
+      nxt = [];
+      layerNext.set(u, nxt);
+    }
+    nxt.push(v);
+    let prv = layerPrev.get(v);
+    if (!prv) {
+      prv = [];
+      layerPrev.set(v, prv);
+    }
+    prv.push(u);
+  };
+
+  /** @type {Map<number, string[]>} */
+  const edgeDummies = new Map();
+  let dummySeq = 0;
+  for (let i = 0; i < edges.length; i += 1) {
+    const e = edges[i];
+    if (e.selfLoop || e.backEdge) continue;
+    const rA = rankOf.get(e.from) ?? 0;
+    const rB = rankOf.get(e.to) ?? 0;
+    if (rB - rA <= 1) {
+      linkLayer(e.from, e.to);
+      continue;
+    }
+    /** @type {string[]} */
+    const chain = [];
+    let prevId = e.from;
+    for (let r = rA + 1; r < rB; r += 1) {
+      const dId = `\0d${dummySeq++}`;
+      nodeMap.set(dId, { id: dId, width: 0, height: 0, dummy: true });
+      rankOf.set(dId, r);
+      let list = layers.get(r);
+      if (!list) {
+        list = [];
+        layers.set(r, list);
+      }
+      list.push(dId);
+      linkLayer(prevId, dId);
+      chain.push(dId);
+      prevId = dId;
+    }
+    linkLayer(prevId, e.to);
+    edgeDummies.set(i, chain);
+  }
+
+  // 4. Two-pass barycenter crossing reduction (forward + backward sweep)
+  /** @param {number} r @param {Map<string, string[]>} neighborMap */
+  const sortLayerByBarycenter = (r, neighborMap) => {
+    const ids = layers.get(r);
+    if (!ids || ids.length <= 1) return;
+    const refIds = layers.get(neighborMap === layerPrev ? r - 1 : r + 1) ?? [];
+    /** @type {Map<string, number>} */
+    const refOrder = new Map();
+    for (let i = 0; i < refIds.length; i += 1) refOrder.set(refIds[i], i);
+    /** @type {Map<string, number>} */
+    const score = new Map();
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i];
+      const nbrs = neighborMap.get(id);
+      if (!nbrs || nbrs.length === 0) {
+        score.set(id, i);
+        continue;
+      }
+      let sum = 0;
+      let count = 0;
+      for (let j = 0; j < nbrs.length; j += 1) {
+        const pos = refOrder.get(nbrs[j]);
+        if (pos !== undefined) {
+          sum += pos;
+          count += 1;
+        }
+      }
+      score.set(id, count > 0 ? sum / count : i);
+    }
+    ids.sort((a, b) => (score.get(a) ?? 0) - (score.get(b) ?? 0));
+  };
+  for (let r = 1; r <= maxRank; r += 1) sortLayerByBarycenter(r, layerPrev);
+  for (let r = maxRank - 1; r >= 0; r -= 1) sortLayerByBarycenter(r, layerNext);
+
+  // 5. Assign finite coordinates (real nodes + dummy lane waypoints)
   /** @type {import("./topology.d.ts").PositionedNode[]} */
   const positioned = [];
   /** @type {Map<string, import("./topology.d.ts").PositionedNode>} */
   const posMap = new Map();
+  /** @type {Map<string, readonly [number, number]>} */
+  const dummyPos = new Map();
   let primaryCursor = 0;
   let maxW = 0;
   let maxH = 0;
@@ -148,11 +235,25 @@ export function topology(input, opts = {}) {
   for (let r = 0; r <= maxRank; r += 1) {
     const ids = layers.get(r) ?? [];
     let layerDepth = 0;
-    let crossCursor = 0;
     for (let o = 0; o < ids.length; o += 1) {
-      const meta = /** @type {{ id: string, width: number, height: number }} */ (
+      const meta = nodeMap.get(ids[o]);
+      if (meta && !meta.dummy) {
+        layerDepth = Math.max(layerDepth, dir === "LR" ? meta.width : meta.height);
+      }
+    }
+    let crossCursor = 0;
+    let realOrder = 0;
+    for (let o = 0; o < ids.length; o += 1) {
+      const meta = /** @type {{ id: string, width: number, height: number, dummy?: boolean }} */ (
         nodeMap.get(ids[o])
       );
+      if (meta.dummy) {
+        const wx = dir === "LR" ? primaryCursor + layerDepth * 0.5 : crossCursor;
+        const wy = dir === "LR" ? crossCursor : primaryCursor + layerDepth * 0.5;
+        dummyPos.set(meta.id, [wx, wy]);
+        crossCursor += Math.max(12, Math.round(nodeGap * 0.5));
+        continue;
+      }
       const x = dir === "LR" ? primaryCursor : crossCursor;
       const y = dir === "LR" ? crossCursor : primaryCursor;
       const p = {
@@ -162,21 +263,78 @@ export function topology(input, opts = {}) {
         width: meta.width,
         height: meta.height,
         rank: r,
-        order: o,
+        order: realOrder++,
       };
       positioned.push(p);
       posMap.set(meta.id, p);
       if (x + meta.width > maxW) maxW = x + meta.width;
       if (y + meta.height > maxH) maxH = y + meta.height;
       crossCursor += (dir === "LR" ? meta.height : meta.width) + nodeGap;
-      layerDepth = Math.max(layerDepth, dir === "LR" ? meta.width : meta.height);
     }
     primaryCursor += layerDepth + rankGap;
   }
 
-  // 4. Route edge polylines
+  // 6. Distribute fan-out & fan-in ports along node borders so arrowheads never stack
+  /** @type {Map<string, number[]>} */
+  const outByNode = new Map();
+  /** @type {Map<string, number[]>} */
+  const inByNode = new Map();
+  for (let i = 0; i < edges.length; i += 1) {
+    const e = edges[i];
+    if (e.selfLoop || e.backEdge) continue;
+    let ol = outByNode.get(e.from);
+    if (!ol) {
+      ol = [];
+      outByNode.set(e.from, ol);
+    }
+    ol.push(i);
+    let il = inByNode.get(e.to);
+    if (!il) {
+      il = [];
+      inByNode.set(e.to, il);
+    }
+    il.push(i);
+  }
+
+  /** @param {number} edgeIdx @param {boolean} isOut */
+  const crossTargetOf = (edgeIdx, isOut) => {
+    const chain = edgeDummies.get(edgeIdx);
+    if (chain && chain.length > 0) {
+      const pt = dummyPos.get(isOut ? chain[0] : chain[chain.length - 1]);
+      if (pt) return dir === "LR" ? pt[1] : pt[0];
+    }
+    const e = edges[edgeIdx];
+    const peer = posMap.get(isOut ? e.to : e.from);
+    if (!peer) return 0;
+    return dir === "LR" ? peer.y + peer.height * 0.5 : peer.x + peer.width * 0.5;
+  };
+
+  /** @type {Map<number, number>} */
+  const outOffset = new Map();
+  /** @type {Map<number, number>} */
+  const inOffset = new Map();
+  /** @param {Map<string, number[]>} groups @param {Map<number, number>} offsets @param {boolean} isOut */
+  const assignPorts = (groups, offsets, isOut) => {
+    for (const [nodeId, list] of groups.entries()) {
+      if (list.length <= 1) {
+        offsets.set(list[0], 0);
+        continue;
+      }
+      list.sort((a, b) => crossTargetOf(a, isOut) - crossTargetOf(b, isOut));
+      const n = posMap.get(nodeId);
+      const side = n ? (dir === "LR" ? n.height : n.width) : defH;
+      const span = Math.min(side * 0.6, (list.length - 1) * 8);
+      for (let k = 0; k < list.length; k += 1) {
+        offsets.set(list[k], -span * 0.5 + (span * k) / (list.length - 1));
+      }
+    }
+  };
+  assignPorts(outByNode, outOffset, true);
+  assignPorts(inByNode, inOffset, false);
+
+  // 7. Route edge polylines through distributed ports & dummy waypoints
   /** @type {import("./topology.d.ts").RoutedEdge[]} */
-  const routedEdges = edges.map((e) => {
+  const routedEdges = edges.map((e, i) => {
     const a = /** @type {import("./topology.d.ts").PositionedNode} */ (posMap.get(e.from));
     const b = /** @type {import("./topology.d.ts").PositionedNode} */ (posMap.get(e.to));
     if (e.selfLoop) {
@@ -191,25 +349,39 @@ export function topology(input, opts = {}) {
         ],
       };
     }
+    const oOff = outOffset.get(i) ?? 0;
+    const iOff = inOffset.get(i) ?? 0;
     const start =
       dir === "LR"
-        ? /** @type {const} */ ([a.x + a.width, a.y + a.height * 0.5])
-        : /** @type {const} */ ([a.x + a.width * 0.5, a.y + a.height]);
+        ? /** @type {const} */ ([a.x + a.width, a.y + a.height * 0.5 + oOff])
+        : /** @type {const} */ ([a.x + a.width * 0.5 + oOff, a.y + a.height]);
     const end =
       dir === "LR"
-        ? /** @type {const} */ ([b.x, b.y + b.height * 0.5])
-        : /** @type {const} */ ([b.x + b.width * 0.5, b.y]);
+        ? /** @type {const} */ ([b.x, b.y + b.height * 0.5 + iOff])
+        : /** @type {const} */ ([b.x + b.width * 0.5 + iOff, b.y]);
+
+    if (e.backEdge) {
+      const midX = (start[0] + end[0]) * 0.5;
+      return { ...e, points: [start, [midX, Math.min(start[1], end[1]) - 28], end] };
+    }
+
+    const chain = edgeDummies.get(i);
+    if (chain && chain.length > 0) {
+      /** @type {Array<readonly [number, number]>} */
+      const pts = [start];
+      for (let k = 0; k < chain.length; k += 1) {
+        const dp = dummyPos.get(chain[k]);
+        if (dp) pts.push(dp);
+      }
+      pts.push(end);
+      return { ...e, points: pts };
+    }
     const midX = (start[0] + end[0]) * 0.5;
     const midY = (start[1] + end[1]) * 0.5;
-    return {
-      ...e,
-      points: e.backEdge
-        ? [start, [midX, Math.min(start[1], end[1]) - 28], end]
-        : [start, [midX, midY], end],
-    };
+    return { ...e, points: [start, [midX, midY], end] };
   });
 
-  // 5. Build spatial HitGrid (O(1) cell lookup)
+  // 8. Build spatial HitGrid (O(1) cell lookup)
   const cellSize = Math.max(64, Math.round(Math.max(defW, defH)));
   /** @type {Map<string, import("./topology.d.ts").PositionedNode[]>} */
   const cells = new Map();

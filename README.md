@@ -526,7 +526,7 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/ssr` (`src/lmn/ssr.js`)               |  `8,053 B` |  `3,084 B` |  **`2,792 B`** |  `33,459 B` |   `<= 5,700 B` |
 | `lmnop/lmn/hints` (`src/lmn/hints.js`)       |  `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
 | `lmnop/op/scheduler` (`src/op/scheduler.js`) |  `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
-| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |  `6,697 B` |  `2,644 B` |  **`2,407 B`** |  `35,321 B` |   `<= 3,200 B` |
+| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |  `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |   `<= 3,200 B` |
 | `lmnop/layar` (`src/layar/layar.js`)         | `37,574 B` | `14,016 B` | **`12,560 B`** | `165,253 B` |  `<= 14,500 B` |
 | `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,801 B` | `12,195 B` | **`10,906 B`** | `141,932 B` |  `<= 20,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
