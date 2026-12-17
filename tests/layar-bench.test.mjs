@@ -14,7 +14,7 @@ import {
   readIntFlag,
   recordReport,
   withBrowser,
-} from "./_lib.test.mjs";
+} from "./_lib.mjs";
 
 const LAY_PANES = readIntFlag("panes", 1_000);
 const LAY_TICKS = readIntFlag("lay-ticks", 10);
@@ -329,7 +329,7 @@ test("layar (bench)", async (t) => {
       codeCols: ["Throughput", "Elapsed", "Detail"],
       rows: arRows,
       fragment: "bench-layar-ar.md",
-      syncTo: [{ file: "layar/README.md", plain: true }],
+      syncTo: [{ file: "docs/layar.md", plain: true }],
     });
   });
 
@@ -449,7 +449,7 @@ test("layar (bench)", async (t) => {
           rows,
           verdict,
           fragment: "bench-layar-lay.md",
-          syncTo: [{ file: "layar/README.md" }],
+          syncTo: [{ file: "docs/layar.md" }],
         });
       });
     });

@@ -25,7 +25,7 @@ import sseExt from "../extensions/davis/sse.js";
 import urlExt from "../extensions/layar/url.js";
 import { WM_THEMES } from "../extensions/layar/wm.js";
 import { op } from "../src/op/op.js";
-import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
+import { cdpModule, runCdpUnits, withBrowser } from "./_lib.mjs";
 
 /**
  * @param {{
@@ -261,6 +261,8 @@ function extBrowserUnit({ lay, lmn, wmTheme, wmKeys, carousel, carouselPane, cre
       assertEq(c.index, 1, "Circular ring auto-advanced after 420ms");
 
       c.setSlides([{ title: "Replaced" }]);
+      assertEq(c.index, 0);
+      c.setSlides([]);
       assertEq(c.index, 0);
       c.dispose();
       c.remove();
@@ -517,13 +519,41 @@ describe("extensions (unit + CDP)", () => {
     const rumAc = new AbortController();
     const rumIter = streamRum({
       sample: 50,
-      inspectTargets: [{ inspect: () => ({ frameP95Ms: 5.5 }) }],
+      inspectTargets: [{}, { inspect: () => ({ frameP95Ms: 5.5 }) }],
       signal: rumAc.signal,
     });
     const firstRum = await rumIter.next();
     rumAc.abort();
     await rumIter.return();
     assert.equal(firstRum.value?.metric, "frameP95Ms");
+
+    assert.equal(normalizePrometheus({}).length, 0);
+    assert.equal(normalizeLoki({}).length, 0);
+    assert.equal(normalizeTempo({}).length, 0);
+    assert.equal(normalizePyroscope({}).length, 0);
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const emptyRumIter = streamRum({
+      sample: 50,
+      inspectTargets: [],
+      signal: preAborted.signal,
+    });
+    const emptyFirst = await emptyRumIter.next();
+    assert.equal(emptyFirst.done, true);
+
+    const emptyAsync = async function* () {};
+    const preCsv = [];
+    for await (const row of csvExt(emptyAsync(), {
+      signal: preAborted.signal,
+      maxRecordBytes: 1024,
+    })) {
+      preCsv.push(row);
+    }
+    const preSse = [];
+    for await (const ev of sseExt(emptyAsync(), { signal: preAborted.signal })) preSse.push(ev);
+    assert.deepEqual(preCsv, []);
+    assert.deepEqual(preSse, []);
 
     assert.equal(WM_THEMES.gapped["--lay-sash-gap"], "6px");
     const scope = op.state(/** @type {Record<string, any>} */ ({}));
@@ -559,9 +589,7 @@ describe("extensions (unit + CDP)", () => {
       }),
     };
     await withBrowser(pages, async ({ openTab }) => {
-      const tab = await openTab("/ext.html", {
-        coverageInclude: /^\/extensions\/(layar|lmnop)\/.*\.js$/,
-      });
+      const tab = await openTab("/ext.html", { coverage: false });
       await runCdpUnits(t, tab, "/__cdp/ext.mjs", [
         ["positive: layar widgets & wmTheme/wmKeys presets", "layarWidgetsAndWmPresets"],
         [

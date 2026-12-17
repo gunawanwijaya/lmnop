@@ -7,6 +7,8 @@
 // ============================================================================
 
 const ESBUILD_VERSION = "0.28.2";
+const EXERT_VERSION = "0.5.1";
+const EXERT_REPO = "gunawanwijaya/exert";
 const KERNEL_EXTERNALS = [
   "lmn",
   "op",
@@ -33,7 +35,7 @@ function infoLog(...args) {
  * }} ExertErrorItem
  *
  * @typedef {{
- *   data: Record<string, unknown> | null,
+ *   data?: Record<string, unknown> | null,
  *   errors?: ExertErrorItem[],
  *   extensions: Record<string, unknown>,
  * }} ExertEnvelope
@@ -500,11 +502,35 @@ export function loadExertConfig() {
     });
 
   /** @type {ExertRuleRow[]} */
-  const rules = rows.filter((r) => r.kind === "rule");
+  const rules = rows
+    .filter((r) => r.kind === "gate" || r.kind === "rule")
+    .map((r) =>
+      r.kind === "rule"
+        ? r
+        : {
+            kind: "rule",
+            id: String(r.id).split(".")[0].toUpperCase(),
+            scope: String(r.id).split(".")[1] ?? "gate",
+            check: Array.isArray(r.cmd) && r.cmd[2] === "rule" ? String(r.cmd[3]) : String(r.id),
+            rule: String(r.desc ?? ""),
+          },
+    );
+  const bundlesFact = rows.find((r) => r.kind === "fact" && r.id === "cfg_bundles");
+  const covFact = rows.find((r) => r.kind === "fact" && r.id === "cfg_coverage");
   /** @type {ExertBundleRow[]} */
-  const bundles = rows.filter((r) => r.kind === "bundle");
+  const bundles = Array.isArray(bundlesFact?.default)
+    ? bundlesFact.default.map((/** @type {Record<string, unknown>} */ b) => ({
+        kind: "bundle",
+        ...b,
+      }))
+    : rows.filter((r) => r.kind === "bundle");
   /** @type {ExertCoverageRow[]} */
-  const coverage = rows.filter((r) => r.kind === "coverage");
+  const coverage = Array.isArray(covFact?.default)
+    ? covFact.default.map((/** @type {Record<string, unknown>} */ c) => ({
+        kind: "coverage",
+        ...c,
+      }))
+    : rows.filter((r) => r.kind === "coverage");
   return { rows, rules, bundles, coverage };
 }
 
@@ -676,7 +702,7 @@ async function stageCov() {
     .sort()
     .map((f) => `tests/${f}`);
 
-  runCapture(process.execPath, ["tests/_lib.test.mjs", "--clean"]);
+  runCapture(process.execPath, ["tests/_lib.mjs", "--clean"]);
   const covArgs = [
     "--test",
     "--experimental-test-coverage",
@@ -689,10 +715,10 @@ async function stageCov() {
   const res = runCapture(process.execPath, covArgs, {
     env: { ...process.env, CDP_COV_SUMMARY: "1", ...(quietStdout ? {} : { FORCE_COLOR: "1" }) },
   });
-  runCapture(process.execPath, ["tests/_lib.test.mjs", "--tee-node-cov"], {
+  runCapture(process.execPath, ["tests/_lib.mjs", "--tee-node-cov"], {
     input: `${res.stdout}\n${res.stderr}`,
   });
-  runCapture(process.execPath, ["tests/_lib.test.mjs", "--report"]);
+  runCapture(process.execPath, ["tests/_lib.mjs", "--report"]);
 
   return {
     ok: res.status === 0,
@@ -713,11 +739,11 @@ async function stageBench() {
     .sort()
     .map((f) => `tests/${f}`);
 
-  runCapture(process.execPath, ["tests/_lib.test.mjs", "--clean"]);
+  runCapture(process.execPath, ["tests/_lib.mjs", "--clean"]);
   const res = runCapture(process.execPath, ["--test", "--test-concurrency=1", ...files], {
     env: { ...process.env, BENCH_SUMMARY: "1" },
   });
-  runCapture(process.execPath, ["tests/_lib.test.mjs", "--report"]);
+  runCapture(process.execPath, ["tests/_lib.mjs", "--report"]);
 
   return {
     ok: res.status === 0,
@@ -887,15 +913,16 @@ export async function buildBundles(customOutDir) {
     fs.rmSync(stageDir, { recursive: true, force: true });
   }
 
-  for (const dir of ["src", "src/lmn", "src/op", "src/layar", "src/davis"]) {
-    if (!fs.existsSync(dir)) continue;
-    for (const f of fs
-      .readdirSync(dir)
-      .filter((x) => x.endsWith(".d.ts"))
-      .sort()) {
-      fs.copyFileSync(path.join(dir, f), path.join(outDir, f));
+  /** @param {string} dir */
+  const copyDtsTree = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) copyDtsTree(full);
+      else if (ent.name.endsWith(".d.ts")) fs.copyFileSync(full, path.join(outDir, ent.name));
     }
-  }
+  };
+  copyDtsTree(path.join(root, "src"));
 
   const assets = fs
     .readdirSync(outDir)
@@ -975,7 +1002,10 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
       "doc-definitions-lmnop.md",
       [
         "src/lmn/lmn.d.ts",
+        "src/lmn/resize.d.ts",
+        "src/lmn/template.d.ts",
         "src/op/op.d.ts",
+        "src/op/stream.d.ts",
         "src/lmn/ssr.d.ts",
         "src/lmn/hints.d.ts",
         "src/op/scheduler.d.ts",
@@ -995,6 +1025,92 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
         frag,
         renderMarkdownTable(["Symbol", "Kind", "Signature", "Description"], rows),
       );
+    }
+  }
+
+  // Regenerate unit-*.md audit tables from tests/*-unit.test.mjs
+  {
+    const testDir = path.resolve(root, "tests");
+    const nodeTestRe = /await\s+t\.test\(\s*["`]([^"`\n]+)["`]/g;
+    const cdpUnitRe =
+      /\[\s*["`]((?:positive|negative|edge)[^"`\n]+)["`]\s*,\s*["`][a-zA-Z0-9_]+["`]\s*,?\s*\]/g;
+    /** @param {string} name */
+    const categorize = (name) => {
+      const lower = name.toLowerCase();
+      /** @type {string[]} */
+      const tags = [];
+      if (
+        /negative|error|guard|invalid|unsafe|__proto__|missing|throw|reject|bad|abort|timeout|breaker/.test(
+          lower,
+        )
+      ) {
+        tags.push("Negative / Guard");
+      }
+      if (
+        /edge|race|storm|fuzz|cycle|cap|quota|stall|hwm|compaction|evict|flush|limit|preempt/.test(
+          lower,
+        )
+      ) {
+        tags.push("Edge / Race / Scale");
+      }
+      return tags.length ? tags.join(", ") : "Positive";
+    };
+    /** @type {Record<string, Array<Record<string, string>>>} */
+    const buckets = {
+      "unit-lmnop-op.md": [],
+      "unit-lmnop-ssr.md": [],
+      "unit-lmnop-lmn.md": [],
+      "unit-lmnop-runtime.md": [],
+      "unit-layar-ar.md": [],
+      "unit-layar-lay.md": [],
+      "unit-davis-da.md": [],
+      "unit-davis-vis.md": [],
+    };
+    for (const [domain, nodeSub, cdpSub] of [
+      ["lmnop", "op", "lmn"],
+      ["layar", "ar", "lay"],
+      ["davis", "da", "vis"],
+    ]) {
+      const full = path.resolve(testDir, `${domain}-unit.test.mjs`);
+      if (!fs.existsSync(full)) continue;
+      const content = fs.readFileSync(full, "utf8");
+      for (const m of content.matchAll(nodeTestRe)) {
+        const name = m[1].trim();
+        if (/\((Node|CDP)\)$/.test(name)) continue;
+        const key =
+          domain === "lmnop" && /\bssr\b/i.test(name)
+            ? "unit-lmnop-ssr.md"
+            : `unit-${domain}-${nodeSub}.md`;
+        buckets[key].push({ Runtime: "Node", Category: categorize(name), "Verified Case": name });
+      }
+      const cdpSlice =
+        domain === "lmnop" && content.includes('"/__cdp/runtime.mjs"')
+          ? content.slice(0, content.indexOf('"/__cdp/runtime.mjs"'))
+          : content;
+      for (const m of cdpSlice.matchAll(cdpUnitRe)) {
+        buckets[`unit-${domain}-${cdpSub}.md`].push({
+          Runtime: "CDP",
+          Category: categorize(m[1].trim()),
+          "Verified Case": m[1].trim(),
+        });
+      }
+    }
+    const lmnopFull = path.resolve(testDir, "lmnop-unit.test.mjs");
+    if (fs.existsSync(lmnopFull)) {
+      const raw = fs.readFileSync(lmnopFull, "utf8");
+      const rIdx = raw.indexOf('"/__cdp/runtime.mjs"');
+      if (rIdx !== -1) {
+        for (const m of raw.slice(rIdx).matchAll(cdpUnitRe)) {
+          buckets["unit-lmnop-runtime.md"].push({
+            Runtime: "CDP",
+            Category: categorize(m[1].trim()),
+            "Verified Case": m[1].trim(),
+          });
+        }
+      }
+    }
+    for (const [frag, rows] of Object.entries(buckets)) {
+      writeFragment(frag, renderMarkdownTable(["Runtime", "Category", "Verified Case"], rows));
     }
   }
 
@@ -1034,7 +1150,12 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
       const expectedBlock = `<!-- ${markerName} -->\n${body}\n<!-- /${markerName} -->`;
       if (doc.content.includes(expectedBlock)) continue;
 
-      const isDeterministic = markerName.startsWith("doc-") || markerName === "bench-size.md";
+      const isDeterministic =
+        markerName.startsWith("doc-") ||
+        (markerName.startsWith("unit-") &&
+          markerName !== "unit-cover-cdp.md" &&
+          markerName !== "unit-cover-node.md") ||
+        markerName === "bench-size.md";
       if (!write && !isDeterministic) continue;
       if (!write) {
         throw new Error(
@@ -1063,8 +1184,8 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
   return { markersVerified: totalVerified, updatedDocs };
 }
 
-/** @param {boolean} [stagedOnly] */
-export async function verifyExertRules(stagedOnly = false) {
+/** @param {boolean} [stagedOnly] @param {string} [onlyCheck] */
+export async function verifyExertRules(stagedOnly = false, onlyCheck) {
   const { cp, fs, path, root } = await loadNodeDeps();
   const { rules } = loadExertConfig();
   const pkg = JSON.parse(fs.readFileSync(path.resolve(root, "package.json"), "utf8"));
@@ -1146,7 +1267,40 @@ export async function verifyExertRules(stagedOnly = false) {
       scan("extensions");
     },
     "size-budgets"() {},
-    "coverage-gates"() {},
+    "coverage-gates"() {
+      const { coverage } = loadExertConfig();
+      const nodeCfg = coverage.find((c) => c.runtime === "node");
+      const cdpMap = new Map(
+        coverage.filter((c) => c.runtime === "cdp" && c.file).map((c) => [String(c.file), c]),
+      );
+      const fragRoot = path.resolve(root, "node_modules/.cache/lmnop/fragments");
+      for (const [fragName, isNode] of /** @type {const} */ ([
+        ["unit-cover-node.md", true],
+        ["unit-cover-cdp.md", false],
+      ])) {
+        const fp = path.resolve(fragRoot, fragName);
+        if (!fs.existsSync(fp)) continue;
+        for (const line of fs.readFileSync(fp, "utf8").split("\n")) {
+          if (!line.startsWith("|") || line.includes("---")) continue;
+          const cells = line.split("|").map((c) => c.trim());
+          if (cells.length < 5) continue;
+          const fileKey = cells[1].replace(/[`*]/g, "").trim();
+          const lPct = Number.parseFloat(cells[2].replace(/[*%]/g, ""));
+          const bPct = Number.parseFloat(cells[3].replace(/[*%]/g, ""));
+          const fPct = Number.parseFloat(cells[4].replace(/[*%]/g, ""));
+          if (Number.isNaN(lPct) || Number.isNaN(bPct) || Number.isNaN(fPct)) continue;
+          const rule = isNode ? nodeCfg : cdpMap.get(fileKey);
+          const minL = rule?.lines ?? 100;
+          const minF = rule?.funcs ?? 100;
+          const minB = rule?.branches ?? (isNode ? 95 : fileKey.startsWith("all ") ? 93 : 90);
+          if (lPct < minL || fPct < minF || bPct < minB) {
+            throw new Error(
+              `[X04] ${fragName} "${fileKey}" below gate (lines=${lPct}%/${minL}%, funcs=${fPct}%/${minF}%, branches=${bPct}%/${minB}%).`,
+            );
+          }
+        }
+      }
+    },
     "lf-and-types"() {
       const gitDir = path.resolve(root, ".git");
       if (!fs.existsSync(gitDir)) return;
@@ -1178,7 +1332,13 @@ export async function verifyExertRules(stagedOnly = false) {
 
   /** @type {string[]} */
   const checked = [];
-  for (const r of rules) {
+  const targetRules = onlyCheck
+    ? rules.filter((r) => r.check === onlyCheck || r.id === onlyCheck)
+    : rules;
+  if (onlyCheck && targetRules.length === 0) {
+    throw new Error(`Unknown rule check "${onlyCheck}"`);
+  }
+  for (const r of targetRules) {
     const fn = handlers[r.check];
     if (!fn) throw new Error(`Unknown rule check handler "${r.check}" for ${r.id}`);
     await fn();
@@ -1361,7 +1521,8 @@ export async function executeStages(stages, opts = {}) {
           requireAllBenchmarks: Boolean(opts.strict),
         });
       } else if (stage === "verify") {
-        data.verify = await verifyExertRules(false);
+        const exertBin = await ensureExert();
+        data.verify = { ...(await verifyExertRules(false)), exertBin };
       } else if (stage === "actions") {
         const r = await checkActions(Boolean(opts.write));
         data.actions = r.data;
@@ -1396,8 +1557,7 @@ export async function executeStages(stages, opts = {}) {
       : "node";
 
   return {
-    data,
-    ...(errors.length > 0 ? { errors } : {}),
+    ...(errors.length > 0 ? { errors } : { data }),
     extensions: {
       stages,
       ok: errors.length === 0,
@@ -1728,6 +1888,138 @@ async function runHooksSubcommand(/** @type {string[]} */ args) {
   return verifyExertRules(false);
 }
 
+/**
+ * Auto-download and cache the native Rust `exert` binary + `admin.min.html` UI
+ * into `node_modules/.cache/lmnop/bin/` (mirrors `ensureEsbuild()`).
+ */
+export async function ensureExert() {
+  const { cp, fs, path, cacheRoot } = syncNodeBuiltins();
+  const binDir = path.join(cacheRoot, "bin");
+  const isWin = process.platform === "win32";
+  const binPath =
+    process.env.EXERT_BINARY_PATH && fs.existsSync(process.env.EXERT_BINARY_PATH)
+      ? process.env.EXERT_BINARY_PATH
+      : path.join(binDir, `exert-${EXERT_VERSION}${isWin ? ".exe" : ""}`);
+  const uiPath =
+    process.env.EXERT_UI_FILE && fs.existsSync(process.env.EXERT_UI_FILE)
+      ? process.env.EXERT_UI_FILE
+      : path.join(binDir, `admin-${EXERT_VERSION}.min.html`);
+
+  const hasBin = fs.existsSync(binPath);
+  const hasUi = fs.existsSync(uiPath);
+  if (hasBin && hasUi) return { binPath, uiPath };
+
+  fs.mkdirSync(binDir, { recursive: true });
+  const relUrl = `https://api.github.com/repos/${EXERT_REPO}/releases/tags/v${EXERT_VERSION}`;
+  const relRes = await fetch(relUrl, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "lmnop-exert" },
+  });
+  if (!relRes.ok) {
+    throw new Error(
+      `[exert:bin] Failed to query release v${EXERT_VERSION} (HTTP ${relRes.status})`,
+    );
+  }
+  const rel = /** @type {{ assets?: Array<{ name: string, browser_download_url: string }> }} */ (
+    await relRes.json()
+  );
+  const assets = rel.assets ?? [];
+
+  if (!hasBin) {
+    const platRe =
+      process.platform === "linux"
+        ? /linux/i
+        : process.platform === "darwin"
+          ? /darwin|macos|apple/i
+          : /win/i;
+    const archRe = process.arch === "arm64" ? /arm64|aarch64/i : /x64|x86_64|amd64/i;
+    const binAsset = assets.find(
+      (a) =>
+        /^exert/i.test(a.name) &&
+        platRe.test(a.name) &&
+        archRe.test(a.name) &&
+        !/.(?:sha256|sig|wasm|html|txt|json|d.ts)$/i.test(a.name),
+    );
+    if (!binAsset) {
+      throw new Error(
+        `[exert:bin] No release asset for ${process.platform}-${process.arch} in [${assets.map((a) => a.name).join(", ")}]`,
+      );
+    }
+    infoLog(`[exert:bin] downloading ${binAsset.name} -> ${binPath}`);
+    const dl = await fetch(binAsset.browser_download_url, {
+      headers: { "User-Agent": "lmnop-exert" },
+    });
+    if (!dl.ok)
+      throw new Error(`[exert:bin] Download failed for ${binAsset.name} (HTTP ${dl.status})`);
+    const bytes = new Uint8Array(await dl.arrayBuffer());
+    const tmpPath = `${binPath}.tmp.${process.pid}`;
+
+    if (/.(?:tar.gz|tgz)$/i.test(binAsset.name)) {
+      const tgzPath = `${tmpPath}.tgz`;
+      const extractDir = `${tmpPath}.dir`;
+      fs.writeFileSync(tgzPath, bytes);
+      fs.mkdirSync(extractDir, { recursive: true });
+      try {
+        cp.execFileSync("tar", ["-xzf", tgzPath, "-C", extractDir], {
+          stdio: quietStdout ? "pipe" : "inherit",
+        });
+        /** @param {string} dir @returns {string | null} */
+        const findBin = (dir) => {
+          for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) {
+              const hit = findBin(full);
+              if (hit) return hit;
+            } else if (ent.name === (isWin ? "exert.exe" : "exert")) {
+              return full;
+            }
+          }
+          return null;
+        };
+        const extracted = findBin(extractDir);
+        if (!extracted)
+          throw new Error(`[exert:bin] Could not locate exert binary inside ${binAsset.name}`);
+        fs.copyFileSync(extracted, tmpPath);
+      } finally {
+        fs.rmSync(tgzPath, { force: true });
+        fs.rmSync(extractDir, { recursive: true, force: true });
+      }
+    } else {
+      fs.writeFileSync(tmpPath, bytes);
+    }
+    if (!isWin) fs.chmodSync(tmpPath, 0o755);
+    fs.renameSync(tmpPath, binPath);
+  }
+
+  if (!hasUi) {
+    const uiAsset = assets.find((a) => /admin.min.html$/i.test(a.name));
+    if (uiAsset) {
+      infoLog(`[exert:bin] downloading ${uiAsset.name} -> ${uiPath}`);
+      const dl = await fetch(uiAsset.browser_download_url, {
+        headers: { "User-Agent": "lmnop-exert" },
+      });
+      if (dl.ok) {
+        const tmpUi = `${uiPath}.tmp.${process.pid}`;
+        fs.writeFileSync(tmpUi, new Uint8Array(await dl.arrayBuffer()));
+        fs.renameSync(tmpUi, uiPath);
+      }
+    }
+  }
+
+  return { binPath, uiPath: fs.existsSync(uiPath) ? uiPath : null };
+}
+
+/** @param {string[]} args */
+async function runExertBin(args) {
+  const { cp, root } = syncNodeBuiltins();
+  const { binPath, uiPath } = await ensureExert();
+  const res = cp.spawnSync(binPath, args, {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...process.env, ...(uiPath ? { EXERT_UI_FILE: uiPath } : {}) },
+  });
+  process.exitCode = res.status ?? 1;
+}
+
 async function runServe() {
   const { fsp, http, os, path, root } = await loadNodeDeps();
   const port = Number(process.env.PORT ?? 8080);
@@ -1751,6 +2043,10 @@ async function runServe() {
     res.setHeader("Cache-Control", "no-store");
     try {
       const rawPath = (req.url ?? "/").split("?")[0];
+      if (rawPath === "/") {
+        res.writeHead(302, { Location: "/examples/" }).end();
+        return;
+      }
       const rel = decodeURIComponent(rawPath).replace(/^\/+/, "");
       let filePath = path.resolve(root, rel || "examples/index.html");
       if (filePath !== root && !filePath.startsWith(`${root}${path.sep}`)) {
@@ -1823,7 +2119,44 @@ if (isDirectMain) {
   };
 
   if (cmd === "mcp") {
+    await runExertBin(["serve", "--stdio", ...rest]);
+  } else if (cmd === "mcp-local") {
     await runMcpServer();
+  } else if (cmd === "admin") {
+    await runExertBin(["serve", "--http", ...rest]);
+  } else if (cmd === "exert") {
+    await runExertBin(rest);
+  } else if (cmd === "rule") {
+    const checkName = rest.find((/** @type {string} */ a) => !a.startsWith("-"));
+    const t0 = performance.now();
+    try {
+      const res = await verifyExertRules(false, checkName);
+      finish({
+        data: res,
+        extensions: {
+          stages: [`rule:${checkName ?? "all"}`],
+          ok: true,
+          elapsedMs: Math.round(performance.now() - t0),
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const codeMatch = msg.match(/\[(X\d+)\]/);
+      finish({
+        errors: [
+          {
+            message: msg,
+            path: ["rule", checkName ?? "all"],
+            extensions: { code: codeMatch?.[1] ?? "E_RULE" },
+          },
+        ],
+        extensions: {
+          stages: [`rule:${checkName ?? "all"}`],
+          ok: false,
+          elapsedMs: Math.round(performance.now() - t0),
+        },
+      });
+    }
   } else if (cmd === "serve") {
     await runServe();
   } else if (cmd === "query") {

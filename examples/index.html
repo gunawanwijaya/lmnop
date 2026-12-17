@@ -74,6 +74,7 @@
     import { governPressure } from "../extensions/davis/rum.js";
     import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
     import urlSync from "../extensions/layar/url.js";
+    import { carouselPane } from "../extensions/lmnop/carousel.js";
     import { da } from "../src/davis/da/da.js";
     import { vis } from "../src/davis/vis/vis.js";
     import { ar } from "../src/layar/ar/ar.js";
@@ -290,6 +291,7 @@
             geoRadar: { index: 3 },
             mixAndGrid: { index: 4 },
             governor: { index: 5 },
+            extensions: { index: 6 },
           },
           // 2. Flat-DOM interactive binary split workbench (drag sashes, dock, pin, zoom, undo/redo)
           workbench: {
@@ -299,12 +301,14 @@
             geoRadar: { index: 3, split: "down", of: "corridor", ratio: 0.5, min: 190 },
             mixAndGrid: { index: 4, split: "down", of: "candles", ratio: 0.5, min: 190 },
             governor: { index: 5, split: "down", of: "gateway", ratio: 0.52, min: 190 },
+            extensions: { index: 6, split: "right", of: "governor", ratio: 0.5, min: 220 },
           },
           // 3. Executive triage view (surviving panes preserve state, DOM & active streams!)
           executive: {
             gateway: { index: 0, size: "300px", showTick: false },
             geoRadar: { index: 1, split: "right", of: "gateway", ratio: 0.28, min: 260 },
             corridor: { index: 2, split: "down", of: "geoRadar", ratio: 0.52, min: 190 },
+            extensions: { index: 3, split: "down", of: "gateway", ratio: 0.55, min: 180 },
           },
         },
         panes: {
@@ -762,6 +766,30 @@
               ]);
             },
           },
+
+          // PANE 7: Extensions catalog + live carouselPane() showcase
+          extensions: {
+            mount: /** @type {any} */ (carouselPane({ interval: 3200 })),
+            state: {
+              slides: [
+                {
+                  badge: "extensions/lmnop/carousel.js",
+                  title: "Carousel & Countdown Ring",
+                  subtitle: "Active: lmnop/carousel, layar/{chart-line,heartbeat-pill,url,wm}",
+                },
+                {
+                  badge: "extensions/davis/{csv,sse,geo}.js",
+                  title: "Streaming & Tile Extensions",
+                  subtitle: "CSV stream, SSE JSON, Mercator tiles & camera sync",
+                },
+                {
+                  badge: "extensions/davis/{lgtm,media,rum}.js",
+                  title: "Telemetry, Audio & RUM Governor",
+                  subtitle: "Prom/Loki/Tempo/Pyroscope + Web Audio EQ + closed-loop pressure",
+                },
+              ],
+            },
+          },
         },
       },
       {
@@ -940,7 +968,8 @@
           `[ar] pool=${pool.active}/${pool.limit} (q=${pool.queued}) | ` +
           `[da] plans=${daSnap.activePlans} · inflight=${daSnap.inflightPoints} | ` +
           `[vis] charts=${visSnap.interactive}/${visSnap.mounted} · pts=${visSnap.retainedPoints.toLocaleString()} (${(visSnap.memoryBytes / 1024).toFixed(1)} KiB) | ` +
-          `[scheduler] pressure=${lp.pressure} · frame=${lp.frameLastMs}ms (p95=${lp.frameP95Ms}ms)`,
+          `[scheduler] pressure=${lp.pressure} · frame=${lp.frameLastMs}ms (p95=${lp.frameP95Ms}ms) | ` +
+          `[ext] 11 modules (carousel, chart-line, heartbeat-pill, url, wm, csv, sse, geo, lgtm, media, rum)`,
       );
     };
     op.bind(updateSuiteHud);

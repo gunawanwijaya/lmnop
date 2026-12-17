@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import urlExt from "../extensions/layar/url.js";
 import { ar } from "../src/layar/ar/ar.js";
+import { findJunctions, snap, solve1d, solveJunction } from "../src/layar/ar/solver.js";
 import { op } from "../src/op/op.js";
-import { arHarness, cdpModule, runCdpUnits, sleep, withBrowser } from "./_lib.test.mjs";
+import { arHarness, cdpModule, runCdpUnits, sleep, withBrowser } from "./_lib.mjs";
 
 /** @param {typeof import("../src/layar/layar.js") & { lmn: typeof import("../src/lmn/lmn.js").lmn }} deps */
 function layBrowserUnit({ ar, lay, lmn }) {
@@ -1109,6 +1110,16 @@ function layBrowserUnit({ ar, lay, lmn }) {
       });
       manualOff();
       manualOff();
+      const gripStage = lay(
+        {
+          views: { v: { a: { index: 0 }, b: { index: 1, split: "right", of: "a" } } },
+          panes: { a: { mount: () => lmn("div") }, b: { mount: () => lmn("div") } },
+        },
+        { $scope: () => {} },
+        { sash: { grips: 1200 }, announce: true },
+      );
+      gripStage.kill("a", "announced-stop");
+      gripStage.dispose();
       styledStage.dispose();
       const postDisposeOff = styledStage.use(() => () => {});
       postDisposeOff();
@@ -2087,6 +2098,80 @@ test("layar (unit)", async (t) => {
         loop.pressure(0);
         assert.equal(ar.inspect().active, 0);
         assert.equal(ar.inspect().queued, 0);
+      },
+    );
+    await t.test(
+      "positive/edge: ar/solver 1D snap/collapse, T-junctions & non-shearing 4-way X-junctions",
+      () => {
+        const s1 = snap(204, [200, 400], { snapPx: 6 });
+        assert.equal(s1.pos, 200);
+        assert.equal(s1.snappedTo, 200);
+        const sAlt = snap(204, [200, 400], { snapPx: 6, altKey: true });
+        assert.equal(sAlt.pos, 204);
+        assert.equal(sAlt.snappedTo, null);
+        const sOff = snap(204, [200, 400], { snapPx: 0 });
+        assert.equal(sOff.pos, 204);
+        assert.equal(sOff.snappedTo, null);
+
+        const sash = {
+          id: "s1",
+          axis: /** @type {const} */ ("x"),
+          pos: 200,
+          start: 0,
+          end: 600,
+          minPos: 120,
+          maxPos: 500,
+          collapseThreshold: 30,
+        };
+        const rSnap = solve1d(sash, 46, { snapTargets: [250], snapPx: 6 });
+        assert.equal(rSnap.pos, 250);
+        assert.equal(rSnap.snappedTo, 250);
+        assert.equal(rSnap.collapsed, false);
+        const rCollapse = solve1d(sash, -120);
+        assert.equal(rCollapse.pos, 120);
+        assert.equal(rCollapse.collapsed, true);
+
+        const sashes = [
+          {
+            id: "xTop",
+            axis: /** @type {const} */ ("x"),
+            pos: 300,
+            start: 0,
+            end: 300,
+            minPos: 150,
+            maxPos: 450,
+          },
+          {
+            id: "xBot",
+            axis: /** @type {const} */ ("x"),
+            pos: 300.5,
+            start: 300,
+            end: 600,
+            minPos: 200,
+            maxPos: 340,
+          },
+          {
+            id: "yMid",
+            axis: /** @type {const} */ ("y"),
+            pos: 300,
+            start: 0,
+            end: 800,
+            minPos: 120,
+            maxPos: 480,
+          },
+        ];
+        const junctions = findJunctions(sashes, 1);
+        assert.equal(junctions.length, 1);
+        assert.equal(junctions[0].kind, "X");
+        assert.equal(junctions[0].xSashes.length, 2);
+        assert.equal(junctions[0].ySashes.length, 1);
+
+        const solved = solveJunction(junctions[0], 100, -50);
+        assert.equal(solved.dx, 39.5);
+        assert.equal(solved.dy, -50);
+        assert.equal(solved.positions.xTop, 339.5);
+        assert.equal(solved.positions.xBot, 340);
+        assert.equal(solved.positions.yMid, 250);
       },
     );
   });

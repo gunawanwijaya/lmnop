@@ -13,7 +13,7 @@ import {
   readIntFlag,
   recordReport,
   withBrowser,
-} from "./_lib.test.mjs";
+} from "./_lib.mjs";
 
 const BURST_ROWS = readIntFlag("burst", 25_000);
 const STREAM_ROWS = readIntFlag("stream", 100_000);

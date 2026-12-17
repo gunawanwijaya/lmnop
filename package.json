@@ -162,7 +162,9 @@
     "check": "node .exert.mjs check --json",
     "ci": "node .exert.mjs ci --json",
     "serve": "node .exert.mjs serve",
-    "mcp": "node .exert.mjs mcp"
+    "mcp": "node .exert.mjs mcp",
+    "admin": "node .exert.mjs admin",
+    "exert": "node .exert.mjs exert"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

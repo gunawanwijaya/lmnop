@@ -1,35 +1,25 @@
-{"kind":"rule","id":"X01","scope":"arch","check":"dag","rule":"Zero runtime dependencies in package.json, zero cross-imports between lay & ar or da & vis (except vis/graph.js -> da/topology.js), zero-DOM headless modules, and zero external imports in extensions/*/*.js."}
-{"kind":"rule","id":"X02","scope":"env","check":"no-node-builtins","rule":"Browser-safe src/**/*.js and extensions/**/*.js must not reference node:* builtins, process, or Buffer."}
-{"kind":"rule","id":"X03","scope":"size","check":"size-budgets","rule":"Minified+brotli bundles must stay within canonical byte budgets with external .map files and SHA256SUMS.txt under node_modules/.cache/lmnop/bundle/."}
-{"kind":"rule","id":"X04","scope":"quality","check":"coverage-gates","rule":"V8 test coverage across src/{lmn,op,layar,davis}/**/*.js must meet configured line, function, and branch gates across Node and Chromium CDP suites."}
-{"kind":"rule","id":"X05","scope":"eol","check":"lf-and-types","rule":"All git-tracked files must use LF line endings (no CRLF) and pass Biome + dual-tsconfig TypeScript checks (tsconfig.json & tsconfig.headless.json)."}
-{"kind":"rule","id":"X06","scope":"ci","check":"sha-actions","rule":"All external GitHub Actions must be pinned to 40-char commit SHAs matching remote latest stable SemVer tag."}
-{"kind":"rule","id":"X07","scope":"cache","check":"cache-clean","rule":"All ephemeral fragments, bundles, maps, and coverage outputs must live under node_modules/.cache/lmnop/."}
-{"kind":"rule","id":"X08","scope":"docs","check":"doc-markers","rule":"README.md, QUALITY.md, docs/layar.md, and docs/davis.md must maintain 1:1 named marker parity with node_modules/.cache/lmnop/fragments/*.md."}
-{"kind":"bundle","name":"lmnop","spec":"lmnop","entry":"src/lmnop.js","out":"lmnop.min.js","budget":18500}
-{"kind":"bundle","name":"lmn","spec":"lmnop/lmn","entry":"src/lmn/lmn.js","out":"lmn.min.js","budget":6600}
-{"kind":"bundle","name":"op","spec":"lmnop/op","entry":"src/op/op.js","out":"op.min.js","budget":5700}
-{"kind":"bundle","name":"ssr","spec":"lmnop/ssr","entry":"src/lmn/ssr.js","out":"ssr.min.js","budget":5700}
-{"kind":"bundle","name":"hints","spec":"lmnop/lmn/hints","entry":"src/lmn/hints.js","out":"hints.min.js","budget":1800}
-{"kind":"bundle","name":"scheduler","spec":"lmnop/op/scheduler","entry":"src/op/scheduler.js","out":"scheduler.min.js","budget":2800}
-{"kind":"bundle","name":"gesture","spec":"lmnop/lmn/gesture","entry":"src/lmn/gesture.js","out":"gesture.min.js","budget":3200}
-{"kind":"bundle","name":"layar","spec":"lmnop/layar","entry":"src/layar/layar.js","out":"layar.min.js","sibling":true,"budget":14500}
-{"kind":"bundle","name":"lay","spec":"lmnop/layar/lay","entry":"src/layar/lay/lay.js","out":"lay.min.js","sibling":true,"budget":20000}
-{"kind":"bundle","name":"ar","spec":"lmnop/layar/ar","entry":"src/layar/ar/ar.js","out":"ar.min.js","sibling":true,"budget":6900}
-{"kind":"bundle","name":"davis","spec":"lmnop/davis","entry":"src/davis/davis.js","out":"davis.min.js","sibling":true,"budget":114000}
-{"kind":"bundle","name":"da","spec":"lmnop/davis/da","entry":"src/davis/da/da.js","out":"da.min.js","sibling":true,"budget":54000}
-{"kind":"bundle","name":"vis","spec":"lmnop/davis/vis","entry":"src/davis/vis/vis.js","out":"vis.min.js","sibling":true,"budget":66000}
-{"kind":"bundle","name":"layar-css","spec":"layar.css","entry":"src/layar/layar.css","out":"layar.min.css","budget":2500}
-{"kind":"bundle","name":"davis-css","spec":"davis.css","entry":"src/davis/davis.css","out":"davis.min.css","budget":2000}
-{"kind":"coverage","runtime":"node","include":["src/_shared.js","src/op/op.js","src/lmn/ssr.js","src/layar/ar/ar.js","src/davis/da/da.js","src/davis/da/col.js","src/davis/da/expr.js","src/davis/da/ops.js"],"lines":100,"funcs":100,"branches":95}
-{"kind":"coverage","runtime":"cdp","file":"src/lmn/lmn.js","lines":100,"funcs":100,"branches":92}
-{"kind":"coverage","runtime":"cdp","file":"src/lmn/hints.js","lines":100,"funcs":100,"branches":90}
-{"kind":"coverage","runtime":"cdp","file":"src/op/scheduler.js","lines":100,"funcs":100,"branches":94}
-{"kind":"coverage","runtime":"cdp","file":"src/lmn/gesture.js","lines":100,"funcs":100,"branches":95}
-{"kind":"coverage","runtime":"cdp","file":"src/layar/lay/lay.js","lines":100,"funcs":100,"branches":91}
-{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/vis.js","lines":100,"funcs":100,"branches":95}
-{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/geo.js","lines":100,"funcs":100,"branches":97}
-{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/gov.js","lines":100,"funcs":100,"branches":90}
-{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/part.js","lines":100,"funcs":100,"branches":96}
-{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/store.js","lines":100,"funcs":100,"branches":95}
-{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/xy.js","lines":100,"funcs":100,"branches":92}
+{"kind":"meta","root":"."}
+{"kind":"fact","id":"cfg_bundles","default":[{"name":"lmnop","spec":"lmnop","entry":"src/lmnop.js","out":"lmnop.min.js","budget":18500},{"name":"lmn","spec":"lmnop/lmn","entry":"src/lmn/lmn.js","out":"lmn.min.js","budget":6600},{"name":"op","spec":"lmnop/op","entry":"src/op/op.js","out":"op.min.js","budget":5700},{"name":"ssr","spec":"lmnop/ssr","entry":"src/lmn/ssr.js","out":"ssr.min.js","budget":5700},{"name":"hints","spec":"lmnop/lmn/hints","entry":"src/lmn/hints.js","out":"hints.min.js","budget":1800},{"name":"scheduler","spec":"lmnop/op/scheduler","entry":"src/op/scheduler.js","out":"scheduler.min.js","budget":2800},{"name":"gesture","spec":"lmnop/lmn/gesture","entry":"src/lmn/gesture.js","out":"gesture.min.js","budget":3200},{"name":"layar","spec":"lmnop/layar","entry":"src/layar/layar.js","out":"layar.min.js","sibling":true,"budget":14500},{"name":"lay","spec":"lmnop/layar/lay","entry":"src/layar/lay/lay.js","out":"lay.min.js","sibling":true,"budget":20000},{"name":"ar","spec":"lmnop/layar/ar","entry":"src/layar/ar/ar.js","out":"ar.min.js","sibling":true,"budget":6900},{"name":"davis","spec":"lmnop/davis","entry":"src/davis/davis.js","out":"davis.min.js","sibling":true,"budget":114000},{"name":"da","spec":"lmnop/davis/da","entry":"src/davis/da/da.js","out":"da.min.js","sibling":true,"budget":54000},{"name":"vis","spec":"lmnop/davis/vis","entry":"src/davis/vis/vis.js","out":"vis.min.js","sibling":true,"budget":66000},{"name":"layar-css","spec":"layar.css","entry":"src/layar/layar.css","out":"layar.min.css","budget":2500},{"name":"davis-css","spec":"davis.css","entry":"src/davis/davis.css","out":"davis.min.css","budget":2000}],"desc":"Minified+Brotli bundle size budgets for lmnop, layar, davis, and CSS"}
+{"kind":"fact","id":"cfg_coverage","default":[{"runtime":"node","include":["src/_shared.js","src/op/op.js","src/lmn/ssr.js","src/layar/ar/ar.js","src/davis/da/da.js","src/davis/da/col.js","src/davis/da/expr.js","src/davis/da/ops.js"],"lines":100,"funcs":100,"branches":95},{"runtime":"cdp","file":"src/lmn/lmn.js","lines":100,"funcs":100,"branches":92},{"runtime":"cdp","file":"src/lmn/hints.js","lines":100,"funcs":100,"branches":90},{"runtime":"cdp","file":"src/op/scheduler.js","lines":100,"funcs":100,"branches":94},{"runtime":"cdp","file":"src/lmn/gesture.js","lines":100,"funcs":100,"branches":95},{"runtime":"cdp","file":"src/layar/lay/lay.js","lines":100,"funcs":100,"branches":91},{"runtime":"cdp","file":"src/davis/vis/vis.js","lines":100,"funcs":100,"branches":95},{"runtime":"cdp","file":"src/davis/vis/geo.js","lines":100,"funcs":100,"branches":97},{"runtime":"cdp","file":"src/davis/vis/gov.js","lines":100,"funcs":100,"branches":90},{"runtime":"cdp","file":"src/davis/vis/part.js","lines":100,"funcs":100,"branches":96},{"runtime":"cdp","file":"src/davis/vis/store.js","lines":100,"funcs":100,"branches":95},{"runtime":"cdp","file":"src/davis/vis/xy.js","lines":100,"funcs":100,"branches":92},{"runtime":"cdp","file":"src/davis/vis/cursor.js","lines":100,"funcs":100,"branches":95}],"desc":"Minimum V8 line, function, and branch coverage gates (Node and Chromium CDP)"}
+{"kind":"tool","id":"t.lint","cmd":["node",".exert.mjs","lint","--json"],"desc":"Run Biome lint and formatting check"}
+{"kind":"tool","id":"t.typecheck","cmd":["node",".exert.mjs","typecheck","--json"],"desc":"Run dual-tsconfig TypeScript checks (tsconfig.json & tsconfig.headless.json)"}
+{"kind":"tool","id":"t.cov","cmd":["node",".exert.mjs","cov","--json"],"desc":"Run Node + Chromium CDP unit tests with V8 coverage gates"}
+{"kind":"tool","id":"t.size","cmd":["node",".exert.mjs","size","--json"],"desc":"Build minified bundles, source maps, SHA256SUMS, and enforce Brotli budgets"}
+{"kind":"tool","id":"t.sync","cmd":["node",".exert.mjs","sync","--write","--json"],"desc":"Sync living documentation markers across README.md, QUALITY.md, and docs/*.md"}
+{"kind":"tool","id":"t.bench","cmd":["node",".exert.mjs","bench","--json"],"desc":"Run Node and Chromium CDP benchmarks"}
+{"kind":"tool","id":"t.actions","cmd":["node",".exert.mjs","actions","--json"],"desc":"Verify external GitHub Actions are pinned to 40-char SemVer commit SHAs"}
+{"kind":"gate","id":"x01.dag","cmd":["node",".exert.mjs","rule","dag","--json"],"desc":"Zero runtime dependencies in package.json, zero cross-imports between lay & ar or da & vis (except vis/graph.js -> da/topology.js), zero-DOM headless modules, and zero external imports in extensions/*/*.js."}
+{"kind":"gate","id":"x02.no_node_builtins","cmd":["node",".exert.mjs","rule","no-node-builtins","--json"],"desc":"Browser-safe src/**/*.js and extensions/**/*.js must not reference node:* builtins, process, or Buffer."}
+{"kind":"gate","id":"x03.size_budgets","cmd":["node",".exert.mjs","rule","size-budgets","--json"],"desc":"Minified+brotli bundles must stay within canonical byte budgets with external .map files and SHA256SUMS.txt under node_modules/.cache/lmnop/bundle/."}
+{"kind":"gate","id":"x04.coverage_gates","cmd":["node",".exert.mjs","rule","coverage-gates","--json"],"desc":"V8 test coverage across src/{lmn,op,layar,davis}/**/*.js must meet configured line, function, and branch gates across Node and Chromium CDP suites."}
+{"kind":"gate","id":"x05.lf_and_types","cmd":["node",".exert.mjs","rule","lf-and-types","--json"],"desc":"All git-tracked files must use LF line endings (no CRLF) and pass Biome + dual-tsconfig TypeScript checks (tsconfig.json & tsconfig.headless.json)."}
+{"kind":"gate","id":"x06.sha_actions","cmd":["node",".exert.mjs","rule","sha-actions","--json"],"desc":"All external GitHub Actions must be pinned to 40-char commit SHAs matching remote latest stable SemVer tag."}
+{"kind":"gate","id":"x07.cache_clean","cmd":["node",".exert.mjs","rule","cache-clean","--json"],"desc":"All ephemeral fragments, bundles, maps, and coverage outputs must live under node_modules/.cache/lmnop/."}
+{"kind":"gate","id":"x08.doc_markers","cmd":["node",".exert.mjs","rule","doc-markers","--json"],"desc":"README.md, QUALITY.md, docs/layar.md, and docs/davis.md must maintain 1:1 named marker parity with node_modules/.cache/lmnop/fragments/*.md."}
+{"kind":"edge","id":"edge.fast_verify","from":"dev","on":"fast_verify","to":"checked","gates":[]}
+{"kind":"edge","id":"edge.pre_commit","from":"dev","on":"pre_commit","to":"verified","gates":["x01.dag","x02.no_node_builtins","x05.lf_and_types","x07.cache_clean"]}
+{"kind":"acl","id":"role.admin","allow":["admin:*","mcp:*"]}
+{"kind":"acl","id":"role.agent","allow":["mcp:rpc","mcp:sse","mcp:session"]}
+{"kind":"acl","id":"role.viewer","allow":["admin:read"]}
+{"kind":"actor","id":"actor.maintainer","roles":["role.admin"],"kdf_env":"EXERT_ADMIN_KDF","enabled":false}
+{"kind":"actor","id":"actor.mcp_agent","roles":["role.agent"],"token_env":"EXERT_MCP_TOKEN_SHA256","enabled":false}

@@ -4,7 +4,7 @@ import { performance } from "node:perf_hooks";
 import test from "node:test";
 import { beginFragment } from "../.exert.mjs";
 import { da, OPEN_TAG } from "../src/davis/da/da.js";
-import { cdpModule, flushBenchTables, recordReport, sleep, withBrowser } from "./_lib.test.mjs";
+import { cdpModule, flushBenchTables, recordReport, sleep, withBrowser } from "./_lib.mjs";
 
 /** @param {{ da: typeof import("../src/davis/da/da.js").da, vis: any }} deps */
 function visBrowserStress({ da, vis }) {

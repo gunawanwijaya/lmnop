@@ -1,8 +1,13 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
+import { align } from "../src/davis/da/align.js";
 import { da, OPEN_TAG, QUOTA_TAG } from "../src/davis/da/da.js";
-import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
+import { decimate } from "../src/davis/da/decimate.js";
+import { ring } from "../src/davis/da/ring.js";
+import { topology } from "../src/davis/da/topology.js";
+import { cursor } from "../src/davis/vis/cursor.js";
+import { cdpModule, runCdpUnits, withBrowser } from "./_lib.mjs";
 
 /**
  * @param {{
@@ -56,6 +61,11 @@ function visBrowserUnit({ da, vis, lmn }) {
     });
     const sync = vis.cursor();
     {
+      const defCur = vis.cursor();
+      if (defCur.name !== "default") throw new Error("Expected default cursor name");
+      defCur.x = 0;
+      if (defCur.x !== 0) throw new Error("Expected finite 0 on cursor.x");
+
       const probeCur = vis.cursor("cdp-probe", {
         offsetPx: 10,
         touchOffsetPx: 48,
@@ -66,12 +76,17 @@ function visBrowserUnit({ da, vis, lmn }) {
       probeCur.subscribe(() => {}, { signal: deadAc.signal })();
       let seenX = /** @type {number | null} */ (null);
       const subAc = new AbortController();
+      const liveStopAc = new AbortController();
       const unsub = probeCur.subscribe(
         (/** @type {{ x: number | null }} */ s) => {
           seenX = s.x;
         },
         { signal: subAc.signal },
       );
+      const stopLive = probeCur.subscribe(() => {}, { signal: liveStopAc.signal });
+      liveStopAc.abort();
+      stopLive();
+
       probeCur.x = 42;
       probeCur.x = Number.NaN;
       probeCur.move({ x: 120, pointerType: "touch", sourceId: "c1" });
@@ -91,10 +106,36 @@ function visBrowserUnit({ da, vis, lmn }) {
       if (!placed || xh.hidden || tt.hidden || !xh.style.transform.includes("translate3d")) {
         throw new Error("vis.cursor render failed");
       }
-      probeCur.render(xh, null, { xPx: 50 });
+      const mousePlaced = probeCur.render(xh, tt, {
+        xPx: 64,
+        bounds: { width: 320, height: 240 },
+        pointerType: "mouse",
+      });
+      if (mousePlaced?.placement !== "bottom") {
+        throw new Error("vis.cursor mouse render failed");
+      }
+      probeCur.x = null;
+      probeCur.subscribe(() => {})();
+      if (probeCur.render(xh, null, { xPx: 50 }) !== null) {
+        throw new Error("vis.cursor render without tooltipEl should return null");
+      }
+      if (probeCur.render(xh, tt, { xPx: 50, bounds: { width: 320, height: 240 } }) === null) {
+        throw new Error("vis.cursor render with omitted pointerType should fall back");
+      }
+      if (probeCur.render(xh, tt, { xPx: Number.NaN }) !== null) {
+        throw new Error("vis.cursor NaN xPx should hide & return null");
+      }
       probeCur.render(xh, tt, { xPx: null });
       if (!xh.hidden || !tt.hidden) throw new Error("vis.cursor null hide failed");
+      if (probeCur.render(null, null, { xPx: null }) !== null) {
+        throw new Error("vis.cursor null elements hide should return null");
+      }
+      if (probeCur.render(null, tt, { xPx: 50 }) !== null) {
+        throw new Error("vis.cursor missing bounds should return null");
+      }
       probeCur.clear("c1");
+      probeCur.clear();
+      probeCur.place({ x: 10, y: 10, width: 40, height: 20, bounds: { width: 320, height: 240 } });
       subAc.abort();
       unsub();
     }
@@ -2968,9 +3009,31 @@ function visBrowserUnit({ da, vis, lmn }) {
           i === 0 ? [9.8, 20, 80, 50, 30, 90][c] : [10, Number.NaN, 40, 45, 60, Number.NaN][c],
       };
       xySvg(bearGeo);
+      const bullNoTheme = {
+        ...baseXy,
+        mode: "candle",
+        loX: 0,
+        hiX: 10,
+        theme: undefined,
+        scrub: { idx: 0, dataX: 5, dataY: 50 },
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) =>
+          i === 0 ? [5, 20, 30, 50, 80, 90][c] : [8, 20, 80, 50, 30, 90][c],
+      };
+      xySvg(bullNoTheme);
+      xySvg({
+        ...baseXy,
+        mode: "line",
+        loX: 0,
+        hiX: 10,
+        seriesCount: 2,
+        theme: undefined,
+        scrub: { idx: 0, dataX: 5, dataY: 20 },
+        valAt: (/** @type {number} */ c, /** @type {number} */ i) => (c === 0 ? i * 5 : 20 * c),
+      });
       if (c2d) {
         xyCvs(c2d, bearGeo);
-        xyCvs(c2d, { ...bearGeo, scrub: { idx: 1, dataX: -5, dataY: 40 } });
+        xyCvs(c2d, bullNoTheme);
+        xyCvs(c2d, { ...bearGeo, theme: undefined, scrub: { idx: 1, dataX: -5, dataY: 40 } });
       }
 
       // --- vis.js: windowed minimapDrag onMove (849-850) + onPan (869), non-windowed wheel zoom-in & full zoom-out reset (897-901), scrub compaction clamp (onScrubClamp), ResizeObserver width delta
@@ -3686,7 +3749,7 @@ function visBrowserUnit({ da, vis, lmn }) {
             while (performance.now() < deadline) {}
           },
         };
-        const cSecond = { ...cFirst, id: 980002, hovered: false, paint() {} };
+        const cSecond = { ...cFirst, id: 980002, hovered: false, estMs: () => 5, paint() {} };
         govMod.schedulePaint(cFirst);
         govMod.schedulePaint(cSecond);
         await raf();
@@ -5326,6 +5389,135 @@ test("davis (unit)", async (t) => {
         assert.equal(finalSnap.activePlans, 0, "Leaked activePlans in QUOTA_TAG");
         assert.equal(finalSnap.inflightChunks, 0, "Leaked inflightChunks in QUOTA_TAG");
         assert.equal(finalSnap.inflightPoints, 0, "Leaked inflightPoints in QUOTA_TAG");
+      },
+    );
+    await t.test(
+      "positive/edge: da/{ring,align,decimate,topology} & vis/cursor sync + mobile thumb clearance",
+      () => {
+        const r = ring(4, ["t", "rps"], { timeUnit: "ns" });
+        const base = 1_700_000_000_000_000_000n;
+        r.push(base, "10.5");
+        r.push(base + 500_000n, 20);
+        r.push(base + 200_000n, 999);
+        r.push(base + 1_000_000n, 30);
+        r.gap(base + 1_500_000n);
+        assert.equal(r.health, "gap");
+        r.push(base + 2_000_000n, 40);
+        assert.equal(r.length, 4);
+        assert.equal(r.health, "live");
+
+        const rf = r.toFrame();
+        assert.deepEqual(rf.shape, [2, 4]);
+        const x0 = rf.origins ? rf.origins[0] + rf.data[0] : rf.data[0];
+        const x3 = rf.origins ? rf.origins[0] + rf.data[3] : rf.data[3];
+        assert.ok(Math.abs(x3 - x0 - 1.5) < 1e-3);
+        assert.ok(Number.isNaN(rf.data[4 + 2]));
+        r.stale(base + 2_500_000n);
+        assert.equal(r.health, "stale");
+        r.clear();
+        assert.equal(r.length, 0);
+
+        const s1 = { name: "a", t: [1000, 3000], y: [10, 30] };
+        const s2 = { name: "b", t: [2000, 3000], y: [200, 300] };
+        const fNan = align([s1, s2], { fill: "nan", timeUnit: "ms" });
+        assert.deepEqual(fNan.shape, [3, 3]);
+        assert.deepEqual(fNan.cols, ["t", "a", "b"]);
+        assert.ok(Number.isNaN(fNan.data[3 + 1]));
+        assert.ok(Number.isNaN(fNan.data[6 + 0]));
+        const fPrev = align([s1, s2], { fill: "prev", timeUnit: "ms" });
+        const aAt2000 = (fPrev.origins?.[1] ?? 0) + fPrev.data[3 + 1];
+        assert.equal(aAt2000, 10);
+
+        const N = 4000;
+        const xs = new Float64Array(N);
+        const ys = new Float64Array(N);
+        for (let i = 0; i < N; i += 1) {
+          xs[i] = i;
+          ys[i] = Math.sin(i * 0.05);
+        }
+        ys[1234] = 9999;
+        ys[2500] = -8888;
+        ys[3000] = Number.NaN;
+        const dec = decimate(xs, ys, 100);
+        assert.ok(dec.length <= 400);
+        let hasPeak = false;
+        let hasTrough = false;
+        let hasGap = false;
+        for (let i = 0; i < dec.length; i += 1) {
+          if (dec.y[i] === 9999) hasPeak = true;
+          if (dec.y[i] === -8888) hasTrough = true;
+          if (Number.isNaN(dec.y[i])) hasGap = true;
+        }
+        assert.equal(hasPeak && hasTrough && hasGap, true);
+
+        const layout = topology({
+          nodes: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "island" }],
+          edges: [
+            { from: "a", to: "b" },
+            { from: "b", to: "c" },
+            { from: "c", to: "a" },
+            { from: "b", to: "b" },
+          ],
+        });
+        assert.equal(layout.nodes.length, 4);
+        assert.ok(layout.edges.some((e) => e.backEdge));
+        assert.ok(layout.edges.some((e) => e.selfLoop));
+        const n0 = layout.nodes[0];
+        assert.equal(layout.hitGrid.query(n0.x + 10, n0.y + 10)?.id, n0.id);
+        assert.equal(layout.hitGrid.query(-500, -500), null);
+
+        const bus = cursor("mobile", { offsetPx: 12, touchOffsetPx: 52, touchHeadroomPx: 64 });
+        /** @type {Array<number | null>} */
+        const seenA = [];
+        /** @type {Array<number | null>} */
+        const seenB = [];
+        const ac = new AbortController();
+        const unsubA = bus.subscribe((st) => seenA.push(st.x));
+        bus.subscribe((st) => seenB.push(st.x), { signal: ac.signal });
+        bus.move({ x: 1000, pointerType: "touch", sourceId: "c1" });
+        ac.abort();
+        bus.clear("c1");
+        assert.deepEqual(seenA, [1000, null]);
+        assert.deepEqual(seenB, [1000]);
+        unsubA();
+
+        const bounds = { width: 390, height: 240 };
+        const touchPos = bus.place({
+          x: 200,
+          y: 180,
+          width: 90,
+          height: 26,
+          bounds,
+          pointerType: "touch",
+        });
+        assert.equal(touchPos.y, 180 - 52 - 26);
+        assert.equal(touchPos.placement, "top");
+        const topTouch = bus.place({
+          x: 50,
+          y: 24,
+          width: 90,
+          height: 26,
+          bounds,
+          pointerType: "touch",
+        });
+        assert.equal(topTouch.y, 4);
+        assert.equal(topTouch.placement, "right");
+
+        const xh = /** @type {any} */ ({ hidden: true, style: { transform: "" } });
+        const tt = /** @type {any} */ ({ hidden: true, style: { transform: "" } });
+        assert.ok(
+          bus.render(xh, tt, {
+            xPx: 150.4,
+            yPx: 160,
+            tooltipWidth: 80,
+            tooltipHeight: 24,
+            bounds,
+            pointerType: "touch",
+          }),
+        );
+        assert.equal(xh.style.transform, "translate3d(150px, 0, 0)");
+        assert.equal(bus.render(xh, tt, { xPx: null }), null);
+        assert.equal(xh.hidden && tt.hidden, true);
       },
     );
   });

@@ -19,34 +19,35 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- unit-cover-node.md -->
 | File               |      Line % |   Branch % |     Funcs % | Uncovered Lines |
 | :----------------- | ----------: | ---------: | ----------: | :-------------- |
-| `da-col.js`        |     100.00% |     96.51% |     100.00% | —               |
-| `da-expr.js`       |     100.00% |     95.59% |     100.00% | —               |
-| `da-ops.js`        |     100.00% |     95.92% |     100.00% | —               |
+| `shared.js`        |     100.00% |    100.00% |     100.00% | —               |
+| `col.js`           |     100.00% |     96.51% |     100.00% | —               |
 | `da.js`            |     100.00% |     97.22% |     100.00% | —               |
+| `expr.js`          |     100.00% |     95.59% |     100.00% | —               |
+| `ops.js`           |     100.00% |     95.92% |     100.00% | —               |
 | `ar.js`            |     100.00% |     96.47% |     100.00% | —               |
-| `lmn.js`           |     100.00% |    100.00% |     100.00% | —               |
-| `op.js`            |     100.00% |     97.57% |     100.00% | —               |
 | `ssr.js`           |     100.00% |     96.75% |     100.00% | —               |
+| `op.js`            |     100.00% |     97.57% |     100.00% | —               |
 | **all node files** | **100.00%** | **96.39%** | **100.00%** | —               |
 <!-- /unit-cover-node.md -->
 
 ## 3. Browser V8 Coverage (CDP)
 
 <!-- unit-cover-cdp.md -->
-| File                     |      Line % |   Branch % |     Funcs % | Uncovered Lines |
-| :----------------------- | ----------: | ---------: | ----------: | :-------------- |
-| `davis/src/vis-geo.js`   |     100.00% |     97.52% |     100.00% | —               |
-| `davis/src/vis-gov.js`   |     100.00% |     91.67% |     100.00% | —               |
-| `davis/src/vis-part.js`  |     100.00% |     96.26% |     100.00% | —               |
-| `davis/src/vis-store.js` |     100.00% |     95.40% |     100.00% | —               |
-| `davis/src/vis-xy.js`    |     100.00% |     92.69% |     100.00% | —               |
-| `davis/src/vis.js`       |     100.00% |     95.09% |     100.00% | —               |
-| `layar/src/lay.js`       |     100.00% |     91.17% |     100.00% | —               |
-| `src/dom.js`             |     100.00% |     92.21% |     100.00% | —               |
-| `src/gesture.js`         |     100.00% |     96.15% |     100.00% | —               |
-| `src/hints.js`           |     100.00% |     90.63% |     100.00% | —               |
-| `src/loop.js`            |     100.00% |     94.59% |     100.00% | —               |
-| **all cdp files**        | **100.00%** | **93.48%** | **100.00%** | —               |
+| File                      |      Line % |   Branch % |     Funcs % | Uncovered Lines |
+| :------------------------ | ----------: | ---------: | ----------: | :-------------- |
+| `src/davis/vis/cursor.js` |     100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/geo.js`    |     100.00% |     97.52% |     100.00% | —               |
+| `src/davis/vis/gov.js`    |     100.00% |     90.76% |     100.00% | —               |
+| `src/davis/vis/part.js`   |     100.00% |     96.26% |     100.00% | —               |
+| `src/davis/vis/store.js`  |     100.00% |     95.40% |     100.00% | —               |
+| `src/davis/vis/vis.js`    |     100.00% |     95.09% |     100.00% | —               |
+| `src/davis/vis/xy.js`     |     100.00% |     94.66% |     100.00% | —               |
+| `src/layar/lay/lay.js`    |     100.00% |     91.79% |     100.00% | —               |
+| `src/lmn/gesture.js`      |     100.00% |     96.15% |     100.00% | —               |
+| `src/lmn/hints.js`        |     100.00% |     96.00% |     100.00% | —               |
+| `src/lmn/lmn.js`          |     100.00% |     94.97% |     100.00% | —               |
+| `src/op/scheduler.js`     |     100.00% |     95.06% |     100.00% | —               |
+| **all cdp files**         | **100.00%** | **94.24%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -190,14 +191,15 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 ### Kernel (`lmnop`)
 
 <!-- unit-lmnop-op.md -->
-| Runtime | Category                              | Verified Case                                                                                    |
-| :------ | :------------------------------------ | :----------------------------------------------------------------------------------------------- |
-| Node    | Positive                              | positive: op EventTarget state, diamond batching, Object.is memo, 1-arg bind & child lifetimes   |
-| Node    | Negative / Guard, Edge / Race / Scale | negative/edge: op unkeyed scopes, abort:false, keyed race cancellation, timeouts & errors        |
-| Node    | Edge / Race / Scale                   | edge: seeded fuzz prototype-key safety and 200 concurrent lane storms                            |
-| Node    | Positive                              | positive: standalone op.state, op.bind (dynamic re-track + dispose), op.untrack & deleteProperty |
-| Node    | Negative / Guard, Edge / Race / Scale | negative/edge: self-trigger guard, batch error isolation, cycle breaker & bounded ssrMarkupCache |
-| Node    | Edge / Race / Scale                   | edge: dispose.mute(), debounce, and custom schedule                                              |
+| Runtime | Category                              | Verified Case                                                                                              |
+| :------ | :------------------------------------ | :--------------------------------------------------------------------------------------------------------- |
+| Node    | Positive                              | positive: op EventTarget state, diamond batching, Object.is memo, 1-arg bind & child lifetimes             |
+| Node    | Negative / Guard, Edge / Race / Scale | negative/edge: op unkeyed scopes, abort:false, keyed race cancellation, timeouts & errors                  |
+| Node    | Edge / Race / Scale                   | edge: seeded fuzz prototype-key safety and 200 concurrent lane storms                                      |
+| Node    | Positive                              | positive: standalone op.state, op.bind (dynamic re-track + dispose), op.untrack & deleteProperty           |
+| Node    | Negative / Guard, Edge / Race / Scale | negative/edge: self-trigger guard, batch error isolation, cycle breaker & bounded ssrMarkupCache           |
+| Node    | Edge / Race / Scale                   | edge: dispose.mute(), debounce, and custom schedule                                                        |
+| Node    | Negative / Guard                      | positive/negative: fail() codes, op/scheduler 6ms slice, op/stream health, lmn/template pool & hints.float |
 <!-- /unit-lmnop-op.md -->
 
 <!-- unit-lmnop-ssr.md -->
@@ -242,6 +244,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Edge / Race / Scale                   | positive/edge: immediate:false lazy subscription & AsyncIterable cleanup                      |
 | Node    | Edge / Race / Scale                   | positive/edge: extensions/layar/url.js two-way :param path + query sync, popstate & push mode |
 | Node    | Negative / Guard, Edge / Race / Scale | edge: hidden scheduleNext hibernation, aborted AsyncIterable return & pool queue elision      |
+| Node    | Edge / Race / Scale                   | positive/edge: ar/solver 1D snap/collapse, T-junctions & non-shearing 4-way X-junctions       |
 <!-- /unit-layar-ar.md -->
 
 <!-- unit-layar-lay.md -->
@@ -269,6 +272,7 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 | Node    | Negative / Guard                      | positive/negative: da.inspect(), plan.inspect(), da.geo(), AST validation, string ops, NaN & TypedArray fast-path |
 | Node    | Negative / Guard, Edge / Race / Scale | positive/negative: join (inner, left, tuple on, select projection & maxRamBytes cap)                              |
 | Node    | Negative / Guard, Edge / Race / Scale | edge/fuzz: seeded chunk-split invariance, join/expr validation guards & zero-leak quota gate                      |
+| Node    | Edge / Race / Scale                   | positive/edge: da/{ring,align,decimate,topology} & vis/cursor sync + mobile thumb clearance                       |
 <!-- /unit-davis-da.md -->
 
 <!-- unit-davis-vis.md -->

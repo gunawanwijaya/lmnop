@@ -482,15 +482,9 @@ function mimeFor(pathname) {
  * @param {Record<string, string>} pages
  */
 export function startLocalServer(projectRoot, pages) {
-  const allowedRoots = [
-    "src",
-    "layar",
-    "davis",
-    "extensions",
-    "schemas",
-    "tests",
-    "node_modules",
-  ].map((d) => resolve(projectRoot, d));
+  const allowedRoots = ["src", "extensions", "schemas", "tests", "node_modules"].map((d) =>
+    resolve(projectRoot, d),
+  );
   const server = createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     if (Object.hasOwn(pages, reqUrl.pathname)) {
@@ -742,9 +736,7 @@ export async function withBrowser(pages, fn) {
     cdp = await connectCdp(String(wsUrl));
     const client = cdp;
     const flagInclude = process.argv.find((a) => a.startsWith("--cdp-cov-include="))?.slice(18);
-    const defaultInclude = flagInclude
-      ? new RegExp(flagInclude)
-      : /^\/(src|layar\/src|davis\/src)\/[^/]+\.js$/;
+    const defaultInclude = flagInclude ? new RegExp(flagInclude) : /^\/src\/.*\.js$/;
 
     /**
      * @param {string} entryPath

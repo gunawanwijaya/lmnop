@@ -1,10 +1,15 @@
 // @ts-check
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fail } from "../src/_shared.js";
 import { collectTargetPaths, hopChildPath } from "../src/lmn/_shared.js";
+import { float, shortcut } from "../src/lmn/hints.js";
 import { ssr, lmn as ssrLmn } from "../src/lmn/ssr.js";
+import { template } from "../src/lmn/template.js";
 import { op } from "../src/op/op.js";
-import { cdpModule, runCdpUnits, withBrowser } from "./_lib.test.mjs";
+import { flush as flushSched, measure, mutate, pressure } from "../src/op/scheduler.js";
+import { stream } from "../src/op/stream.js";
+import { cdpModule, runCdpUnits, withBrowser } from "./_lib.mjs";
 
 /** @param {number} seed */
 function mulberry32(seed) {
@@ -152,6 +157,7 @@ function kernelBrowserUnit({ hints, scheduler: loop, gesture }) {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
       assertEq(hits, 1);
       stopSc();
+      hints.shortcut(document.body, { "]": () => {} })();
       inp.remove();
 
       const aEl = document.createElement("div");
@@ -1296,6 +1302,35 @@ function lmnBrowserUnit({ lmn, op }) {
       });
       assertEq(multiDo, 2);
 
+      // LIS binary-search mid+1 & unused removal (lmn.js L707, L710, L905)
+      lmn.list(
+        ul,
+        [1, 2, 3, 4, 5, 6].map((id) => ({ id, v: String(id) })),
+        keyOf,
+        mk,
+        upd,
+      );
+      lmn.list(
+        ul,
+        [5, 2, 6, 3, 4, 1].map((id) => ({ id, v: String(id) })),
+        keyOf,
+        mk,
+        upd,
+      );
+      lmn.list(
+        ul,
+        [2, 9, 3].map((id) => ({ id, v: String(id) })),
+        keyOf,
+        mk,
+        upd,
+      );
+      // Template cache hit (L221), numeric/null children (L254, L283, L294), empty announce (L998)
+      const dupTpl = /** @type {HTMLTemplateElement} */ (document.getElementById("tpl-pair"));
+      lmn(dupTpl);
+      lmn(dupTpl);
+      lmn("span", null, 42);
+      lmn("span", null, /** @type {any} */ (null));
+
       // Empty clear
       lmn.list(ul, [], keyOf, mk, upd);
       assertEq(ul.children.length, 0);
@@ -1330,6 +1365,7 @@ function lmnBrowserUnit({ lmn, op }) {
       const assertive = document.querySelector('[aria-live="assertive"]');
       assertEq(polite?.textContent, "first polite", "polite live region updated");
       assertEq(assertive?.textContent, "urgent alert 2", "assertive live region updated");
+      lmn.announce("");
     },
 
     async consoleWarningsSerial() {
@@ -2105,6 +2141,105 @@ test("lmnop (unit)", async (t) => {
       await new Promise((r) => setTimeout(r, 30));
       assert.deepEqual(seen, ["", "abc"]);
     });
+    await t.test(
+      "positive/negative: fail() codes, op/scheduler 6ms slice, op/stream health, lmn/template pool & hints.float",
+      async () => {
+        const err = fail("E_ARITY", "bad arity");
+        assert.ok(err instanceof Error);
+        assert.equal(err.code, "E_ARITY");
+        assert.equal(err.message, "bad arity");
+
+        /** @type {string[]} */
+        const order = [];
+        let now = 0;
+        const origRaf = globalThis.requestAnimationFrame;
+        globalThis.requestAnimationFrame = () => 1;
+        try {
+          measure(() => order.push("read"));
+          mutate(() => {
+            order.push("write1");
+            now += 7;
+          });
+          mutate(() => order.push("write2"));
+          flushSched(() => now);
+          assert.deepEqual(order, ["read", "write1"]);
+          flushSched(() => now);
+          assert.deepEqual(order, ["read", "write1", "write2"]);
+        } finally {
+          globalThis.requestAnimationFrame = origRaf;
+          pressure(0);
+        }
+
+        /** @type {string[]} */
+        const events = [];
+        const st = stream(null, { staleAfter: 20 });
+        st.pipe((v) => events.push(`data:${v}`), {
+          onStale: () => events.push("stale"),
+          onGap: () => events.push("gap"),
+          onClose: () => events.push("closed"),
+        });
+        st.push(1);
+        assert.equal(st.health, "live");
+        await new Promise((r) => setTimeout(r, 35));
+        assert.equal(st.health, "stale");
+        st.markGap();
+        assert.equal(st.health, "gap");
+        st.close();
+        assert.equal(st.health, "closed");
+        assert.deepEqual(events, ["data:1", "stale", "gap", "closed"]);
+
+        assert.throws(
+          () => template(/** @type {any} */ (null)),
+          (e) => /** @type {any} */ (e).code === "E_BLUEPRINT",
+        );
+        let created = 0;
+        const pool = template(
+          () =>
+            /** @type {any} */ ({
+              id: ++created,
+              removed: 0,
+              remove() {
+                this.removed += 1;
+              },
+            }),
+          { maxIdle: 2 },
+        );
+        const a = pool.acquire("a");
+        const b = pool.acquire("b");
+        assert.equal(pool.active, 2);
+        assert.equal(pool.acquire("a"), a);
+        pool.retain(["b"]);
+        assert.equal(pool.active, 1);
+        assert.equal(pool.idle, 1);
+        const c = pool.acquire("c");
+        assert.equal(c, a);
+        assert.equal(created, 2);
+        pool.clear();
+        assert.equal(pool.active, 0);
+        assert.equal(pool.idle, 0);
+        assert.ok(b);
+
+        const bounds = { width: 360, height: 640 };
+        const m = float({ x: 100, y: 200, width: 80, height: 24, bounds, pointerType: "mouse" });
+        assert.equal(m.x, 112);
+        assert.equal(m.y, 164);
+        assert.equal(m.placement, "top");
+        const tMid = float({ x: 180, y: 300, width: 80, height: 24, bounds, pointerType: "touch" });
+        assert.equal(tMid.y, 300 - 52 - 24);
+        assert.equal(tMid.placement, "top");
+        const tTop = float({ x: 40, y: 30, width: 80, height: 24, bounds, pointerType: "touch" });
+        assert.equal(tTop.y, 4);
+        assert.equal(tTop.x, 96);
+        assert.equal(tTop.placement, "right");
+
+        const target = new EventTarget();
+        let hits = 0;
+        const stop = shortcut(target, { "[": () => (hits += 1) });
+        target.dispatchEvent(Object.assign(new Event("keydown"), { key: "[" }));
+        assert.equal(hits, 1);
+        stop();
+      },
+    );
   });
 
   await t.test("op & ssr precision branches (Node)", async () => {
