@@ -1825,13 +1825,16 @@ async function runHooksSubcommand(/** @type {string[]} */ args) {
     if (!fs.existsSync(gitDir)) return { installed: false };
     const hooksDir = path.resolve(gitDir, "hooks");
     fs.mkdirSync(hooksDir, { recursive: true });
-    for (const stage of ["pre-commit", "commit-msg", "pre-push"]) {
+    const templates = {
+      "pre-commit":
+        '#!/bin/sh\nout=$(node .exert.mjs exert -s dev -e pre_commit </dev/null 2>&1) || { printf "%s\\n" "$out" >&2; exit 1; }\n',
+      "commit-msg": '#!/bin/sh\nset -e\nexec node .exert.mjs hooks commit-msg "$@"\n',
+      "pre-push":
+        '#!/bin/sh\nout=$(node .exert.mjs exert -s verified -e pre_push </dev/null 2>&1) || { printf "%s\\n" "$out" >&2; exit 1; }\n',
+    };
+    for (const [stage, body] of Object.entries(templates)) {
       const hookFile = path.resolve(hooksDir, stage);
-      fs.writeFileSync(
-        hookFile,
-        `#!/bin/sh\nset -e\nexec node .exert.mjs hooks ${stage} "$@"\n`,
-        "utf8",
-      );
+      fs.writeFileSync(hookFile, body, "utf8");
       fs.chmodSync(hookFile, 0o755);
     }
     infoLog("[exert:hooks] installed pre-commit, commit-msg, pre-push -> .exert.mjs");
