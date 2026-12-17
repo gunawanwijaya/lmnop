@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
+import { beginFragment } from "../.exert.mjs";
 import urlExt from "../extensions/layar/url.js";
-import { beginFragment } from "../scripts/sync-readme.mjs";
 import { ar } from "../src/layar/ar/ar.js";
 import { op } from "../src/op/op.js";
 import {

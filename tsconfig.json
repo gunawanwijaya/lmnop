@@ -15,11 +15,5 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true
   },
-  "include": [
-    "src/**/*.js",
-    "src/**/*.d.ts",
-    "extensions/**/*.js",
-    "scripts/**/*.mjs",
-    "tests/**/*.mjs"
-  ]
+  "include": ["src/**/*.js", "src/**/*.d.ts", "extensions/**/*.js", ".exert.mjs", "tests/**/*.mjs"]
 }

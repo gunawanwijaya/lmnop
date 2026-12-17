@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
-import { beginFragment } from "../scripts/sync-readme.mjs";
+import { beginFragment } from "../.exert.mjs";
 import { da, OPEN_TAG } from "../src/davis/da/da.js";
 import { cdpModule, flushBenchTables, recordReport, sleep, withBrowser } from "./_lib.test.mjs";
 

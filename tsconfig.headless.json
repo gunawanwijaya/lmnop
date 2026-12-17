@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ESNext"],
+    "rootDir": ".",
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/op/op.js",
+    "src/op/op.d.ts",
+    "src/op/stream.js",
+    "src/op/stream.d.ts",
+    "src/_shared.js",
+    "src/lmn/ssr.js",
+    "src/lmn/ssr.d.ts",
+    "src/layar/ar/ar.js",
+    "src/layar/ar/ar.d.ts",
+    "src/layar/ar/solver.js",
+    "src/layar/ar/solver.d.ts",
+    "src/davis/da/*.js",
+    "src/davis/da/*.d.ts",
+    "extensions/davis/csv.js",
+    "extensions/davis/sse.js",
+    "extensions/davis/lgtm.js"
+  ]
+}

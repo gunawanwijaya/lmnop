@@ -1,0 +1,1903 @@
+// @ts-check
+
+// ============================================================================
+// .exert.mjs — Unified Policy, Build, Test, Sync, Hook & MCP Engine for lmnop
+// Zero static top-level `node:*` imports so `verify-bundles` runs unmodified
+// across Node >= 24, Deno 2, and Bun (JavaScriptCore).
+// ============================================================================
+
+const ESBUILD_VERSION = "0.28.2";
+const KERNEL_EXTERNALS = [
+  "lmn",
+  "op",
+  "ssr",
+  "hints",
+  "scheduler",
+  "gesture",
+  "resize",
+  "template",
+  "stream",
+].map((k) => `--external:./${k}.min.js`);
+
+let quietStdout = false;
+/** @param {...unknown} args */
+function infoLog(...args) {
+  if (!quietStdout) console.info(...args);
+}
+
+/**
+ * @typedef {{
+ *   message: string,
+ *   path?: Array<string | number>,
+ *   extensions?: Record<string, unknown>,
+ * }} ExertErrorItem
+ *
+ * @typedef {{
+ *   data: Record<string, unknown> | null,
+ *   errors?: ExertErrorItem[],
+ *   extensions: Record<string, unknown>,
+ * }} ExertEnvelope
+ *
+ * @typedef {{
+ *   kind: "rule",
+ *   id: string,
+ *   scope: string,
+ *   check: string,
+ *   rule: string,
+ * }} ExertRuleRow
+ *
+ * @typedef {{
+ *   kind: "bundle",
+ *   name: string,
+ *   spec: string,
+ *   entry: string,
+ *   out: string,
+ *   sibling?: boolean,
+ *   budget: number,
+ * }} ExertBundleRow
+ *
+ * @typedef {{
+ *   kind: "coverage",
+ *   runtime: "node" | "cdp",
+ *   include?: string[],
+ *   file?: string,
+ *   lines: number,
+ *   funcs: number,
+ *   branches: number,
+ * }} ExertCoverageRow
+ */
+
+// ----------------------------------------------------------------------------
+// 1. Runtime-Agnostic Bundle Smoke Verifier (Node, Deno, Bun)
+// ----------------------------------------------------------------------------
+
+/** @param {URL} [bundleDir] */
+export async function verifyBundles(
+  bundleDir = new URL("./node_modules/.cache/lmnop/bundle/", import.meta.url),
+) {
+  const assert = (/** @type {unknown} */ ok, /** @type {string} */ msg) => {
+    if (!ok) throw new Error(`[exert:verify-bundles] ${msg}`);
+  };
+
+  const root = await import(new URL("lmnop.min.js", bundleDir).href);
+  const { hints } = await import(new URL("hints.min.js", bundleDir).href);
+  const { gesture } = await import(new URL("gesture.min.js", bundleDir).href);
+  const schedMod = await import(new URL("scheduler.min.js", bundleDir).href);
+  const sched = schedMod.scheduler ?? schedMod;
+  const { op } = await import(new URL("op.min.js", bundleDir).href);
+  const { ssr } = await import(new URL("ssr.min.js", bundleDir).href);
+  const { ar } = await import(new URL("ar.min.js", bundleDir).href);
+  const { da } = await import(new URL("da.min.js", bundleDir).href);
+
+  assert(
+    typeof root.lmn === "function" &&
+      typeof root.op === "function" &&
+      typeof hints === "object" &&
+      typeof gesture === "function",
+    "lmnop.min.js + subpath bundles export lmn, op, hints, gesture",
+  );
+  assert(
+    sched.pressure(2) === 2 && sched.inspect().pressure === 2,
+    "scheduler.min.js pressure + inspect",
+  );
+  assert(sched.pressure(0) === 0, "scheduler.min.js pressure reset");
+
+  const st = op.state({ a: 2, b: 3 });
+  const sum = op.computed(() => st.a + st.b);
+  assert(sum() === 5, "op.computed initial");
+  st.a = 10;
+  assert(sum() === 13, "op.computed reactive update");
+  assert((await op({ key: "smoke" }, async () => 42)) === 42, "op keyed lane");
+
+  const html = String(ssr("div", { "data-k": "1" }, "<script>x</script>"));
+  assert(html === '<div data-k="1">&lt;script&gt;x&lt;/script&gt;</div>', "ssr XSS escape");
+  assert(
+    typeof ar === "function" && typeof ar.limit === "function",
+    "ar.min.js -> ./op.min.js link",
+  );
+
+  const plan = da(
+    {
+      version: 1,
+      nodes: {
+        s: { op: "source", bind: "rows", schema: { x: "f64", p: "fixed:2" } },
+        a: { op: "assign", from: "s", cols: { doubled: ["add", "$p", "$p"] } },
+      },
+      outputs: { out: "a" },
+    },
+    { sources: { rows: [{ x: 1, p: "12.34" }] } },
+  );
+  const rows = await plan.collect("out");
+  assert(rows[0]?.doubled === "24.68", "da.min.js fixed:2 DAG");
+
+  infoLog("[exert:verify-bundles] OK — minified bundles verified.");
+  return { verified: true, bundles: 8 };
+}
+
+// ----------------------------------------------------------------------------
+// 2. Pure Markdown & TypeScript .d.ts Definition Helpers
+// ----------------------------------------------------------------------------
+
+/** @param {string | number} val */
+function escapeCell(val) {
+  const singleLine = String(val ?? "")
+    .replace(/\r?\n/g, " ")
+    .replace(/\\\|/g, "|")
+    .trim();
+
+  const toCodeHtml = (/** @type {string} */ raw) =>
+    `<code>${raw
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\|/g, "&#124;")
+      .replace(/`/g, "&#96;")
+      .replace(/\$/g, "&#36;")}</code>`;
+
+  if (singleLine.startsWith("`") && singleLine.endsWith("`") && singleLine.length >= 2) {
+    const inner = singleLine.slice(1, -1);
+    if (inner.includes("|") || inner.includes("`") || inner.includes("$")) {
+      return toCodeHtml(inner);
+    }
+    return singleLine;
+  }
+
+  return singleLine
+    .split(/(`[^`]+`)/g)
+    .map((part) => {
+      if (part.startsWith("`") && part.endsWith("`")) {
+        const inner = part.slice(1, -1);
+        if (!inner.includes("|") && !inner.includes("$")) return part;
+        return toCodeHtml(inner);
+      }
+      return part.replace(/\|/g, "\\|");
+    })
+    .join("");
+}
+
+/**
+ * @param {string[]} columns
+ * @param {Array<Record<string, string | number>>} rows
+ * @param {Array<"left" | "right">} [align]
+ */
+export function renderMarkdownTable(columns, rows, align = []) {
+  const sep = columns.map((_, i) => (align[i] === "right" ? "---:" : ":---"));
+  const lines = [
+    `| ${columns.map(escapeCell).join(" | ")} |`,
+    `| ${sep.join(" | ")} |`,
+    ...rows.map((r) => `| ${columns.map((c) => escapeCell(r[c] ?? "")).join(" | ")} |`),
+  ];
+  return lines.join("\n");
+}
+
+/** @param {string} text */
+const compactCode = (text) => text.replace(/\s+/g, " ").trim();
+
+/** @param {string | undefined} rawDoc */
+function cleanJsDoc(rawDoc) {
+  if (!rawDoc) return "";
+  return rawDoc
+    .split("\n")
+    .map((line) => line.replace(/^\s*\*\s?/, "").trim())
+    .filter((line) => line && !line.startsWith("@"))
+    .join(" ");
+}
+
+/** @param {string} text @param {number} openIdx */
+function findClosingBrace(text, openIdx) {
+  let depth = 0;
+  let inStr = "";
+  for (let i = openIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inStr) {
+      if (ch === "\\") i += 1;
+      else if (ch === inStr) inStr = "";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      const end = text.indexOf("\n", i + 2);
+      if (end === -1) break;
+      i = end;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inStr = ch;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return text.length - 1;
+}
+
+/** @param {string} text @param {number} startIdx @param {string} target */
+function scanTopLevel(text, startIdx, target) {
+  let brace = 0;
+  let paren = 0;
+  let angle = 0;
+  for (let i = startIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    const prev = text[i - 1];
+    if (ch === target && brace === 0 && paren === 0 && angle === 0) return i;
+    if (ch === "{") brace += 1;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "(") paren += 1;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "<") angle += 1;
+    else if (ch === ">" && prev !== "=") angle = Math.max(0, angle - 1);
+  }
+  return text.length;
+}
+
+/** @param {string} blockText */
+function parseInterfaceBody(blockText) {
+  /** @type {string[]} */
+  const summaryTokens = [];
+  /** @type {Array<{ name: string, signature: string, doc: string }>} */
+  const methods = [];
+  /** @type {string[]} */
+  const rawMembers = [];
+  let start = 0;
+  let brace = 0;
+  let paren = 0;
+  let angle = 0;
+  for (let i = 0; i < blockText.length; i += 1) {
+    const ch = blockText[i];
+    const next = blockText[i + 1];
+    const prev = blockText[i - 1];
+    if (ch === "/" && next === "*") {
+      const end = blockText.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      const end = blockText.indexOf("\n", i + 2);
+      if (end === -1) break;
+      i = end;
+      continue;
+    }
+    if (ch === "{") brace += 1;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "(") paren += 1;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "<") angle += 1;
+    else if (ch === ">" && prev !== "=") angle = Math.max(0, angle - 1);
+    else if (ch === ";" && brace === 0 && paren === 0 && angle === 0) {
+      rawMembers.push(blockText.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  for (const chunk of rawMembers) {
+    const docMatch = chunk.match(/\/\*\*([\s\S]*?)\*\//);
+    const doc = cleanJsDoc(docMatch?.[1]);
+    const codeOnly = compactCode(
+      chunk
+        .replace(/\/\*\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/[^\n]*/g, "")
+        .replace(/^\s*readonly\s+/, ""),
+    );
+    if (!codeOnly) continue;
+    if (codeOnly.startsWith("[")) {
+      summaryTokens.push("[key]");
+    } else if (codeOnly.startsWith("(") || codeOnly.startsWith("<")) {
+      summaryTokens.push("()");
+    } else {
+      const nameMatch = codeOnly.match(/^([A-Za-z0-9_$]+)\??\s*(.*)$/);
+      if (!nameMatch) continue;
+      const [, mName, rest] = nameMatch;
+      if (rest.startsWith("(") || rest.startsWith("<")) {
+        let pIdx = 0;
+        if (rest.startsWith("<")) {
+          let d = 0;
+          for (let j = 0; j < rest.length; j += 1) {
+            if (rest[j] === "<") d += 1;
+            else if (rest[j] === ">" && rest[j - 1] !== "=") {
+              d -= 1;
+              if (d === 0) {
+                pIdx = j + 1;
+                break;
+              }
+            }
+          }
+        }
+        const afterGen = rest.slice(pIdx).trim();
+        const openP = afterGen.indexOf("(");
+        let closeP = -1;
+        let pd = 0;
+        for (let j = openP; j < afterGen.length; j += 1) {
+          if (afterGen[j] === "(") pd += 1;
+          else if (afterGen[j] === ")") {
+            pd -= 1;
+            if (pd === 0) {
+              closeP = j;
+              break;
+            }
+          }
+        }
+        const params = openP !== -1 && closeP !== -1 ? afterGen.slice(openP + 1, closeP) : "";
+        const ret = closeP !== -1 ? afterGen.slice(closeP + 1).replace(/^\s*:\s*/, "") : "void";
+        summaryTokens.push(`${mName}()`);
+        methods.push({
+          name: mName,
+          signature: `(${compactCode(params)}) => ${compactCode(ret)}`,
+          doc,
+        });
+      } else {
+        summaryTokens.push(mName);
+      }
+    }
+  }
+  return { summary: `{ ${[...new Set(summaryTokens)].join(", ")} }`, methods };
+}
+
+/** @param {string} srcText @param {string} [fileLabel] */
+export function parseDefinitions(srcText, fileLabel = "src/lmnop.d.ts") {
+  /** @type {Map<string, string>} */
+  const constTypeToName = new Map();
+  for (const m of srcText.matchAll(
+    /export\s+(?:declare\s+)?const\s+([A-Za-z0-9_$]+)\s*:\s*([A-Za-z0-9_$]+)\s*;/g,
+  )) {
+    constTypeToName.set(m[2], m[1]);
+  }
+  /** @type {Array<{ Symbol: string, Kind: string, Signature: string, Description: string }>} */
+  const rows = [];
+  const topExportRe =
+    /(?:\/\*\*([\s\S]*?)\*\/\s*)?export\s+(?:declare\s+)?(type|interface|const|function)\s+([A-Za-z0-9_$]+)/g;
+
+  let match = topExportRe.exec(srcText);
+  while (match !== null) {
+    const doc = cleanJsDoc(match[1]);
+    const kind = match[2];
+    const name = match[3];
+    const afterNameIdx = topExportRe.lastIndex;
+
+    if (kind === "type") {
+      const eqIdx = scanTopLevel(srcText, afterNameIdx, "=");
+      const typeParams = compactCode(srcText.slice(afterNameIdx, eqIdx));
+      const endIdx = scanTopLevel(srcText, eqIdx + 1, ";");
+      const body = srcText.slice(eqIdx + 1, endIdx);
+      rows.push({
+        Symbol: `\`${name}${typeParams}\``,
+        Kind: "`type`",
+        Signature: `\`${compactCode(body)}\``,
+        Description: doc || fileLabel,
+      });
+      topExportRe.lastIndex = endIdx + 1;
+    } else if (kind === "interface") {
+      const openIdx = scanTopLevel(srcText, afterNameIdx, "{");
+      const rawHeader = compactCode(srcText.slice(afterNameIdx, openIdx));
+      const headerExtra = rawHeader.startsWith("<")
+        ? rawHeader.slice(0, rawHeader.lastIndexOf(">") + 1)
+        : "";
+      const closeIdx = findClosingBrace(srcText, openIdx);
+      const inner = srcText.slice(openIdx + 1, closeIdx);
+      const parsed = parseInterfaceBody(inner);
+      rows.push({
+        Symbol: `\`${name}${headerExtra}\``,
+        Kind: "`interface`",
+        Signature: `\`${parsed.summary}\``,
+        Description: doc || fileLabel,
+      });
+      const ownerConst = constTypeToName.get(name);
+      if (ownerConst) {
+        for (const method of parsed.methods) {
+          rows.push({
+            Symbol: `\`${ownerConst}.${method.name}\``,
+            Kind: "`method`",
+            Signature: `\`${method.signature}\``,
+            Description: method.doc || fileLabel,
+          });
+        }
+      }
+      topExportRe.lastIndex = closeIdx + 1;
+    } else if (kind === "const") {
+      const colonIdx = srcText.indexOf(":", afterNameIdx);
+      const endIdx = scanTopLevel(srcText, colonIdx + 1, ";");
+      const body = srcText.slice(colonIdx + 1, endIdx);
+      rows.push({
+        Symbol: `\`${name}\``,
+        Kind: "`const`",
+        Signature: `\`${compactCode(body)}\``,
+        Description: doc || fileLabel,
+      });
+      topExportRe.lastIndex = endIdx + 1;
+    } else if (kind === "function") {
+      const endIdx = scanTopLevel(srcText, afterNameIdx, ";");
+      const body = srcText.slice(afterNameIdx, endIdx);
+      rows.push({
+        Symbol: `\`${name}\``,
+        Kind: "`function`",
+        Signature: `\`${compactCode(body)}\``,
+        Description: doc || fileLabel,
+      });
+      topExportRe.lastIndex = endIdx + 1;
+    }
+    match = topExportRe.exec(srcText);
+  }
+  return rows;
+}
+
+// ----------------------------------------------------------------------------
+// 3. Lazy Node Builtins & `.exert.jsonl` Config Loader
+// ----------------------------------------------------------------------------
+
+function syncNodeBuiltins() {
+  const getMod = /** @type {any} */ (globalThis).process?.getBuiltinModule;
+  const fs = /** @type {typeof import("node:fs")} */ (getMod("node:fs"));
+  const path = /** @type {typeof import("node:path")} */ (getMod("node:path"));
+  const cp = /** @type {typeof import("node:child_process")} */ (getMod("node:child_process"));
+  const root = process.cwd();
+  const cacheRoot = path.resolve(root, "node_modules/.cache/lmnop");
+  const fragmentsDir = path.resolve(cacheRoot, "fragments");
+  const bundleDir = path.resolve(cacheRoot, "bundle");
+  const binExt = process.platform === "win32" ? ".cmd" : "";
+  const biomeBin = path.resolve(root, `node_modules/.bin/biome${binExt}`);
+  const tscBin = path.resolve(root, `node_modules/.bin/tsc${binExt}`);
+  return { fs, path, cp, root, cacheRoot, fragmentsDir, bundleDir, biomeBin, tscBin };
+}
+
+async function loadNodeDeps() {
+  const [crypto, fsp, http, os, util, zlib] = await Promise.all([
+    import("node:crypto"),
+    import("node:fs/promises"),
+    import("node:http"),
+    import("node:os"),
+    import("node:util"),
+    import("node:zlib"),
+  ]);
+  return { ...syncNodeBuiltins(), crypto, fsp, http, os, util, zlib };
+}
+
+export function loadExertConfig() {
+  const { fs, path, root } = syncNodeBuiltins();
+  const exertPath = path.resolve(root, ".exert.jsonl");
+  if (!fs.existsSync(exertPath)) {
+    throw new Error("Missing .exert.jsonl policy file at repository root.");
+  }
+  const rows = fs
+    .readFileSync(exertPath, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line, idx) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        throw new Error(`Malformed JSON in .exert.jsonl:${idx + 1}`);
+      }
+    });
+
+  /** @type {ExertRuleRow[]} */
+  const rules = rows.filter((r) => r.kind === "rule");
+  /** @type {ExertBundleRow[]} */
+  const bundles = rows.filter((r) => r.kind === "bundle");
+  /** @type {ExertCoverageRow[]} */
+  const coverage = rows.filter((r) => r.kind === "coverage");
+  return { rows, rules, bundles, coverage };
+}
+
+/** @param {string} filename */
+export function beginFragment(filename) {
+  const { fs, path, fragmentsDir } = syncNodeBuiltins();
+  fs.mkdirSync(fragmentsDir, { recursive: true });
+  fs.writeFileSync(path.resolve(fragmentsDir, filename), "", "utf8");
+}
+
+/** @param {string} filename @param {string} markdown */
+export function writeFragment(filename, markdown) {
+  const { cp, fs, path, fragmentsDir, biomeBin } = syncNodeBuiltins();
+  fs.mkdirSync(fragmentsDir, { recursive: true });
+  const formatted = cp
+    .execFileSync(biomeBin, ["format", `--stdin-file-path=${filename}`], {
+      input: `${markdown.trim()}\n`,
+      encoding: "utf8",
+    })
+    .trim();
+  fs.writeFileSync(path.resolve(fragmentsDir, filename), `${formatted}\n`, "utf8");
+}
+
+/** @param {string} filePath @param {Record<string, string>} blocks */
+export function syncFileMarkers(filePath, blocks) {
+  const { cp, fs, path, root, biomeBin } = syncNodeBuiltins();
+  const resolved = fs.existsSync(path.resolve(root, filePath))
+    ? path.resolve(root, filePath)
+    : filePath === "layar/README.md"
+      ? path.resolve(root, "docs/layar.md")
+      : filePath === "davis/README.md"
+        ? path.resolve(root, "docs/davis.md")
+        : path.resolve(root, filePath);
+  if (!fs.existsSync(resolved)) return;
+  let content = fs.readFileSync(resolved, "utf8");
+  for (const [marker, body] of Object.entries(blocks)) {
+    const openTag = `<!-- ${marker} -->`;
+    const closeTag = `<!-- /${marker} -->`;
+    const startIdx = content.indexOf(openTag);
+    const endIdx = content.indexOf(closeTag);
+    if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) continue;
+    content = `${content.slice(0, startIdx + openTag.length)}\n${body.trim()}\n${content.slice(endIdx)}`;
+  }
+  const formatted = cp.execFileSync(biomeBin, ["format", `--stdin-file-path=${resolved}`], {
+    input: content,
+    encoding: "utf8",
+  });
+  fs.writeFileSync(resolved, formatted, "utf8");
+}
+
+// ----------------------------------------------------------------------------
+// 4. Child Process Runner & Diagnostic Parser
+// ----------------------------------------------------------------------------
+
+/**
+ * @param {string} bin
+ * @param {string[]} args
+ * @param {{ env?: NodeJS.ProcessEnv, input?: string }} [opts]
+ */
+function runCapture(bin, args, opts = {}) {
+  const { cp, root } = syncNodeBuiltins();
+  const res = cp.spawnSync(bin, args, {
+    cwd: root,
+    env: opts.env ?? process.env,
+    input: opts.input,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const stdout = res.stdout ?? "";
+  const stderr = res.stderr ?? "";
+  if (!quietStdout && opts.input === undefined) {
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+  }
+  return { status: res.status ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}`.trim() };
+}
+
+/** @param {string} stage @param {string} code @param {string} output @returns {ExertErrorItem[]} */
+function parseStageErrors(stage, code, output) {
+  /** @type {ExertErrorItem[]} */
+  const items = [];
+  for (const line of output.split("\n")) {
+    const tsMatch = line.match(/^([^(\s]+)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*(.+)$/);
+    const tsColon = line.match(/^([^:\s]+):(\d+):(\d+)\s*-\s*error\s+(TS\d+):\s*(.+)$/);
+    const m = tsMatch ?? tsColon;
+    if (m) {
+      items.push({
+        message: m[5].trim(),
+        path: [stage, m[1]],
+        extensions: { code, tsCode: m[4], file: m[1], line: Number(m[2]), col: Number(m[3]) },
+      });
+    }
+  }
+  if (items.length > 0) return items;
+  const tail = output
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .filter(Boolean)
+    .slice(-12)
+    .join("\n");
+  return [{ message: tail || `${stage} failed`, path: [stage], extensions: { code } }];
+}
+
+// ----------------------------------------------------------------------------
+// 5. Core Stage Implementations
+// ----------------------------------------------------------------------------
+
+/** @param {boolean} write */
+async function stageLint(write) {
+  const { biomeBin } = syncNodeBuiltins();
+  const args = ["check", ...(write ? ["--write"] : []), ".", ".exert.mjs"];
+  const res = runCapture(biomeBin, args);
+  return {
+    ok: res.status === 0,
+    data: { ok: res.status === 0, mode: write ? "write" : "check" },
+    errors: res.status === 0 ? [] : parseStageErrors("lint", "X05", res.combined),
+  };
+}
+
+async function stageTypecheck() {
+  const { tscBin } = syncNodeBuiltins();
+  const configs = ["tsconfig.json", "tsconfig.headless.json"];
+  /** @type {ExertErrorItem[]} */
+  const errors = [];
+  for (const cfg of configs) {
+    const res = runCapture(tscBin, ["-p", cfg]);
+    if (res.status !== 0) errors.push(...parseStageErrors("typecheck", "X05", res.combined));
+  }
+  return {
+    ok: errors.length === 0,
+    data: { ok: errors.length === 0, configs },
+    errors,
+  };
+}
+
+async function stageTest() {
+  const { fs, path, root } = syncNodeBuiltins();
+  const files = fs
+    .readdirSync(path.resolve(root, "tests"))
+    .filter((f) => f.endsWith("-unit.test.mjs"))
+    .sort()
+    .map((f) => `tests/${f}`);
+  const res = runCapture(process.execPath, ["--test", ...files]);
+  return {
+    ok: res.status === 0,
+    data: { ok: res.status === 0, suites: files.length, files },
+    errors: res.status === 0 ? [] : parseStageErrors("test", "X04", res.combined),
+  };
+}
+
+async function stageCov() {
+  const { fs, path, root } = syncNodeBuiltins();
+  const { coverage } = loadExertConfig();
+  const nodeCfg = coverage.find((c) => c.runtime === "node") ?? {
+    include: [
+      "src/_shared.js",
+      "src/op/op.js",
+      "src/lmn/ssr.js",
+      "src/layar/ar/ar.js",
+      "src/davis/da/*.js",
+    ],
+    lines: 100,
+    funcs: 100,
+    branches: 95,
+  };
+  const files = fs
+    .readdirSync(path.resolve(root, "tests"))
+    .filter((f) => f.endsWith("-unit.test.mjs"))
+    .sort()
+    .map((f) => `tests/${f}`);
+
+  runCapture(process.execPath, ["tests/_lib.test.mjs", "--clean"]);
+  const covArgs = [
+    "--test",
+    "--experimental-test-coverage",
+    ...(nodeCfg.include ?? []).map((g) => `--test-coverage-include=${g}`),
+    `--test-coverage-lines=${nodeCfg.lines}`,
+    `--test-coverage-functions=${nodeCfg.funcs}`,
+    `--test-coverage-branches=${nodeCfg.branches}`,
+    ...files,
+  ];
+  const res = runCapture(process.execPath, covArgs, {
+    env: { ...process.env, CDP_COV_SUMMARY: "1", ...(quietStdout ? {} : { FORCE_COLOR: "1" }) },
+  });
+  runCapture(process.execPath, ["tests/_lib.test.mjs", "--tee-node-cov"], {
+    input: `${res.stdout}\n${res.stderr}`,
+  });
+  runCapture(process.execPath, ["tests/_lib.test.mjs", "--report"]);
+
+  return {
+    ok: res.status === 0,
+    data: {
+      ok: res.status === 0,
+      suites: files.length,
+      gates: { lines: nodeCfg.lines, funcs: nodeCfg.funcs, branches: nodeCfg.branches },
+    },
+    errors: res.status === 0 ? [] : parseStageErrors("cov", "X04", res.combined),
+  };
+}
+
+async function stageBench() {
+  const { fs, path, root } = syncNodeBuiltins();
+  const files = fs
+    .readdirSync(path.resolve(root, "tests"))
+    .filter((f) => f.endsWith("-bench.test.mjs"))
+    .sort()
+    .map((f) => `tests/${f}`);
+
+  runCapture(process.execPath, ["tests/_lib.test.mjs", "--clean"]);
+  const res = runCapture(process.execPath, ["--test", "--test-concurrency=1", ...files], {
+    env: { ...process.env, BENCH_SUMMARY: "1" },
+  });
+  runCapture(process.execPath, ["tests/_lib.test.mjs", "--report"]);
+
+  return {
+    ok: res.status === 0,
+    data: { ok: res.status === 0, suites: files.length, files },
+    errors: res.status === 0 ? [] : parseStageErrors("bench", "X08", res.combined),
+  };
+}
+
+/** @param {string} [customOutDir] */
+export async function buildBundles(customOutDir) {
+  const { cp, crypto, fs, path, zlib, root, cacheRoot, bundleDir } = await loadNodeDeps();
+  const { bundles } = loadExertConfig();
+  const outDir = customOutDir ? path.resolve(customOutDir) : bundleDir;
+  const binDir = path.join(cacheRoot, "bin");
+  const stageDir = path.join(cacheRoot, "stage");
+
+  const ensureEsbuild = () => {
+    if (process.env.ESBUILD_BINARY_PATH && fs.existsSync(process.env.ESBUILD_BINARY_PATH)) {
+      return process.env.ESBUILD_BINARY_PATH;
+    }
+    const pkgMap = /** @type {Record<string, string>} */ ({
+      "linux-x64": "linux-x64",
+      "linux-arm64": "linux-arm64",
+      "darwin-arm64": "darwin-arm64",
+      "darwin-x64": "darwin-x64",
+    });
+    const key = `${process.platform}-${process.arch}`;
+    const pkg = pkgMap[key];
+    if (!pkg) throw new Error(`Unsupported platform for standalone esbuild binary: ${key}`);
+    const binPath = path.join(binDir, `esbuild-${ESBUILD_VERSION}`);
+    if (fs.existsSync(binPath)) return binPath;
+    fs.mkdirSync(binDir, { recursive: true });
+    const tgzUrl = `https://registry.npmjs.org/@esbuild/${pkg}/-/${pkg}-${ESBUILD_VERSION}.tgz`;
+    const tmpPath = `${binPath}.tmp.${process.pid}`;
+    cp.execFileSync(
+      "sh",
+      [
+        "-c",
+        `curl -fsSL "${tgzUrl}" | tar -xzO package/bin/esbuild > "${tmpPath}" && chmod 755 "${tmpPath}" && mv "${tmpPath}" "${binPath}"`,
+      ],
+      { stdio: quietStdout ? "pipe" : "inherit" },
+    );
+    return binPath;
+  };
+
+  const esbuildBin = ensureEsbuild();
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.rmSync(stageDir, { recursive: true, force: true });
+
+  /** @param {string} srcDir @param {string} dstDir */
+  const stageTree = (srcDir, dstDir) => {
+    if (!fs.existsSync(srcDir)) return;
+    fs.mkdirSync(dstDir, { recursive: true });
+    for (const ent of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      const sPath = path.join(srcDir, ent.name);
+      const dPath = path.join(dstDir, ent.name);
+      if (ent.isDirectory()) stageTree(sPath, dPath);
+      else if (ent.name.endsWith(".js")) {
+        const raw = fs.readFileSync(sPath, "utf8");
+        const rewritten = raw.replace(
+          /(from\s+["'])(?:\.\.\/)+(?:lmn|op)\/(lmn|op|ssr|hints|scheduler|gesture|resize|template|stream)\.js(["'])/g,
+          "$1./$2.min.js$3",
+        );
+        fs.writeFileSync(dPath, rewritten, "utf8");
+      }
+    }
+  };
+  stageTree(path.join(root, "src/layar"), path.join(stageDir, "src/layar"));
+  stageTree(path.join(root, "src/davis"), path.join(stageDir, "src/davis"));
+
+  /** @param {string} entry @param {string} outfile @param {boolean} [useStage] */
+  const runEsbuild = (entry, outfile, useStage = false) => {
+    const actualEntry = useStage ? path.join(stageDir, entry) : path.join(root, entry);
+    const args = [
+      actualEntry,
+      "--bundle",
+      "--minify",
+      "--sourcemap=external",
+      "--format=esm",
+      "--target=esnext",
+      `--outfile=${outfile}`,
+      ...(useStage ? KERNEL_EXTERNALS : []),
+    ];
+    cp.execFileSync(esbuildBin, args, { stdio: quietStdout ? "pipe" : "inherit" });
+
+    if (useStage) {
+      const mapPath = `${outfile}.map`;
+      const mapJson = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+      if (Array.isArray(mapJson.sources)) {
+        mapJson.sources = mapJson.sources.map(
+          (/** @type {string} */ s, /** @type {number} */ i) => {
+            const abs = path.resolve(path.dirname(outfile), s);
+            if (!abs.startsWith(stageDir)) return s;
+            const origAbs = path.join(root, path.relative(stageDir, abs));
+            if (Array.isArray(mapJson.sourcesContent) && fs.existsSync(origAbs)) {
+              mapJson.sourcesContent[i] = fs.readFileSync(origAbs, "utf8");
+            }
+            return path.relative(path.dirname(outfile), origAbs).replaceAll("\\", "/");
+          },
+        );
+        fs.writeFileSync(mapPath, JSON.stringify(mapJson), "utf8");
+      }
+    }
+  };
+
+  const fmt = (/** @type {number} */ n) => `${n.toLocaleString("en-US")} B`;
+  /** @type {Array<Record<string, string>>} */
+  const tableRows = [];
+  /** @type {Array<{ name: string, spec: string, minified: number, gzip: number, brotli: number, budget: number, headroom: number }>} */
+  const metrics = [];
+  /** @type {ExertErrorItem[]} */
+  const failures = [];
+
+  try {
+    for (const item of bundles) {
+      if (!fs.existsSync(path.join(root, item.entry))) continue;
+      const outfile = path.join(outDir, item.out);
+      runEsbuild(item.entry, outfile, Boolean(item.sibling));
+
+      const minBuf = fs.readFileSync(outfile);
+      const mapBuf = fs.readFileSync(`${outfile}.map`);
+      const gz = zlib.gzipSync(minBuf, { level: 9 }).byteLength;
+      const br = zlib.brotliCompressSync(minBuf, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 },
+      }).byteLength;
+
+      metrics.push({
+        name: item.name,
+        spec: item.spec,
+        minified: minBuf.byteLength,
+        gzip: gz,
+        brotli: br,
+        budget: item.budget,
+        headroom: item.budget - br,
+      });
+
+      tableRows.push({
+        Bundle: `\`${item.spec}\` (\`${item.entry}\`)`,
+        Minified: `\`${fmt(minBuf.byteLength)}\``,
+        "Gzip (L9)": `\`${fmt(gz)}\``,
+        "Brotli (Q11)": `**\`${fmt(br)}\`**`,
+        "Source Map": `\`${fmt(mapBuf.byteLength)}\``,
+        Budget: `\`<= ${fmt(item.budget)}\``,
+      });
+
+      if (br > item.budget) {
+        failures.push({
+          message: `${item.spec}: Brotli ${br} B exceeds budget ${item.budget} B`,
+          path: ["size", item.name],
+          extensions: { code: "X03", brotli: br, budget: item.budget },
+        });
+      }
+    }
+
+    for (const dir of ["extensions/lmnop", "extensions/layar", "extensions/davis"]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const f of fs
+        .readdirSync(dir)
+        .filter((x) => x.endsWith(".js"))
+        .sort()) {
+        const base = path.basename(f, ".js");
+        runEsbuild(path.join(dir, f), path.join(outDir, `${base}.min.js`), false);
+      }
+    }
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  }
+
+  for (const dir of ["src", "src/lmn", "src/op", "src/layar", "src/davis"]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs
+      .readdirSync(dir)
+      .filter((x) => x.endsWith(".d.ts"))
+      .sort()) {
+      fs.copyFileSync(path.join(dir, f), path.join(outDir, f));
+    }
+  }
+
+  const assets = fs
+    .readdirSync(outDir)
+    .filter((f) => /\.(?:min\.js|min\.css|map|d\.ts)$/.test(f))
+    .sort();
+  const sums = assets
+    .map(
+      (f) =>
+        `${crypto
+          .createHash("sha256")
+          .update(fs.readFileSync(path.join(outDir, f)))
+          .digest("hex")}  ${f}`,
+    )
+    .join("\n");
+  fs.writeFileSync(path.join(outDir, "SHA256SUMS.txt"), `${sums}\n`, "utf8");
+
+  const cols = ["Bundle", "Minified", "Gzip (L9)", "Brotli (Q11)", "Source Map", "Budget"];
+  writeFragment(
+    "bench-size.md",
+    renderMarkdownTable(cols, tableRows, ["left", "right", "right", "right", "right", "right"]),
+  );
+
+  if (!quietStdout) {
+    const strip = (/** @type {string} */ s) => s.replaceAll("`", "").replaceAll("*", "");
+    const plainRows = tableRows.map((r) => [
+      strip(r.Bundle),
+      strip(r.Minified),
+      strip(r["Gzip (L9)"]),
+      strip(r["Brotli (Q11)"]),
+      strip(r["Source Map"]),
+      strip(r.Budget),
+    ]);
+    const headers = ["bundle", "min", "gzip", "brotli", "map", "budget"];
+    const widths = headers.map((h, i) =>
+      Math.max(h.length, ...plainRows.map((row) => row[i].length)),
+    );
+    const sep = "-".repeat(widths.reduce((acc, w) => acc + w, 0) + (widths.length - 1) * 3);
+    const fmtRow = (/** @type {string[]} */ cells) =>
+      cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join(" | ");
+    infoLog("ℹ start of bundle size report");
+    infoLog(`ℹ ${sep}`);
+    infoLog(`ℹ ${fmtRow(headers)}`);
+    infoLog(`ℹ ${sep}`);
+    for (const row of plainRows) infoLog(`ℹ ${fmtRow(row)}`);
+    infoLog(`ℹ ${sep}`);
+    infoLog(`ℹ emitted ${assets.length + 1} files -> ${outDir}`);
+    infoLog("ℹ end of bundle size report");
+  }
+
+  return { emitted: assets.length + 1, bundles: metrics, failures };
+}
+
+/** @param {{ write: boolean, requireAllBenchmarks: boolean }} opts */
+export async function syncReadme({ write, requireAllBenchmarks }) {
+  const { cp, fs, path, root, fragmentsDir, biomeBin } = await loadNodeDeps();
+  fs.mkdirSync(fragmentsDir, { recursive: true });
+
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(root, "package.json"), "utf8"));
+  const exportRows = Object.entries(pkg.exports ?? {}).map(([subpath, target]) => {
+    const spec = subpath === "." ? pkg.name : `${pkg.name}/${subpath.slice(2)}`;
+    const imp = typeof target === "string" ? target : (target.import ?? target.default);
+    const types = typeof target === "string" ? "—" : target.types;
+    return {
+      "Import Specifier": `\`${spec}\``,
+      "Runtime Entry": `\`${imp}\``,
+      "Type Declarations": `\`${types}\``,
+    };
+  });
+  writeFragment(
+    "doc-exports.md",
+    renderMarkdownTable(["Import Specifier", "Runtime Entry", "Type Declarations"], exportRows),
+  );
+
+  /** @type {Array<[string, string[]]>} */
+  const defGroups = [
+    [
+      "doc-definitions-lmnop.md",
+      [
+        "src/lmn/lmn.d.ts",
+        "src/op/op.d.ts",
+        "src/lmn/ssr.d.ts",
+        "src/lmn/hints.d.ts",
+        "src/op/scheduler.d.ts",
+        "src/lmn/gesture.d.ts",
+      ],
+    ],
+    ["doc-definitions-layar.md", ["src/layar/layar.d.ts"]],
+    ["doc-definitions-davis.md", ["src/davis/davis.d.ts"]],
+  ];
+  for (const [frag, files] of defGroups) {
+    const rows = files.flatMap((p) => {
+      const full = path.resolve(root, p);
+      return fs.existsSync(full) ? parseDefinitions(fs.readFileSync(full, "utf8"), p) : [];
+    });
+    if (rows.length > 0) {
+      writeFragment(
+        frag,
+        renderMarkdownTable(["Symbol", "Kind", "Signature", "Description"], rows),
+      );
+    }
+  }
+
+  const docTargets = ["README.md", "QUALITY.md", "docs/layar.md", "docs/davis.md"]
+    .filter((rel) => fs.existsSync(path.resolve(root, rel)))
+    .map((rel) => ({
+      name: rel,
+      path: path.resolve(root, rel),
+      content: fs.readFileSync(path.resolve(root, rel), "utf8"),
+      mutated: false,
+    }));
+
+  const markerRe = /<!--\s*([a-z0-9._-]+\.md)\s*-->([\s\S]*?)<!--\s*\/\1\s*-->/g;
+  let totalVerified = 0;
+  /** @type {string[]} */
+  const updatedDocs = [];
+
+  for (const doc of docTargets) {
+    /** @type {Set<string>} */
+    const docMarkers = new Set();
+    for (const m of doc.content.matchAll(markerRe)) docMarkers.add(m[1]);
+    totalVerified += docMarkers.size;
+
+    for (const markerName of docMarkers) {
+      const fragPath = path.resolve(fragmentsDir, markerName);
+      if (!fs.existsSync(fragPath)) {
+        if (requireAllBenchmarks) {
+          throw new Error(
+            `[X08] Missing fragment "${markerName}". Run "npm run bench" and "npm run size" first.`,
+          );
+        }
+        continue;
+      }
+      const body = fs.readFileSync(fragPath, "utf8").trim();
+      if (!body) continue;
+
+      const expectedBlock = `<!-- ${markerName} -->\n${body}\n<!-- /${markerName} -->`;
+      if (doc.content.includes(expectedBlock)) continue;
+
+      const isDeterministic = markerName.startsWith("doc-") || markerName === "bench-size.md";
+      if (!write && !isDeterministic) continue;
+      if (!write) {
+        throw new Error(
+          `[X08] ${doc.name} marker <!-- ${markerName} --> is out of sync. Run "npm run sync".`,
+        );
+      }
+      const replaceRe = new RegExp(
+        `<!--\\s*${markerName.replace(/\./g, "\\.")}\\s*-->[\\s\\S]*?<!--\\s*/${markerName.replace(/\./g, "\\.")}\\s*-->`,
+      );
+      doc.content = doc.content.replace(replaceRe, () => expectedBlock);
+      doc.mutated = true;
+    }
+
+    if (doc.mutated) {
+      const formatted = cp.execFileSync(biomeBin, ["format", `--stdin-file-path=${doc.path}`], {
+        input: doc.content,
+        encoding: "utf8",
+      });
+      fs.writeFileSync(doc.path, formatted, "utf8");
+      updatedDocs.push(doc.name);
+      infoLog(`[exert:sync] updated ${doc.name}`);
+    }
+  }
+
+  if (updatedDocs.length === 0) infoLog(`[exert:sync] OK — ${totalVerified} markers verified.`);
+  return { markersVerified: totalVerified, updatedDocs };
+}
+
+/** @param {boolean} [stagedOnly] */
+export async function verifyExertRules(stagedOnly = false) {
+  const { cp, fs, path, root } = await loadNodeDeps();
+  const { rules } = loadExertConfig();
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(root, "package.json"), "utf8"));
+
+  /** @type {Record<string, () => Promise<void> | void>} */
+  const handlers = {
+    dag() {
+      if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+        throw new Error("[X01] Runtime dependencies are forbidden in lmnop.");
+      }
+      if (pkg.sideEffects !== false) {
+        throw new Error("[X01] package.json must set sideEffects: false.");
+      }
+      if (
+        (pkg.files ?? []).some(
+          (/** @type {string} */ f) => f.includes("widget") || f.includes("extension"),
+        )
+      ) {
+        throw new Error("[X01] extensions/ must remain excluded from package.json files.");
+      }
+      for (const headlessFile of ["src/layar/ar/ar.js", "src/layar/ar/solver.js"]) {
+        const code = fs.readFileSync(path.resolve(root, headlessFile), "utf8");
+        if (
+          /lmn\.js["']/.test(code) ||
+          /\b(window\.|document\.|HTMLElement|customElements|ResizeObserver)\b/.test(code)
+        ) {
+          throw new Error(`[X01] ${headlessFile} must remain zero-DOM.`);
+        }
+      }
+      for (const f of fs.readdirSync(path.resolve(root, "src/davis/da"))) {
+        if (!f.endsWith(".js")) continue;
+        const code = fs.readFileSync(path.resolve(root, "src/davis/da", f), "utf8");
+        if (/\.\.\/vis\//.test(code)) {
+          throw new Error(`[X01] Cross-import to vis detected in src/davis/da/${f}.`);
+        }
+      }
+      for (const f of fs.readdirSync(path.resolve(root, "src/davis/vis"))) {
+        if (!f.endsWith(".js")) continue;
+        const code = fs
+          .readFileSync(path.resolve(root, "src/davis/vis", f), "utf8")
+          .replace(/\/\*[\s\S]*?\*\//g, "");
+        for (const m of code.matchAll(/^\s*import\s+.*from\s+["']([^"']+)["']/gm)) {
+          if (m[1].includes("../da/") && !(f === "graph.js" && m[1] === "../da/topology.js")) {
+            throw new Error(`[X01] Cross-import to da detected in src/davis/vis/${f} (${m[1]}).`);
+          }
+        }
+      }
+      for (const extSub of ["extensions/lmnop", "extensions/layar", "extensions/davis"]) {
+        const extDir = path.resolve(root, extSub);
+        if (!fs.existsSync(extDir)) continue;
+        for (const file of fs.readdirSync(extDir)) {
+          if (!file.endsWith(".js")) continue;
+          const wSrc = fs.readFileSync(path.resolve(extDir, file), "utf8");
+          for (const m of wSrc.matchAll(/^\s*import\s+.*from\s+["']([^"']+)["']/gm)) {
+            if (!m[1].startsWith("../../src/") && !m[1].startsWith("./")) {
+              throw new Error(`[X01] Disallowed external import "${m[1]}" in ${extSub}/${file}.`);
+            }
+          }
+        }
+      }
+    },
+    "no-node-builtins"() {
+      /** @param {string} relDir */
+      const scan = (relDir) => {
+        const abs = path.resolve(root, relDir);
+        if (!fs.existsSync(abs)) return;
+        for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {
+          const childRel = `${relDir}/${ent.name}`;
+          if (ent.isDirectory()) scan(childRel);
+          else if (ent.name.endsWith(".js")) {
+            const code = fs.readFileSync(path.resolve(root, childRel), "utf8");
+            if (/from\s+["']node:|\bprocess\.|\bBuffer\b/.test(code)) {
+              throw new Error(`[X02] Node-only builtin/global detected inside ${childRel}.`);
+            }
+          }
+        }
+      };
+      scan("src");
+      scan("extensions");
+    },
+    "size-budgets"() {},
+    "coverage-gates"() {},
+    "lf-and-types"() {
+      const gitDir = path.resolve(root, ".git");
+      if (!fs.existsSync(gitDir)) return;
+      const args = stagedOnly
+        ? ["diff", "--cached", "--name-only", "--diff-filter=ACMR"]
+        : ["ls-files"];
+      const out = cp.execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+      for (const rel of out ? out.split("\n").filter(Boolean) : []) {
+        const abs = path.resolve(root, rel);
+        if (!fs.existsSync(abs)) continue;
+        const buf = fs.readFileSync(abs);
+        if (!buf.includes(0x00) && buf.includes(0x0d)) {
+          throw new Error(`[X05] CRLF (\\r) detected in "${rel}". Convert line endings to LF.`);
+        }
+      }
+    },
+    "sha-actions"() {},
+    "cache-clean"() {
+      for (const banned of [".cache", "coverage", ".exert", "scripts"]) {
+        if (fs.existsSync(path.resolve(root, banned))) {
+          throw new Error(`[X07] Disallowed legacy/ephemeral directory "./${banned}" at root.`);
+        }
+      }
+    },
+    async "doc-markers"() {
+      if (!stagedOnly) await syncReadme({ write: false, requireAllBenchmarks: false });
+    },
+  };
+
+  /** @type {string[]} */
+  const checked = [];
+  for (const r of rules) {
+    const fn = handlers[r.check];
+    if (!fn) throw new Error(`Unknown rule check handler "${r.check}" for ${r.id}`);
+    await fn();
+    checked.push(r.id);
+  }
+
+  infoLog(
+    `[exert:verify] verified ${checked.length} rules (${stagedOnly ? "staged" : "workspace"}).`,
+  );
+  return { rulesVerified: checked.length, ids: checked };
+}
+
+/** @param {boolean} writeMode */
+async function checkActions(writeMode) {
+  const { cp, fsp, path, util, root } = await loadNodeDeps();
+  const execFileAsync = util.promisify(cp.execFile);
+  const wfDir = path.resolve(root, ".github/workflows");
+  const usesRe =
+    /^(\s*(?:-\s*)?uses:\s*)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?)@([^\s#]+)(?:\s*#\s*(\S+).*)?$/;
+  const tagRe = /^([0-9a-f]{40})\trefs\/tags\/(v?(\d+)\.(\d+)\.(\d+))(\^\{\})?$/;
+  const shaRe = /^[0-9a-f]{40}$/;
+
+  const entries = await fsp.readdir(wfDir);
+  const ymlFiles = entries.filter((f) => f.endsWith(".yml") || f.endsWith(".yaml")).sort();
+  /** @type {Map<string, string>} */
+  const fileContents = new Map();
+  /** @type {Set<string>} */
+  const uniqueRepos = new Set();
+
+  for (const file of ymlFiles) {
+    const full = path.resolve(wfDir, file);
+    const content = await fsp.readFile(full, "utf8");
+    fileContents.set(full, content);
+    for (const line of content.split("\n")) {
+      const m = line.match(usesRe);
+      if (m && !m[2].startsWith("./") && !m[2].startsWith("docker://")) {
+        uniqueRepos.add(m[2].split("/").slice(0, 2).join("/"));
+      }
+    }
+  }
+
+  /** @type {Map<string, { tag: string, sha: string }>} */
+  const remoteLatest = new Map();
+  await Promise.all(
+    [...uniqueRepos].map(async (repo) => {
+      const { stdout } = await execFileAsync(
+        "git",
+        ["ls-remote", "--tags", `https://github.com/${repo}.git`],
+        { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 },
+      );
+      /** @type {Map<string, { tag: string, major: number, minor: number, patch: number, sha: string, deref: boolean }>} */
+      const versions = new Map();
+      for (const rawLine of stdout.split("\n")) {
+        const m = rawLine.trim().match(tagRe);
+        if (!m) continue;
+        const [, sha, tag, maj, min, pat, derefSuffix] = m;
+        const isDeref = derefSuffix === "^{}";
+        const prev = versions.get(tag);
+        if (!prev || (isDeref && !prev.deref)) {
+          versions.set(tag, {
+            tag,
+            major: Number(maj),
+            minor: Number(min),
+            patch: Number(pat),
+            sha,
+            deref: isDeref,
+          });
+        }
+      }
+      const latest = [...versions.values()].sort(
+        (a, b) => b.major - a.major || b.minor - a.minor || b.patch - a.patch,
+      )[0];
+      if (!latest) throw new Error(`No SemVer tags found for ${repo}`);
+      remoteLatest.set(repo, { tag: latest.tag, sha: latest.sha });
+    }),
+  );
+
+  /** @type {ExertErrorItem[]} */
+  const errors = [];
+  for (const [fullPath, content] of fileContents.entries()) {
+    const lines = content.split("\n");
+    let changed = false;
+    for (let i = 0; i < lines.length; i += 1) {
+      const m = lines[i].match(usesRe);
+      if (!m || m[2].startsWith("./") || m[2].startsWith("docker://")) continue;
+      const [, prefix, actionPath, pinnedRef, commentTag] = m;
+      const latest = remoteLatest.get(actionPath.split("/").slice(0, 2).join("/"));
+      if (!latest) continue;
+      if (writeMode) {
+        const nextLine = `${prefix}${actionPath}@${latest.sha} # ${latest.tag}`;
+        if (lines[i] !== nextLine) {
+          lines[i] = nextLine;
+          changed = true;
+        }
+        continue;
+      }
+      const rel = path.relative(root, fullPath);
+      if (!shaRe.test(pinnedRef)) {
+        errors.push({
+          message: `${rel}:${i + 1} (${actionPath}) must be pinned to a 40-char SHA`,
+          path: ["actions", rel],
+          extensions: { code: "X06", line: i + 1 },
+        });
+      } else if (pinnedRef !== latest.sha || commentTag !== latest.tag) {
+        errors.push({
+          message: `${rel}:${i + 1} (${actionPath}) ${pinnedRef.slice(0, 12)} (${commentTag ?? ""}) != ${latest.tag} (${latest.sha.slice(0, 12)})`,
+          path: ["actions", rel],
+          extensions: {
+            code: "X06",
+            line: i + 1,
+            expectedTag: latest.tag,
+            expectedSha: latest.sha,
+          },
+        });
+      }
+    }
+    if (writeMode && changed) await fsp.writeFile(fullPath, lines.join("\n"), "utf8");
+  }
+
+  if (errors.length === 0) {
+    infoLog(`[exert:actions] OK — ${uniqueRepos.size} external actions pinned.`);
+  }
+  return {
+    ok: errors.length === 0,
+    data: {
+      ok: errors.length === 0,
+      actions: uniqueRepos.size,
+      mode: writeMode ? "write" : "check",
+    },
+    errors,
+  };
+}
+
+// ----------------------------------------------------------------------------
+// 6. Unified `{ data, errors, extensions }` Pipeline Executor
+// ----------------------------------------------------------------------------
+
+/**
+ * @param {string[]} stages
+ * @param {{ write?: boolean, strict?: boolean, outDir?: string }} [opts]
+ * @returns {Promise<ExertEnvelope>}
+ */
+export async function executeStages(stages, opts = {}) {
+  const t0 = performance.now();
+  /** @type {Record<string, unknown>} */
+  const data = {};
+  /** @type {ExertErrorItem[]} */
+  const errors = [];
+
+  for (const stage of stages) {
+    try {
+      if (stage === "lint") {
+        const r = await stageLint(Boolean(opts.write));
+        data.lint = r.data;
+        errors.push(...r.errors);
+      } else if (stage === "typecheck") {
+        const r = await stageTypecheck();
+        data.typecheck = r.data;
+        errors.push(...r.errors);
+      } else if (stage === "test") {
+        const r = await stageTest();
+        data.test = r.data;
+        errors.push(...r.errors);
+      } else if (stage === "cov") {
+        const r = await stageCov();
+        data.cov = r.data;
+        errors.push(...r.errors);
+      } else if (stage === "build" || stage === "size") {
+        const b = await buildBundles(opts.outDir);
+        const v = stage === "size" ? await verifyBundles() : null;
+        data[stage] = { emitted: b.emitted, verified: Boolean(v), bundles: b.bundles };
+        errors.push(...b.failures);
+      } else if (stage === "verify-bundles") {
+        data.verifyBundles = await verifyBundles(
+          opts.outDir ? new URL(`${opts.outDir.replace(/\/?$/, "/")}`, import.meta.url) : undefined,
+        );
+      } else if (stage === "sync") {
+        data.sync = await syncReadme({
+          write: Boolean(opts.write),
+          requireAllBenchmarks: Boolean(opts.strict),
+        });
+      } else if (stage === "verify") {
+        data.verify = await verifyExertRules(false);
+      } else if (stage === "actions") {
+        const r = await checkActions(Boolean(opts.write));
+        data.actions = r.data;
+        errors.push(...r.errors);
+      } else if (stage === "bench") {
+        const r = await stageBench();
+        data.bench = r.data;
+        errors.push(...r.errors);
+      } else {
+        errors.push({
+          message: `Unknown stage "${stage}"`,
+          path: [stage],
+          extensions: { code: "E_STAGE" },
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const codeMatch = msg.match(/\[(X\d+)\]/);
+      errors.push({
+        message: msg,
+        path: [stage],
+        extensions: { code: codeMatch?.[1] ?? "E_EXEC" },
+      });
+    }
+    if (errors.length > 0) break;
+  }
+
+  const runtime = /** @type {any} */ (globalThis).Deno
+    ? "deno"
+    : /** @type {any} */ (globalThis).Bun
+      ? "bun"
+      : "node";
+
+  return {
+    data,
+    ...(errors.length > 0 ? { errors } : {}),
+    extensions: {
+      stages,
+      ok: errors.length === 0,
+      runtime,
+      elapsedMs: Math.round(performance.now() - t0),
+    },
+  };
+}
+
+// ----------------------------------------------------------------------------
+// 7. Read-Only Query Engine & Stdio JSON-RPC 2.0 MCP Server (`exert.mjs mcp`)
+// ----------------------------------------------------------------------------
+
+/**
+ * @param {{ topic?: string, filter?: string }} q
+ * @returns {ExertEnvelope}
+ */
+export function executeQuery(q = {}) {
+  const t0 = performance.now();
+  const { fs, path, root, fragmentsDir } = syncNodeBuiltins();
+  const topic = q.topic ?? "rules";
+  const needle = (q.filter ?? "").toLowerCase();
+  const cfg = loadExertConfig();
+  /** @type {Record<string, unknown>} */
+  const data = {};
+
+  if (topic === "rules" || topic === "all") {
+    data.rules = cfg.rules.filter(
+      (r) =>
+        !needle ||
+        r.id.toLowerCase().includes(needle) ||
+        r.scope.toLowerCase().includes(needle) ||
+        r.rule.toLowerCase().includes(needle),
+    );
+  }
+  if (topic === "bundles" || topic === "all") {
+    data.bundles = cfg.bundles.filter(
+      (b) =>
+        !needle || b.name.toLowerCase().includes(needle) || b.spec.toLowerCase().includes(needle),
+    );
+  }
+  if (topic === "coverage" || topic === "all") {
+    data.coverage = cfg.coverage.filter(
+      (c) => !needle || c.runtime.includes(needle) || (c.file ?? "").toLowerCase().includes(needle),
+    );
+  }
+  if (topic === "exports" || topic === "all") {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(root, "package.json"), "utf8"));
+    data.exports = Object.entries(pkg.exports ?? {}).filter(
+      ([k]) => !needle || k.toLowerCase().includes(needle),
+    );
+  }
+  if (topic === "types") {
+    const dtsFiles = [
+      "src/lmn/lmn.d.ts",
+      "src/op/op.d.ts",
+      "src/lmn/ssr.d.ts",
+      "src/lmn/hints.d.ts",
+      "src/op/scheduler.d.ts",
+      "src/lmn/gesture.d.ts",
+      "src/layar/layar.d.ts",
+      "src/davis/davis.d.ts",
+    ];
+    const defs = dtsFiles.flatMap((rel) => {
+      const full = path.resolve(root, rel);
+      return fs.existsSync(full) ? parseDefinitions(fs.readFileSync(full, "utf8"), rel) : [];
+    });
+    data.types = defs.filter(
+      (d) =>
+        !needle ||
+        d.Symbol.toLowerCase().includes(needle) ||
+        d.Description.toLowerCase().includes(needle),
+    );
+  }
+  if (topic === "status") {
+    const frags = fs.existsSync(fragmentsDir)
+      ? fs
+          .readdirSync(fragmentsDir)
+          .filter((f) => f.endsWith(".md"))
+          .sort()
+      : [];
+    data.status = { fragments: frags, count: frags.length };
+  }
+
+  return {
+    data,
+    extensions: {
+      op: "query",
+      topic,
+      filter: q.filter ?? null,
+      elapsedMs: Math.round(performance.now() - t0),
+    },
+  };
+}
+
+async function runMcpServer() {
+  quietStdout = true;
+  let useContentLength = false;
+  let buf = Buffer.alloc(0);
+
+  /** @param {Record<string, unknown>} msg */
+  const send = (msg) => {
+    const json = JSON.stringify(msg);
+    if (useContentLength) {
+      const byteLen = Buffer.byteLength(json, "utf8");
+      process.stdout.write(`Content-Length: ${byteLen}\r\n\r\n${json}`);
+    } else {
+      process.stdout.write(`${json}\n`);
+    }
+  };
+
+  /** @param {Record<string, any>} req */
+  const handleRpc = async (req) => {
+    const { id, method, params } = req;
+    if (method === "notifications/initialized" || id === undefined) return;
+    if (method === "initialize") {
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: params?.protocolVersion ?? "2024-11-05",
+          capabilities: { tools: {} },
+          serverInfo: { name: "lmnop-exert", version: "0.5.0" },
+        },
+      });
+      return;
+    }
+    if (method === "ping") {
+      send({ jsonrpc: "2.0", id, result: {} });
+      return;
+    }
+    if (method === "tools/list") {
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          tools: [
+            {
+              name: "exert_query",
+              description:
+                "Query .exert.jsonl rules, Brotli budgets, coverage floors, package exports, or .d.ts type symbols in {data, errors, extensions} format.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  topic: {
+                    type: "string",
+                    enum: ["rules", "bundles", "coverage", "exports", "types", "status", "all"],
+                  },
+                  filter: { type: "string" },
+                },
+              },
+            },
+            {
+              name: "exert_verify",
+              description:
+                "Run lmnop verification gates (lint, typecheck, test, cov, size, sync, verify, actions) and return {data, errors, extensions}.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  stages: {
+                    type: "array",
+                    items: {
+                      type: "string",
+                      enum: [
+                        "lint",
+                        "typecheck",
+                        "test",
+                        "cov",
+                        "size",
+                        "sync",
+                        "verify",
+                        "actions",
+                      ],
+                    },
+                  },
+                  write: { type: "boolean" },
+                },
+              },
+            },
+          ],
+        },
+      });
+      return;
+    }
+    if (method === "tools/call") {
+      const toolName = params?.name;
+      const args = params?.arguments ?? {};
+      if (toolName === "exert_query") {
+        const env = executeQuery(args);
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: { content: [{ type: "text", text: JSON.stringify(env) }], isError: false },
+        });
+        return;
+      }
+      if (toolName === "exert_verify") {
+        const stages =
+          Array.isArray(args.stages) && args.stages.length > 0 ? args.stages : ["verify"];
+        const env = await executeStages(stages, { write: Boolean(args.write) });
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(env) }],
+            isError: Boolean(env.errors?.length),
+          },
+        });
+        return;
+      }
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32601, message: `Unknown tool "${String(toolName)}"` },
+      });
+      return;
+    }
+    send({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Unknown method "${String(method)}"` },
+    });
+  };
+
+  process.stdin.on("data", (chunk) => {
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+    buf = Buffer.concat([buf, bytes]);
+    while (buf.length > 0) {
+      const head = buf.subarray(0, Math.min(buf.length, 64)).toString("utf8");
+      if (head.startsWith("Content-Length:")) {
+        useContentLength = true;
+        const sepIdx = buf.indexOf("\r\n\r\n");
+        if (sepIdx === -1) break;
+        const headerStr = buf.subarray(0, sepIdx).toString("utf8");
+        const m = headerStr.match(/Content-Length:\s*(\d+)/i);
+        const len = m ? Number(m[1]) : 0;
+        const bodyEnd = sepIdx + 4 + len;
+        if (buf.length < bodyEnd) break;
+        const body = buf.subarray(sepIdx + 4, bodyEnd).toString("utf8");
+        buf = buf.subarray(bodyEnd);
+        void handleRpc(JSON.parse(body));
+      } else {
+        const nlIdx = buf.indexOf("\n");
+        if (nlIdx === -1) break;
+        const line = buf.subarray(0, nlIdx).toString("utf8").trim();
+        buf = buf.subarray(nlIdx + 1);
+        if (line) void handleRpc(JSON.parse(line));
+      }
+    }
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 8. Git Hooks & Static Dev Server
+// ----------------------------------------------------------------------------
+
+async function runHooksSubcommand(/** @type {string[]} */ args) {
+  const { cp, fs, path, root, biomeBin } = await loadNodeDeps();
+  const sub = args[0] ?? "verify";
+  const gitDir = path.resolve(root, ".git");
+  const run = (/** @type {string} */ b, /** @type {string[]} */ a) =>
+    cp.execFileSync(b, a, { cwd: root, stdio: quietStdout ? "pipe" : "inherit" });
+
+  if (sub === "install") {
+    if (!fs.existsSync(gitDir)) return { installed: false };
+    const hooksDir = path.resolve(gitDir, "hooks");
+    fs.mkdirSync(hooksDir, { recursive: true });
+    for (const stage of ["pre-commit", "commit-msg", "pre-push"]) {
+      const hookFile = path.resolve(hooksDir, stage);
+      fs.writeFileSync(
+        hookFile,
+        `#!/bin/sh\nset -e\nexec node .exert.mjs hooks ${stage} "$@"\n`,
+        "utf8",
+      );
+      fs.chmodSync(hookFile, 0o755);
+    }
+    infoLog("[exert:hooks] installed pre-commit, commit-msg, pre-push -> .exert.mjs");
+    return { installed: true, hooks: ["pre-commit", "commit-msg", "pre-push"] };
+  }
+  if (sub === "pre-commit") {
+    const b = await buildBundles();
+    if (b.failures.length > 0) throw new Error(b.failures[0].message);
+    await verifyBundles();
+    const syncRes = await syncReadme({ write: true, requireAllBenchmarks: false });
+    if (syncRes.updatedDocs.length > 0) run("git", ["add", "--", ...syncRes.updatedDocs]);
+    await verifyExertRules(true);
+    const out = cp
+      .execFileSync("git", ["diff", "--cached", "--name-only", "--diff-filter=ACMR"], {
+        cwd: root,
+        encoding: "utf8",
+      })
+      .trim();
+    const staged = (out ? out.split("\n") : []).filter((f) =>
+      /\.(?:m?js|d\.ts|css|json|html|md)$/.test(f),
+    );
+    if (staged.length > 0) {
+      run(biomeBin, ["check", "--write", ...staged]);
+      run("git", ["add", "--", ...staged]);
+    }
+    const tc = await stageTypecheck();
+    if (!tc.ok) throw new Error(tc.errors[0]?.message ?? "Typecheck failed");
+    return { hook: "pre-commit", ok: true };
+  }
+  if (sub === "commit-msg") {
+    const msgFile = args[1];
+    if (!msgFile || !fs.existsSync(msgFile)) return { hook: "commit-msg", ok: true };
+    const raw = fs.readFileSync(msgFile, "utf8");
+    if (raw.includes("\r")) throw new Error("[X05] Commit message contains CRLF.");
+    const subject = raw
+      .split("\n")
+      .find((l) => l.trim() && !l.startsWith("#"))
+      ?.trim();
+    if (!subject || subject.length < 4) throw new Error("Commit subject must be >= 4 chars.");
+    if (subject.length > 88)
+      throw new Error(`Commit subject exceeds 88 chars (${subject.length}).`);
+    return { hook: "commit-msg", ok: true };
+  }
+  if (sub === "pre-push") {
+    const env = await executeStages(
+      ["actions", "lint", "typecheck", "cov", "size", "sync", "verify"],
+      {
+        write: true,
+      },
+    );
+    if (env.errors?.length) throw new Error(env.errors[0].message);
+    return { hook: "pre-push", ok: true };
+  }
+  return verifyExertRules(false);
+}
+
+async function runServe() {
+  const { fsp, http, os, path, root } = await loadNodeDeps();
+  const port = Number(process.env.PORT ?? 8080);
+  const host = process.env.HOST ?? "0.0.0.0";
+  /** @type {Record<string, string>} */
+  const mime = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".wasm": "application/wasm",
+    ".txt": "text/plain; charset=utf-8",
+  };
+  const server = http.createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const rawPath = (req.url ?? "/").split("?")[0];
+      const rel = decodeURIComponent(rawPath).replace(/^\/+/, "");
+      let filePath = path.resolve(root, rel || "examples/index.html");
+      if (filePath !== root && !filePath.startsWith(`${root}${path.sep}`)) {
+        res.writeHead(403).end("Forbidden");
+        return;
+      }
+      const info = await fsp.stat(filePath).catch(() => null);
+      if (info?.isDirectory()) filePath = path.resolve(filePath, "index.html");
+      const body = await fsp.readFile(filePath);
+      const type = mime[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
+      res.writeHead(200, { "Content-Type": type }).end(body);
+    } catch {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not Found");
+    }
+  });
+  server.listen(port, host, () => {
+    console.log(`[exert:serve] http://localhost:${port}/examples/`);
+    for (const addrs of Object.values(os.networkInterfaces())) {
+      for (const addr of addrs ?? []) {
+        if (addr.family === "IPv4" && !addr.internal) {
+          console.log(`[exert:serve] http://${addr.address}:${port}/examples/`);
+        }
+      }
+    }
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 9. CLI Router
+// ----------------------------------------------------------------------------
+
+const rawArgs =
+  /** @type {any} */ (globalThis).Deno?.args ??
+  /** @type {any} */ (globalThis).process?.argv?.slice(2) ??
+  [];
+const isDirectMain = (() => {
+  const g = /** @type {any} */ (globalThis);
+  if (g.Deno) return import.meta.main === true;
+  if (g.process?.argv?.[1]) {
+    return import.meta.url.endsWith(
+      String(g.process.argv[1]).replaceAll("\\", "/").split("/").pop() ?? ".exert.mjs",
+    );
+  }
+  return false;
+})();
+
+if (isDirectMain) {
+  const jsonMode = rawArgs.includes("--json");
+  quietStdout = jsonMode;
+  const cleanArgs = rawArgs.filter((/** @type {string} */ a) => a !== "--json");
+  const [cmd = "help", ...rest] = cleanArgs;
+
+  /** @param {ExertEnvelope} env */
+  const finish = (env) => {
+    if (jsonMode) {
+      process.stdout.write(`${JSON.stringify(env)}\n`);
+    } else if (env.errors?.length) {
+      for (const err of env.errors) {
+        const loc = err.extensions?.file
+          ? ` (${err.extensions.file}:${err.extensions.line}:${err.extensions.col})`
+          : "";
+        console.error(`✖ [${err.extensions?.code ?? "ERR"}]${loc} ${err.message}`);
+      }
+    } else {
+      console.info(
+        `✔ [exert] ${Array.isArray(env.extensions.stages) ? env.extensions.stages.join(" -> ") : cmd} (${env.extensions.elapsedMs}ms)`,
+      );
+    }
+    if (env.errors?.length) process.exitCode = 1;
+  };
+
+  if (cmd === "mcp") {
+    await runMcpServer();
+  } else if (cmd === "serve") {
+    await runServe();
+  } else if (cmd === "query") {
+    const topic = rest.find((/** @type {string} */ a) => !a.startsWith("-")) ?? "rules";
+    const filterArg = rest.find((/** @type {string} */ a) => a.startsWith("--filter="));
+    const env = executeQuery({ topic, filter: filterArg?.slice(9) });
+    if (jsonMode) process.stdout.write(`${JSON.stringify(env)}\n`);
+    else console.log(JSON.stringify(env, null, 2));
+  } else if (cmd === "hooks") {
+    const t0 = performance.now();
+    try {
+      const res = await runHooksSubcommand(rest);
+      finish({
+        data: { hooks: res },
+        extensions: {
+          stages: [`hooks:${rest[0] ?? "verify"}`],
+          ok: true,
+          elapsedMs: Math.round(performance.now() - t0),
+        },
+      });
+    } catch (err) {
+      finish({
+        data: null,
+        errors: [{ message: err instanceof Error ? err.message : String(err), path: ["hooks"] }],
+        extensions: {
+          stages: [`hooks:${rest[0] ?? "verify"}`],
+          ok: false,
+          elapsedMs: Math.round(performance.now() - t0),
+        },
+      });
+    }
+  } else if (cmd === "check") {
+    finish(
+      await executeStages(["lint", "typecheck", "cov", "size", "sync", "verify"], {
+        write: true,
+      }),
+    );
+  } else if (cmd === "ci") {
+    finish(
+      await executeStages(
+        ["actions", "bench", "lint", "typecheck", "cov", "size", "sync", "verify"],
+        {
+          write: true,
+          strict: true,
+        },
+      ),
+    );
+  } else if (
+    [
+      "lint",
+      "typecheck",
+      "test",
+      "cov",
+      "build",
+      "size",
+      "verify-bundles",
+      "bench",
+      "sync",
+      "verify",
+      "actions",
+    ].includes(cmd)
+  ) {
+    const posDir = rest.find((/** @type {string} */ a) => !a.startsWith("-"));
+    finish(
+      await executeStages([cmd], {
+        write: rest.includes("--write"),
+        strict: rest.includes("--strict"),
+        outDir: posDir,
+      }),
+    );
+  } else {
+    console.log(
+      "Usage: node .exert.mjs <lint|typecheck|test|cov|build|size|verify-bundles|bench|sync|verify|actions|check|ci|query|hooks|serve|mcp> [--write] [--json]",
+    );
+    if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
+  }
+}

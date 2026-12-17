@@ -13,7 +13,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
-import { renderMarkdownTable, syncFileMarkers, writeFragment } from "../scripts/sync-readme.mjs";
+import { renderMarkdownTable, syncFileMarkers, writeFragment } from "../.exert.mjs";
 import { op } from "../src/op/op.js";
 
 export const ON_REFRESH = Symbol.for("layar.onRefresh");
@@ -1064,7 +1064,7 @@ if (process.argv.includes("--report")) {
 }
 
 if (process.argv.includes("--tee-node-cov")) {
-  const { renderMarkdownTable, writeFragment } = await import("../scripts/sync-readme.mjs");
+  const { renderMarkdownTable, writeFragment } = await import("../.exert.mjs");
   let raw = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) {

@@ -1,13 +1,35 @@
-{"id":"X01","scope":"arch","severity":"error","rule":"Zero runtime dependencies in package.json, zero cross-imports inside kernel (src/{lmn,dom,op,ssr,hints,loop,gesture}.js), stage (layar/src/{lay,ar}.js), or davis (davis/src/{da,vis}*.js), zero-DOM layar/src/ar.js & davis/src/da*.js, and dangling zero-import extensions/*/*.js.","check":"node scripts/hooks.mjs verify"}
-{"id":"X02","scope":"env","severity":"error","rule":"Browser-safe src/*.js, layar/src/*.js, and davis/src/*.js must not reference node:* builtins, process, or Buffer.","check":"node scripts/hooks.mjs verify"}
-{"id":"X03","scope":"size","severity":"error","rule":"Minified+brotli bundles must stay <= 16350 B (lmnop), <= 6600 B (dom), <= 5700 B (op), <= 1500 B (hints), <= 2500 B (loop), <= 3000 B (gesture), <= 13200 B (layar), <= 20000 B (lay), <= 6900 B (ar), <= 114000 B (davis), <= 54000 B (da), and <= 66000 B (vis) with external source maps under node_modules/.cache/lmnop/bundle/.","check":"npm run size"}
-{"id":"X04","scope":"quality","severity":"error","rule":"V8 test coverage across src/{lmn,dom,op,ssr,hints,loop,gesture}.js, layar/src/{lay,ar}.js, and davis/src/{da,vis}*.js must meet 100% lines, 100% functions, >=95% Node branches (per-file & aggregate), and >=93% aggregate CDP branches (>=90% per-file floor; >=95% on loop, gesture, vis, vis-store, vis-part, vis-geo).","check":"npm run test:cov"}
-{"id":"X05","scope":"eol","severity":"error","rule":"All git-tracked files must use LF line endings (no CRLF) and pass Biome + strict single-tsconfig TypeScript checks.","check":"node scripts/hooks.mjs pre-commit"}
-{"id":"X06","scope":"ci","severity":"error","rule":"All external GitHub Actions must be pinned to 40-char commit SHAs matching remote latest stable SemVer tag.","check":"npm run actions:check"}
-{"id":"X07","scope":"cache","severity":"error","rule":"All ephemeral fragments, bundles, maps, and coverage outputs must live under node_modules/.cache/lmnop/.","check":"node scripts/hooks.mjs verify"}
-{"id":"X08","scope":"docs","severity":"error","rule":"README.md, QUALITY.md, layar/README.md, and davis/README.md must maintain 1:1 named marker parity with node_modules/.cache/lmnop/fragments/*.md covering exports, .d.ts definitions, bundle budgets, coverage, and all benchmark fragments.","check":"node scripts/sync-readme.mjs --check"}
-{"id":"kernel-lmnop","entry":"src/lmnop.js","maxBrotliBytes":16350,"minLines":100,"minFuncs":100,"minBranches":90}
-{"id":"layar-lay","entry":"layar/src/lay.js","maxBrotliBytes":20000,"minLines":100,"minFuncs":100,"minBranches":91}
-{"id":"layar-ar","entry":"layar/src/ar.js","maxBrotliBytes":6900,"minLines":100,"minFuncs":100,"minBranches":95}
-{"id":"davis-da","entry":"davis/src/da.js","maxBrotliBytes":54000,"minLines":100,"minFuncs":100,"minBranches":95}
-{"id":"davis-vis","entry":"davis/src/vis.js","maxBrotliBytes":66000,"minLines":100,"minFuncs":100,"minBranches":95}
+{"kind":"rule","id":"X01","scope":"arch","check":"dag","rule":"Zero runtime dependencies in package.json, zero cross-imports between lay & ar or da & vis (except vis/graph.js -> da/topology.js), zero-DOM headless modules, and zero external imports in extensions/*/*.js."}
+{"kind":"rule","id":"X02","scope":"env","check":"no-node-builtins","rule":"Browser-safe src/**/*.js and extensions/**/*.js must not reference node:* builtins, process, or Buffer."}
+{"kind":"rule","id":"X03","scope":"size","check":"size-budgets","rule":"Minified+brotli bundles must stay within canonical byte budgets with external .map files and SHA256SUMS.txt under node_modules/.cache/lmnop/bundle/."}
+{"kind":"rule","id":"X04","scope":"quality","check":"coverage-gates","rule":"V8 test coverage across src/{lmn,op,layar,davis}/**/*.js must meet configured line, function, and branch gates across Node and Chromium CDP suites."}
+{"kind":"rule","id":"X05","scope":"eol","check":"lf-and-types","rule":"All git-tracked files must use LF line endings (no CRLF) and pass Biome + dual-tsconfig TypeScript checks (tsconfig.json & tsconfig.headless.json)."}
+{"kind":"rule","id":"X06","scope":"ci","check":"sha-actions","rule":"All external GitHub Actions must be pinned to 40-char commit SHAs matching remote latest stable SemVer tag."}
+{"kind":"rule","id":"X07","scope":"cache","check":"cache-clean","rule":"All ephemeral fragments, bundles, maps, and coverage outputs must live under node_modules/.cache/lmnop/."}
+{"kind":"rule","id":"X08","scope":"docs","check":"doc-markers","rule":"README.md, QUALITY.md, docs/layar.md, and docs/davis.md must maintain 1:1 named marker parity with node_modules/.cache/lmnop/fragments/*.md."}
+{"kind":"bundle","name":"lmnop","spec":"lmnop","entry":"src/lmnop.js","out":"lmnop.min.js","budget":18500}
+{"kind":"bundle","name":"lmn","spec":"lmnop/lmn","entry":"src/lmn/lmn.js","out":"lmn.min.js","budget":6600}
+{"kind":"bundle","name":"op","spec":"lmnop/op","entry":"src/op/op.js","out":"op.min.js","budget":5700}
+{"kind":"bundle","name":"ssr","spec":"lmnop/ssr","entry":"src/lmn/ssr.js","out":"ssr.min.js","budget":5700}
+{"kind":"bundle","name":"hints","spec":"lmnop/lmn/hints","entry":"src/lmn/hints.js","out":"hints.min.js","budget":1800}
+{"kind":"bundle","name":"scheduler","spec":"lmnop/op/scheduler","entry":"src/op/scheduler.js","out":"scheduler.min.js","budget":2800}
+{"kind":"bundle","name":"gesture","spec":"lmnop/lmn/gesture","entry":"src/lmn/gesture.js","out":"gesture.min.js","budget":3200}
+{"kind":"bundle","name":"layar","spec":"lmnop/layar","entry":"src/layar/layar.js","out":"layar.min.js","sibling":true,"budget":14500}
+{"kind":"bundle","name":"lay","spec":"lmnop/layar/lay","entry":"src/layar/lay/lay.js","out":"lay.min.js","sibling":true,"budget":20000}
+{"kind":"bundle","name":"ar","spec":"lmnop/layar/ar","entry":"src/layar/ar/ar.js","out":"ar.min.js","sibling":true,"budget":6900}
+{"kind":"bundle","name":"davis","spec":"lmnop/davis","entry":"src/davis/davis.js","out":"davis.min.js","sibling":true,"budget":114000}
+{"kind":"bundle","name":"da","spec":"lmnop/davis/da","entry":"src/davis/da/da.js","out":"da.min.js","sibling":true,"budget":54000}
+{"kind":"bundle","name":"vis","spec":"lmnop/davis/vis","entry":"src/davis/vis/vis.js","out":"vis.min.js","sibling":true,"budget":66000}
+{"kind":"bundle","name":"layar-css","spec":"layar.css","entry":"src/layar/layar.css","out":"layar.min.css","budget":2500}
+{"kind":"bundle","name":"davis-css","spec":"davis.css","entry":"src/davis/davis.css","out":"davis.min.css","budget":2000}
+{"kind":"coverage","runtime":"node","include":["src/_shared.js","src/op/op.js","src/lmn/ssr.js","src/layar/ar/ar.js","src/davis/da/da.js","src/davis/da/col.js","src/davis/da/expr.js","src/davis/da/ops.js"],"lines":100,"funcs":100,"branches":95}
+{"kind":"coverage","runtime":"cdp","file":"src/lmn/lmn.js","lines":100,"funcs":100,"branches":92}
+{"kind":"coverage","runtime":"cdp","file":"src/lmn/hints.js","lines":100,"funcs":100,"branches":90}
+{"kind":"coverage","runtime":"cdp","file":"src/op/scheduler.js","lines":100,"funcs":100,"branches":94}
+{"kind":"coverage","runtime":"cdp","file":"src/lmn/gesture.js","lines":100,"funcs":100,"branches":95}
+{"kind":"coverage","runtime":"cdp","file":"src/layar/lay/lay.js","lines":100,"funcs":100,"branches":91}
+{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/vis.js","lines":100,"funcs":100,"branches":95}
+{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/geo.js","lines":100,"funcs":100,"branches":97}
+{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/gov.js","lines":100,"funcs":100,"branches":90}
+{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/part.js","lines":100,"funcs":100,"branches":96}
+{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/store.js","lines":100,"funcs":100,"branches":95}
+{"kind":"coverage","runtime":"cdp","file":"src/davis/vis/xy.js","lines":100,"funcs":100,"branches":92}

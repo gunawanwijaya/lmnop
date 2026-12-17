@@ -52,24 +52,23 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 ## 4. Bundle Size Budgets
 
 <!-- bench-size.md -->
-| Bundle                                 |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
-| :------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
-| `lmnop` (`src/lmnop.js`)               | `36,597 B` | `13,387 B` | **`12,069 B`** | `162,909 B` |  `<= 16,350 B` |
-| `lmnop/dom` (`src/dom.js`)             | `12,969 B` |  `5,128 B` |  **`4,587 B`** |  `58,029 B` |   `<= 6,600 B` |
-| `lmnop/lmn` (`src/lmn.js`)             |    `510 B` |    `342 B` |    **`303 B`** |   `2,993 B` |   `<= 6,600 B` |
-| `lmnop/op` (`src/op.js`)               |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,282 B` |   `<= 5,700 B` |
-| `lmnop/ssr` (`src/ssr.js`)             |  `8,053 B` |  `3,085 B` |  **`2,795 B`** |  `33,066 B` |   `<= 5,700 B` |
-| `lmnop/hints` (`src/hints.js`)         |  `1,620 B` |    `751 B` |    **`649 B`** |   `4,471 B` |   `<= 1,500 B` |
-| `lmnop/loop` (`src/loop.js`)           |  `2,875 B` |  `1,377 B` |  **`1,257 B`** |  `13,094 B` |   `<= 2,500 B` |
-| `lmnop/gesture` (`src/gesture.js`)     |  `6,549 B` |  `2,572 B` |  **`2,353 B`** |  `33,822 B` |   `<= 3,000 B` |
-| `lmnop/layar` (`layar/src/layar.js`)   | `31,559 B` | `12,059 B` | **`10,823 B`** | `138,818 B` |  `<= 13,200 B` |
-| `lmnop/lay` (`layar/src/lay.js`)       | `26,807 B` | `10,227 B` |  **`9,179 B`** | `115,529 B` |  `<= 20,000 B` |
-| `lmnop/ar` (`layar/src/ar.js`)         |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,361 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`davis/src/davis.js`)   | `94,781 B` | `32,881 B` | **`28,935 B`** | `399,742 B` | `<= 114,000 B` |
-| `lmnop/da` (`davis/src/da.js`)         | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,106 B` |  `<= 54,000 B` |
-| `lmnop/vis` (`davis/src/vis.js`)       | `58,032 B` | `20,827 B` | **`18,436 B`** | `236,764 B` |  `<= 66,000 B` |
-| `layar.css` (`layar/styles/layar.css`) |  `4,120 B` |  `1,346 B` |  **`1,172 B`** |   `9,800 B` |   `<= 2,000 B` |
-| `davis.css` (`davis/styles/davis.css`) |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,621 B` |   `<= 2,000 B` |
+| Bundle                                       |   Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |         Budget |
+| :------------------------------------------- | ---------: | ---------: | -------------: | ----------: | -------------: |
+| `lmnop` (`src/lmnop.js`)                     | `19,213 B` |  `7,592 B` |  **`6,826 B`** |  `94,652 B` |  `<= 18,500 B` |
+| `lmnop/lmn` (`src/lmn/lmn.js`)               | `13,592 B` |  `5,412 B` |  **`4,838 B`** |  `61,450 B` |   `<= 6,600 B` |
+| `lmnop/op` (`src/op/op.js`)                  |  `5,562 B` |  `2,456 B` |  **`2,253 B`** |  `33,285 B` |   `<= 5,700 B` |
+| `lmnop/ssr` (`src/lmn/ssr.js`)               |  `8,053 B` |  `3,084 B` |  **`2,792 B`** |  `33,459 B` |   `<= 5,700 B` |
+| `lmnop/lmn/hints` (`src/lmn/hints.js`)       |  `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
+| `lmnop/op/scheduler` (`src/op/scheduler.js`) |  `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
+| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |  `6,697 B` |  `2,644 B` |  **`2,407 B`** |  `35,321 B` |   `<= 3,200 B` |
+| `lmnop/layar` (`src/layar/layar.js`)         | `37,574 B` | `14,016 B` | **`12,560 B`** | `165,253 B` |  `<= 14,500 B` |
+| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   | `32,801 B` | `12,195 B` | **`10,906 B`** | `141,932 B` |  `<= 20,000 B` |
+| `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |  `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `96,117 B` | `33,376 B` | **`29,375 B`** | `405,619 B` | `<= 114,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      | `36,603 B` | `12,723 B` | **`11,431 B`** | `163,024 B` |  `<= 54,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   | `59,368 B` | `21,333 B` | **`18,877 B`** | `242,699 B` |  `<= 66,000 B` |
+| `layar.css` (`src/layar/layar.css`)          |  `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |   `<= 2,500 B` |
+| `davis.css` (`src/davis/davis.css`)          |  `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->
 
 ## 5. Benchmarks & Leak Gates

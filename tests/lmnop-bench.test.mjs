@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 
-import { beginFragment, writeFragment } from "../scripts/sync-readme.mjs";
+import { beginFragment, writeFragment } from "../.exert.mjs";
 import { ssr } from "../src/lmn/ssr.js";
 import { op } from "../src/op/op.js";
 import {
