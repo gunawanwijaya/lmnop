@@ -547,3 +547,101 @@ function encodeGroupKey(kv) {
   }
   return out;
 }
+
+/**
+ * Credit-bounded multicast hub for diamond/multi-branch DAGs.
+ * @template T
+ * @param {() => AsyncIterable<T>} factory
+ * @param {number} branchCount
+ * @param {number} [highWaterMark]
+ */
+export function createMulticast(factory, branchCount, highWaterMark = 4) {
+  /** @type {Array<{ queue: T[], closed: boolean, wake: (() => void) | null }>} */
+  const subs = Array.from({ length: branchCount }, () => ({
+    queue: [],
+    closed: false,
+    wake: null,
+  }));
+  /** @type {AsyncIterator<T> | null} */
+  let upstream = null;
+  let done = false;
+  /** @type {unknown} */
+  let fatal = null;
+  let pumping = false;
+  /** @type {(() => void) | null} */
+  let resumePump = null;
+
+  const pump = async () => {
+    if (pumping || done) return;
+    pumping = true;
+    if (!upstream) upstream = factory()[Symbol.asyncIterator]();
+    try {
+      while (!done) {
+        const active = subs.filter((s) => !s.closed);
+        if (active.some((s) => s.queue.length >= highWaterMark)) {
+          await new Promise((r) => {
+            resumePump = () => r(undefined);
+          });
+          continue;
+        }
+        const step = await upstream.next();
+        if (step.done) {
+          done = true;
+        } else {
+          for (const s of subs) {
+            if (!s.closed) s.queue.push(step.value);
+          }
+        }
+        for (const s of subs) {
+          const w = s.wake;
+          s.wake = null;
+          w?.();
+        }
+      }
+    } catch (err) {
+      fatal = err;
+      done = true;
+      for (const s of subs) {
+        const w = s.wake;
+        s.wake = null;
+        w?.();
+      }
+    } finally {
+      pumping = false;
+    }
+  };
+
+  return subs.map((sub) => ({
+    async *[Symbol.asyncIterator]() {
+      void pump();
+      try {
+        while (true) {
+          if (sub.queue.length > 0) {
+            const val = /** @type {T} */ (sub.queue.shift());
+            const r = resumePump;
+            resumePump = null;
+            r?.();
+            yield val;
+            continue;
+          }
+          if (fatal) throw fatal;
+          if (done) break;
+          void pump();
+          await new Promise((r) => {
+            sub.wake = () => r(undefined);
+          });
+        }
+      } finally {
+        sub.closed = true;
+        sub.queue.length = 0;
+        const r = resumePump;
+        resumePump = null;
+        r?.();
+        if (subs.every((s) => s.closed) && upstream && !done) {
+          done = true;
+          await upstream.return?.();
+        }
+      }
+    },
+  }));
+}

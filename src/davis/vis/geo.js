@@ -1,8 +1,8 @@
 // @ts-check
 
+import { computeGeoBounds, projectGeo } from "./_shared.js";
+
 const VALID_PROJECTIONS = new Set(["mercator", "equirect", "planar"]);
-const MAX_MERC_LAT = 85.051129;
-const DEG2RAD = Math.PI / 180;
 
 /**
  * Validate `opts.projection` strictly for `vis.geo()`.
@@ -16,87 +16,6 @@ export function assertGeoProjection(projection) {
     );
   }
   return /** @type {import("../davis.d.ts").GeoProjection} */ (projection);
-}
-
-/**
- * Project `(lon, lat)` into degree-scaled 2D plane coordinates.
- * @param {number} lon
- * @param {number} lat
- * @param {import("../davis.d.ts").GeoProjection} projection
- * @returns {readonly [number, number]}
- */
-function projectGeo(lon, lat, projection) {
-  if (projection === "mercator") {
-    const clamped = Math.max(-MAX_MERC_LAT, Math.min(MAX_MERC_LAT, lat));
-    const rad = clamped * DEG2RAD;
-    return [lon, Math.log(Math.tan(Math.PI * 0.25 + rad * 0.5)) / DEG2RAD];
-  }
-  return [lon, lat];
-}
-
-/**
- * Compute projected 2D bounding box + value range from a `geo` or `cols` (`D >= 2`) `Frame`.
- * Pads degenerate single-point bounds so aspect-locked transforms never divide by zero.
- * @param {import("./gov.js").VisFrame} frame
- * @param {import("../davis.d.ts").GeoProjection} projection
- */
-export function computeGeoBounds(frame, projection) {
-  const [D, N] = frame.shape;
-  const data = frame.data;
-  const ox = frame.origins?.[0] ?? 0;
-  const oy = frame.origins?.[1] ?? 0;
-  const hasVal = D >= 3;
-
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  let minV = Number.POSITIVE_INFINITY;
-  let maxV = Number.NEGATIVE_INFINITY;
-
-  for (let i = 0; i < N; i += 1) {
-    const lon = data[i] + ox;
-    const lat = data[N + i] + oy;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-    const [px, py] = projectGeo(lon, lat, projection);
-    if (px < minX) minX = px;
-    if (px > maxX) maxX = px;
-    if (py < minY) minY = py;
-    if (py > maxY) maxY = py;
-    if (hasVal) {
-      const v = data[2 * N + i];
-      if (Number.isFinite(v)) {
-        if (v < minV) minV = v;
-        if (v > maxV) maxV = v;
-      }
-    }
-  }
-
-  if (!Number.isFinite(minX)) {
-    minX = -1;
-    maxX = 1;
-    minY = -1;
-    maxY = 1;
-  } else {
-    const pad = projection === "planar" ? 1 : 0.005;
-    if (maxX - minX < 1e-9) {
-      minX -= pad;
-      maxX += pad;
-    }
-    if (maxY - minY < 1e-9) {
-      minY -= pad;
-      maxY += pad;
-    }
-  }
-
-  if (!Number.isFinite(minV)) {
-    minV = 0;
-    maxV = 1;
-  } else if (maxV === minV) {
-    maxV = minV + 1;
-  }
-
-  return { minX, maxX, minY, maxY, minV, maxV };
 }
 
 /**
@@ -231,8 +150,8 @@ export function renderGeoCanvas(ctx, frame, opts) {
     while (i < N) {
       const curLon = data[i] + ox;
       const curLat = data[N + i] + oy;
-      const curKind = isGeoFrame ? data[3 * N + i] : 1;
-      const curFid = isGeoFrame ? data[4 * N + i] : i;
+      const curKind = data[3 * N + i];
+      const curFid = data[4 * N + i];
       if (
         !Number.isFinite(curLon) ||
         !Number.isFinite(curLat) ||

@@ -542,12 +542,12 @@ All tables below are auto-synced from `node_modules/.cache/lmnop/fragments/*.md`
 | `lmnop/lmn/hints` (`src/lmn/hints.js`)       |   `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |   `<= 1,800 B` |
 | `lmnop/op/scheduler` (`src/op/scheduler.js`) |   `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |   `<= 2,800 B` |
 | `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |   `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |   `<= 3,200 B` |
-| `lmnop/layar` (`src/layar/layar.js`)         |  `39,742 B` | `14,733 B` | **`13,219 B`** | `183,854 B` |  `<= 14,500 B` |
-| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `35,046 B` | `12,975 B` | **`11,669 B`** | `160,591 B` |  `<= 20,000 B` |
+| `lmnop/layar` (`src/layar/layar.js`)         |  `40,422 B` | `14,929 B` | **`13,411 B`** | `187,064 B` |  `<= 14,500 B` |
+| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `35,748 B` | `13,189 B` | **`11,835 B`** | `163,764 B` |  `<= 20,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |   `<= 6,900 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `100,374 B` | `34,520 B` | **`30,352 B`** | `430,535 B` | `<= 114,000 B` |
-| `lmnop/davis/da` (`src/davis/da/da.js`)      |  `37,288 B` | `12,832 B` | **`11,584 B`** | `171,901 B` |  `<= 54,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,566 B` | `22,850 B` | **`20,093 B`** | `269,972 B` |  `<= 66,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `100,362 B` | `34,529 B` | **`30,429 B`** | `431,033 B` | `<= 114,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      |  `37,290 B` | `12,841 B` | **`11,570 B`** | `172,206 B` |  `<= 54,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,554 B` | `22,856 B` | **`20,090 B`** | `270,150 B` |  `<= 66,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |   `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |   `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |   `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |   `<= 2,000 B` |
 <!-- /bench-size.md -->

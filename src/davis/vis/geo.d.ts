@@ -6,23 +6,6 @@
 export declare function assertGeoProjection(
   projection: unknown,
 ): import("../davis.d.ts").GeoProjection;
-/**
- * Compute projected 2D bounding box + value range from a `geo` or `cols` (`D >= 2`) `Frame`.
- * Pads degenerate single-point bounds so aspect-locked transforms never divide by zero.
- * @param {import("./gov.js").VisFrame} frame
- * @param {import("../davis.d.ts").GeoProjection} projection
- */
-export declare function computeGeoBounds(
-  frame: import("./gov.js").VisFrame,
-  projection: import("../davis.d.ts").GeoProjection,
-): {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-  minV: number;
-  maxV: number;
-};
 export type GeoHitTarget = {
   kind: number;
   featId: number;

@@ -1,49 +1,24 @@
 // @ts-check
+
 import { lmn } from "../../lmn/lmn.js";
+import { arcPath, TAU } from "./_shared.js";
 import { buildBinsSvg, hitTestBins, paintBinsCanvas } from "./bar.js";
 import { fmtNum } from "./store.js";
 
-const TAU = Math.PI * 2;
 const PALETTE = ["#38bdf8", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#fb923c", "#f472b6"];
 
 /** @param {number} v @param {number} lo @param {number} hi */
 function gridCellColor(v, lo, hi) {
   if (lo < 0 && hi > 0) {
     if (v < 0) {
-      const t = Math.min(1, Math.abs(v) / Math.abs(lo || 1));
+      const t = Math.min(1, Math.abs(v) / Math.abs(lo));
       return { fill: "#f87171", alpha: 0.12 + t * 0.82 };
     }
-    const t = Math.min(1, v / (hi || 1));
+    const t = Math.min(1, v / hi);
     return { fill: "#38bdf8", alpha: 0.12 + t * 0.82 };
   }
   const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1)));
   return { fill: "#38bdf8", alpha: 0.1 + t * 0.86 };
-}
-
-/** @param {number} r0 @param {number} r1 @param {number} a0 @param {number} a1 */
-export function arcPath(r0, r1, a0, a1) {
-  const f = (/** @type {number} */ v) => Number(v.toFixed(2));
-  const delta = Math.min(TAU, Math.max(0, a1 - a0));
-  if (delta <= 1e-5 || r1 <= 0) return "";
-  if (delta >= TAU - 1e-4) {
-    const out = `M0,${f(-r1)}A${f(r1)},${f(r1)} 0 1,1 0,${f(r1)}A${f(r1)},${f(r1)} 0 1,1 0,${f(-r1)}Z`;
-    const hole =
-      r0 > 0
-        ? `M0,${f(-r0)}A${f(r0)},${f(r0)} 0 1,0 0,${f(r0)}A${f(r0)},${f(r0)} 0 1,0 0,${f(-r0)}Z`
-        : "";
-    return `${out}${hole}`;
-  }
-  const large = delta > Math.PI ? 1 : 0;
-  const x01 = f(r1 * Math.sin(a0));
-  const y01 = f(-r1 * Math.cos(a0));
-  const x11 = f(r1 * Math.sin(a1));
-  const y11 = f(-r1 * Math.cos(a1));
-  if (r0 <= 0) return `M${x01},${y01}A${f(r1)},${f(r1)} 0 ${large},1 ${x11},${y11}L0,0Z`;
-  const x10 = f(r0 * Math.sin(a1));
-  const y10 = f(-r0 * Math.cos(a1));
-  const x00 = f(r0 * Math.sin(a0));
-  const y00 = f(-r0 * Math.cos(a0));
-  return `M${x01},${y01}A${f(r1)},${f(r1)} 0 ${large},1 ${x11},${y11}L${x10},${y10}A${f(r0)},${f(r0)} 0 ${large},0 ${x00},${y00}Z`;
 }
 
 /** @param {any} g @returns {Element[]} */

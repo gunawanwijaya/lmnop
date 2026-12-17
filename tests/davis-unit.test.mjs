@@ -1295,7 +1295,10 @@ function visBrowserUnit({ da, vis, lmn }) {
       // 1. Strict projection guard
       let threw = false;
       try {
-        vis.geo(da.geo({ type: "Point", coordinates: [0, 0] }), /** @type {any} */ ({}));
+        vis.geo(
+          da.geo({ type: "Point", coordinates: [0, 0] }),
+          /** @type {any} */ ({ projection: "bogus" }),
+        );
       } catch {
         threw = true;
       }
@@ -1712,7 +1715,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       lruB.remove();
       lruC.remove();
 
-      const { arcPath } = await import("../src/davis/vis/part.js");
+      const { arcPath } = await import("../src/davis/vis/_shared.js");
       const { fmtNum, fmtTick } = await import("../src/davis/vis/store.js");
       const { SELF_TAG } = await import("../src/davis/vis/_shared.js");
       arcPath(0, 0, 0, 1);
@@ -2359,9 +2362,8 @@ function visBrowserUnit({ da, vis, lmn }) {
       bfHost.remove();
 
       // 4c. Deep branch sweep across vis-geo, vis-part, vis-store, vis-xy, vis-gov & vis
-      const { computeGeoBounds, renderGeoCanvas, hitTestGeo } = await import(
-        "../src/davis/vis/geo.js"
-      );
+      const { computeGeoBounds } = await import("../src/davis/vis/_shared.js");
+      const { renderGeoCanvas, hitTestGeo } = await import("../src/davis/vis/geo.js");
       const b2d = computeGeoBounds(
         /** @type {any} */ ({
           [vis.FRAME_TAG]: true,
@@ -2416,6 +2418,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           projection: "planar",
           width: 200,
           height: 120,
+          pad: 8,
           hoverFeatId: 0,
         });
         hitTestGeo(geoCtx, gRes.targets, 10, 10);
@@ -5159,7 +5162,7 @@ test("davis (unit)", async (t) => {
         }
 
         // Direct createMulticast highWaterMark stall & all-subscribers-closed upstream.return()
-        const { createMulticast } = await import("../src/davis/da/ops.js");
+        const { createMulticast } = await import("../src/davis/da/_streams.js");
         let upstreamReturned = 0;
         const [subFast, subSlow] = createMulticast(
           async function* () {

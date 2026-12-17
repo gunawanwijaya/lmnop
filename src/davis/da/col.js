@@ -2,7 +2,14 @@
 
 import { UNSAFE_KEYS } from "../../_shared.js";
 import { ensureQuotaLedger, notifyQuotaWake, QUOTA_TAG } from "../_quota.js";
-import { POW10_BIG } from "./_shared.js";
+import {
+  ensureValidityMask,
+  inferDTypeFromSample,
+  POW10_BIG,
+  POW10_NUM,
+  toFixedBigInt,
+  writeColumnCell,
+} from "./_shared.js";
 import { FRAME_TAG, frameFromArrays, frameFromGeoJson } from "./frame.js";
 
 export {
@@ -14,8 +21,6 @@ export {
   QUOTA_TAG,
 };
 export const OPEN_TAG = Symbol.for("davis.open");
-
-const POW10_NUM = Array.from({ length: 19 }, (_, i) => 10 ** i);
 
 /**
  * @typedef {{
@@ -49,35 +54,6 @@ export function parseDType(raw = "f64") {
     return { dtype: `fixed:${s}`, kind: "fixed", scale: s };
   }
   return { dtype: raw, kind: raw, scale: 0 };
-}
-
-/**
- * Parse a decimal string, number, or bigint into an exact scaled `BigInt` (`v * 10^scale`).
- * @param {unknown} raw
- * @param {number} scale
- * @returns {bigint | null}
- */
-export function toFixedBigInt(raw, scale) {
-  if (raw === null || raw === undefined || raw === "") return null;
-  if (typeof raw === "bigint") return raw;
-  const str =
-    typeof raw === "number"
-      ? Number.isFinite(raw)
-        ? raw.toFixed(Math.min(12, scale + 4))
-        : ""
-      : String(raw).trim();
-  const m = str.match(/^([+-])?(\d+)(?:\.(\d+))?$/);
-  if (!m) {
-    const asNum = Number(str);
-    return Number.isFinite(asNum) ? BigInt(Math.round(asNum * POW10_NUM[scale])) : null;
-  }
-  const neg = m[1] === "-";
-  const intPart = BigInt(m[2]);
-  const padded = (m[3] ?? "").padEnd(scale + 1, "0");
-  let frac = scale > 0 ? BigInt(padded.slice(0, scale)) : 0n;
-  if (padded.charCodeAt(scale) >= 53) frac += 1n;
-  const mag = intPart * POW10_BIG[scale] + frac;
-  return neg ? -mag : mag;
 }
 
 /**
@@ -128,15 +104,6 @@ export function isValidAt(col, idx) {
     return !Number.isNaN(col.data[idx]);
   }
   return true;
-}
-
-/** @param {DaCol} col @param {number} rows */
-export function ensureValidityMask(col, rows) {
-  if (!col.valid) {
-    col.valid = new Uint8Array(rows);
-    col.valid.fill(1);
-  }
-  return col.valid;
 }
 
 /** @param {DaCol} col @param {number} idx @returns {number} */
@@ -255,53 +222,4 @@ export function gatherRows(batch, keep) {
   return { rows: m, cols };
 }
 
-/**
- * @param {unknown} sample
- * @returns {string}
- */
-export function inferDTypeFromSample(sample) {
-  return typeof sample === "boolean"
-    ? "bool"
-    : typeof sample === "number" ||
-        (typeof sample === "string" && /^-?\d+(?:\.\d+)?$/.test(sample.trim()))
-      ? "f64"
-      : "utf8";
-}
-
-/**
- * @param {ReturnType<typeof allocCol>} col
- * @param {string} kind
- * @param {number} scale
- * @param {number} n
- * @param {number} idx
- * @param {unknown} raw
- */
-export function writeColumnCell(col, kind, scale, n, idx, raw) {
-  if (raw === null || raw === undefined || raw === "") {
-    if (kind === "f64" || kind === "f32") {
-      /** @type {Float64Array | Float32Array} */ (col.data)[idx] = Number.NaN;
-    } else {
-      ensureValidityMask(col, n)[idx] = 0;
-    }
-    return;
-  }
-  if (kind === "fixed") {
-    const bi = toFixedBigInt(raw, scale);
-    if (bi === null) ensureValidityMask(col, n)[idx] = 0;
-    /** @type {BigInt64Array} */ else col.data[idx] = bi;
-  } else if (kind === "i32") {
-    const num = Number(raw);
-    if (!Number.isFinite(num)) ensureValidityMask(col, n)[idx] = 0;
-    /** @type {Int32Array} */ else col.data[idx] = Math.trunc(num);
-  } else if (kind === "bool") {
-    /** @type {Uint8Array} */ (col.data)[idx] =
-      raw === true || raw === 1 || raw === "true" || raw === "1" ? 1 : 0;
-  } else if (kind === "utf8" || kind === "dict") {
-    /** @type {Array<any>} */ (col.data)[idx] = String(raw);
-  } else {
-    const num = typeof raw === "number" ? raw : Number(raw);
-    /** @type {Float64Array | Float32Array} */ (col.data)[idx] = Number.isFinite(num)
-      ? num
-      : Number.NaN;
-  }
-}
+export { ensureValidityMask, toFixedBigInt };
