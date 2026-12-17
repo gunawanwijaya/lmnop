@@ -1217,6 +1217,7 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
         "src/layar/ar/model.js",
         "src/layar/ar/snapshot.js",
         "src/layar/ar/solver.js",
+        "src/davis/_quota.js",
       ]) {
         const code = fs.readFileSync(path.resolve(root, headlessFile), "utf8");
         if (
@@ -1257,6 +1258,35 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
           }
         }
       }
+      /** @param {string} relDir */
+      const scanQuotaBoundary = (relDir) => {
+        const abs = path.resolve(root, relDir);
+        if (!fs.existsSync(abs)) return;
+        for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {
+          const childRel = `${relDir}/${ent.name}`;
+          if (ent.isDirectory()) {
+            scanQuotaBoundary(childRel);
+            continue;
+          }
+          if (
+            !(ent.name.endsWith(".js") || ent.name.endsWith(".d.ts")) ||
+            childRel === "src/davis/_quota.js"
+          ) {
+            continue;
+          }
+          const code = fs
+            .readFileSync(path.resolve(root, childRel), "utf8")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/(^|[^:])\/\/.*$/gm, "$1");
+          const leak = code.match(/\bQ_[A-Z0-9_]+\b|\bAtomics\s*\./);
+          if (leak) {
+            throw new Error(
+              `[X01] Quota ledger leak "${leak[0]}" in ${childRel}; use src/davis/_quota.js helpers.`,
+            );
+          }
+        }
+      };
+      scanQuotaBoundary("src");
     },
     "no-node-builtins"() {
       /** @param {string} relDir */

@@ -44,3 +44,9 @@ export function setToken(el, attr, token, active) {
     else el.setAttribute(attr, parts.join(" "));
   }
 }
+
+/** @param {unknown} val @returns {val is Element} */
+export const isElement = (val) =>
+  val !== null &&
+  typeof val === "object" &&
+  /** @type {{ nodeType?: unknown }} */ (val).nodeType === 1;
