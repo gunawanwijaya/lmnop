@@ -6,7 +6,7 @@ import {
   frame as loopFrame,
   inspect as loopInspect,
   pressure as loopPressure,
-} from "../../op/loop.js";
+} from "../../op/scheduler.js";
 
 export const FRAME_TAG = Symbol.for("davis.frame");
 export const QUOTA_TAG = Symbol.for("davis.quota");
@@ -49,7 +49,7 @@ const FRAME_RING = 64;
  *   maxInteractivePoints: number,
  *   maxDaInflightPoints: number,
  *   passivePoints: number,
- *   frameBudgetMs: number,
+ *   frameBudget: number,
  *   svgCeiling: number,
  * }} VisBudget
  * @typedef {{
@@ -106,7 +106,7 @@ export function ensureQuotaLedger() {
 
 export const localCfg = {
   passivePoints: 2048,
-  frameBudgetMs: 8,
+  frameBudget: 8,
   svgCeiling: 512,
 };
 
@@ -146,7 +146,7 @@ export function readBudget() {
     maxInteractivePoints: Atomics.load(atomics, Q_MAX_INTERACTIVE_POINTS),
     maxDaInflightPoints: Atomics.load(atomics, Q_MAX_DA_INFLIGHT),
     passivePoints: localCfg.passivePoints,
-    frameBudgetMs: localCfg.frameBudgetMs,
+    frameBudget: localCfg.frameBudget,
     svgCeiling: localCfg.svgCeiling,
   });
 }
@@ -214,14 +214,14 @@ function flushGlobalFrame() {
   let paintedAppChart = false;
   for (let i = 0; i < ordered.length; i += 1) {
     const inst = ordered[i];
-    if (i > 0 && now() - t0 + inst.estMs() > localCfg.frameBudgetMs) {
+    if (i > 0 && now() - t0 + inst.estMs() > localCfg.frameBudget) {
       deferredFramesTotal += dirtyQueue.size;
       break;
     }
     dirtyQueue.delete(inst);
     if (!inst.isSelf()) paintedAppChart = true;
     inst.paint();
-    if (now() - t0 >= localCfg.frameBudgetMs && dirtyQueue.size > 0) {
+    if (now() - t0 >= localCfg.frameBudget && dirtyQueue.size > 0) {
       deferredFramesTotal += dirtyQueue.size;
       break;
     }
@@ -366,8 +366,8 @@ export function budget(patch) {
     if (typeof patch.passivePoints === "number" && patch.passivePoints >= 64) {
       localCfg.passivePoints = Math.trunc(patch.passivePoints);
     }
-    if (typeof patch.frameBudgetMs === "number" && patch.frameBudgetMs > 0) {
-      localCfg.frameBudgetMs = patch.frameBudgetMs;
+    if (typeof patch.frameBudget === "number" && patch.frameBudget > 0) {
+      localCfg.frameBudget = patch.frameBudget;
     }
     if (typeof patch.svgCeiling === "number" && patch.svgCeiling >= 0) {
       localCfg.svgCeiling = Math.trunc(patch.svgCeiling);

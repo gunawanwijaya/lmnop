@@ -39,19 +39,17 @@
     import chartLine from "../extensions/layar/chart-line.js";
     import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
     import urlSync from "../extensions/layar/url.js";
-    import { ar, lay } from "../layar/src/layar.js";
-    import { lmn } from "../src/dom.js";
-    import { loop } from "../src/loop.js";
-    import { op } from "../src/op.js";
-    import { compose, on } from "./index.js";
+    import { ar, lay } from "../src/layar/layar.js";
+    import { lmn } from "../src/lmn/lmn.js";
+    import { op } from "../src/op/op.js";
+    import { scheduler } from "../src/op/scheduler.js";
 
     const TILE_IDS = Array.from({ length: 16 }, (_, i) => `node-${String(i + 1).padStart(2, "0")}`);
 
     // Progressive CPU scanline tile rendered via pure 2D Canvas + AsyncIterable chunks
     const computeTile = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ {
         id,
-        lmn,
         state,
         status,
         bind,
@@ -82,7 +80,7 @@
         "div",
         {
           class: "tile-card",
-          do: (el) =>
+          do: ({ el }) =>
             bind(() => {
               el.dataset.phase = status.phase;
               el.dataset.busy = String(status.busy);
@@ -93,7 +91,7 @@
             lmn("strong", null, id),
             lmn("span", {
               class: "meta",
-              do: (el) =>
+              do: ({ el }) =>
                 bind(() => {
                   lmn(
                     el,
@@ -111,7 +109,7 @@
           lmn("div", { class: "tile-foot" }, [
             lmn("span", {
               class: "meta",
-              do: (el) =>
+              do: ({ el }) =>
                 bind(() => {
                   lmn(el, null, `seed=${state.seedLabel || "—"}`);
                 }),
@@ -120,7 +118,7 @@
               "button",
               {
                 type: "button",
-                do: on("click", () => void refresh(), { signal }),
+                do: ({ on }) => on("click", () => void refresh(), { signal }),
               },
               "Reload",
             ),
@@ -239,77 +237,84 @@
     lmn("#app", null, [stage]);
 
     lmn(/** @type {HTMLInputElement} */ (lmn("#svc")), {
-      do: compose(
-        on("input", (e) => {
-          stage.scope.cluster = /** @type {HTMLInputElement} */ (e.target).value || "jkt-edge";
-        }),
-        (inp) =>
+      do: [
+        ({ on }) =>
+          on("input", (e) => {
+            stage.scope.cluster = /** @type {HTMLInputElement} */ (e.target).value || "jkt-edge";
+          }),
+        ({ el: inp }) =>
           op.bind(() => {
             if (document.activeElement !== inp) {
               inp.value = String(stage.scope.cluster ?? "jkt-edge");
             }
           }),
-      ),
+      ],
     });
 
     lmn(/** @type {HTMLInputElement} */ (lmn("#rng-limit")), {
-      do: compose(
-        on("input", (e) => {
-          stage.scope.limit = Number(/** @type {HTMLInputElement} */ (e.target).value);
-        }),
-        (rng) =>
+      do: [
+        ({ on }) =>
+          on("input", (e) => {
+            stage.scope.limit = Number(/** @type {HTMLInputElement} */ (e.target).value);
+          }),
+        ({ el: rng }) =>
           op.bind(() => {
             const lim = Math.max(1, Math.min(16, Number(stage.scope.limit) || 3));
             rng.value = String(lim);
             lmn("#lbl-limit", null, String(lim));
             ar.limit(lim);
           }),
-      ),
+      ],
     });
 
     lmn(/** @type {HTMLInputElement} */ (lmn("#chk-chaos")), {
-      do: compose(
-        on("change", (e) => {
-          stage.scope.chaos = /** @type {HTMLInputElement} */ (e.target).checked;
-        }),
-        (chk) =>
+      do: [
+        ({ on }) =>
+          on("change", (e) => {
+            stage.scope.chaos = /** @type {HTMLInputElement} */ (e.target).checked;
+          }),
+        ({ el: chk }) =>
           op.bind(() => {
             chk.checked = Boolean(stage.scope.chaos);
           }),
-      ),
+      ],
     });
 
     lmn("#btn-storm", {
-      do: on("click", () => {
-        let n = 0;
-        const iv = setInterval(() => {
-          stage.scope.epoch = Number(stage.scope.epoch || 1) + 1;
-          n += 1;
-          if (n >= 5) clearInterval(iv);
-        }, 45);
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          let n = 0;
+          const iv = setInterval(() => {
+            stage.scope.epoch = Number(stage.scope.epoch || 1) + 1;
+            n += 1;
+            if (n >= 5) clearInterval(iv);
+          }, 45);
+        }),
     });
 
     lmn("#btn-refresh", {
-      do: on("click", () => {
-        const liveTiles = TILE_IDS.filter((id) => stage.querySelector(`[data-pane="${id}"]`));
-        void stage.refresh("pill", "chart", ...liveTiles);
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          const liveTiles = TILE_IDS.filter((id) => stage.querySelector(`[data-pane="${id}"]`));
+          void stage.refresh("pill", "chart", ...liveTiles);
+        }),
     });
 
     lmn("#sel-pressure", {
-      do: on("change", (e) => {
-        const lvl = /** @type {0 | 1 | 2 | 3} */ (
-          Number(/** @type {HTMLSelectElement} */ (e.target).value)
-        );
-        loop.pressure(lvl);
-      }),
+      do: ({ on }) =>
+        on("change", (e) => {
+          const lvl = /** @type {0 | 1 | 2 | 3} */ (
+            Number(/** @type {HTMLSelectElement} */ (e.target).value)
+          );
+          scheduler.pressure(lvl);
+        }),
     });
 
     lmn("#btn-view", {
-      do: on("click", () => {
-        stage.view = stage.view === "fleet" ? "triage" : "fleet";
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          stage.view = stage.view === "fleet" ? "triage" : "fleet";
+        }),
     });
 
     const snap = stage.inspect({ every: 100 });
@@ -325,6 +330,351 @@
           `scroll down to watch off-screen tiles auto-hibernate`,
       );
     });
+    </script>
+
+    <script type="module">
+    /* ar-solver-section */
+    import { findJunctions, solve1d, solveJunction } from "../src/layar/ar/solver.js";
+    import { lmn } from "../src/lmn/lmn.js";
+    import { op } from "../src/op/op.js";
+
+    const W = 440;
+    const H = 240;
+    const SNAP_X = [140, 220, 300];
+
+    const makePreset = (/** @type {"X" | "T"} */ mode) =>
+      mode === "X"
+        ? [
+            {
+              id: "xTop",
+              axis: /** @type {const} */ ("x"),
+              pos: 220,
+              start: 0,
+              end: 120,
+              minPos: 80,
+              maxPos: 340,
+              collapseThreshold: 92,
+            },
+            {
+              id: "xBot",
+              axis: /** @type {const} */ ("x"),
+              pos: 220,
+              start: 120,
+              end: H,
+              minPos: 120,
+              maxPos: 300,
+            },
+            {
+              id: "yMid",
+              axis: /** @type {const} */ ("y"),
+              pos: 120,
+              start: 0,
+              end: W,
+              minPos: 60,
+              maxPos: 185,
+            },
+          ]
+        : [
+            {
+              id: "xRail",
+              axis: /** @type {const} */ ("x"),
+              pos: 160,
+              start: 0,
+              end: H,
+              minPos: 70,
+              maxPos: 310,
+              collapseThreshold: 82,
+            },
+            {
+              id: "yRight",
+              axis: /** @type {const} */ ("y"),
+              pos: 120,
+              start: 160,
+              end: W,
+              minPos: 60,
+              maxPos: 185,
+            },
+          ];
+
+    const st = op.state({
+      mode: /** @type {"X" | "T"} */ ("X"),
+      sashes: makePreset("X"),
+      altBypass: false,
+      activeSashes: /** @type {Record<string, boolean>} */ ({}),
+      snappedTo: /** @type {number | null} */ (null),
+      collapsed: false,
+      note: "Hover or drag the T/X seam intersection to light up & move all coupled sashes together (0 shear)",
+    });
+
+    const stageHost = lmn("div", { class: "solver-stage" });
+    const statusEl = lmn("div", { class: "meta" });
+
+    const renderSolver = () => {
+      const sashes = st.sashes;
+      const junctions = findJunctions(sashes, 1);
+      const nodes = [];
+
+      const rects =
+        st.mode === "X"
+          ? [
+              {
+                id: "TL",
+                x: 0,
+                y: 0,
+                w: sashes[0].pos,
+                h: sashes[2].pos,
+                col: st.collapsed && sashes[0].pos <= sashes[0].minPos,
+              },
+              {
+                id: "TR",
+                x: sashes[0].pos,
+                y: 0,
+                w: W - sashes[0].pos,
+                h: sashes[2].pos,
+                col: false,
+              },
+              {
+                id: "BL",
+                x: 0,
+                y: sashes[2].pos,
+                w: sashes[1].pos,
+                h: H - sashes[2].pos,
+                col: false,
+              },
+              {
+                id: "BR",
+                x: sashes[1].pos,
+                y: sashes[2].pos,
+                w: W - sashes[1].pos,
+                h: H - sashes[2].pos,
+                col: false,
+              },
+            ]
+          : [
+              {
+                id: "Rail",
+                x: 0,
+                y: 0,
+                w: sashes[0].pos,
+                h: H,
+                col: st.collapsed && sashes[0].pos <= sashes[0].minPos,
+              },
+              {
+                id: "Top",
+                x: sashes[0].pos,
+                y: 0,
+                w: W - sashes[0].pos,
+                h: sashes[1].pos,
+                col: false,
+              },
+              {
+                id: "Bot",
+                x: sashes[0].pos,
+                y: sashes[1].pos,
+                w: W - sashes[0].pos,
+                h: H - sashes[1].pos,
+                col: false,
+              },
+            ];
+
+      for (const r of rects) {
+        nodes.push(
+          lmn(
+            "div",
+            {
+              class: "solver-pane",
+              "data-collapsed": String(r.col),
+              style: `left:${r.x + 3}px;top:${r.y + 3}px;width:${Math.max(0, r.w - 6)}px;height:${Math.max(0, r.h - 6)}px;`,
+            },
+            `${r.id} (${Math.round(r.w)}×${Math.round(r.h)})`,
+          ),
+        );
+      }
+
+      if (st.snappedTo !== null) {
+        nodes.push(lmn("div", { class: "solver-guide", style: `left:${st.snappedTo}px;` }));
+      }
+
+      for (const s of sashes) {
+        const style =
+          s.axis === "x"
+            ? `left:${s.pos}px;top:${s.start}px;height:${s.end - s.start}px;`
+            : `top:${s.pos}px;left:${s.start}px;width:${s.end - s.start}px;`;
+        nodes.push(
+          lmn("div", {
+            class: "solver-sash",
+            "data-axis": s.axis,
+            "data-active": String(Boolean(st.activeSashes[s.id])),
+            style,
+            do: ({ on }) =>
+              on("pointerdown", (ev) => {
+                const pe = /** @type {PointerEvent} */ (ev);
+                pe.preventDefault();
+                const startX = pe.clientX;
+                const startY = pe.clientY;
+                const base = st.sashes.map((item) => ({ ...item }));
+                const orig = base.find((item) => item.id === s.id);
+                if (!orig) return;
+
+                const onMove = (/** @type {PointerEvent} */ mv) => {
+                  const delta = orig.axis === "x" ? mv.clientX - startX : mv.clientY - startY;
+                  const res = solve1d(orig, delta, {
+                    snapTargets: orig.axis === "x" ? SNAP_X : [120],
+                    snapPx: 6,
+                    altKey: st.altBypass || mv.altKey,
+                  });
+                  st.snappedTo = orig.axis === "x" ? res.snappedTo : null;
+                  st.collapsed = res.collapsed;
+                  st.sashes = base.map((item) => {
+                    if (item.id === orig.id) return { ...item, pos: res.pos };
+                    if (st.mode === "T" && orig.id === "xRail" && item.id === "yRight") {
+                      return { ...item, start: res.pos };
+                    }
+                    if (st.mode === "X" && orig.id === "yMid") {
+                      if (item.id === "xTop") return { ...item, end: res.pos };
+                      if (item.id === "xBot") return { ...item, start: res.pos };
+                    }
+                    return item;
+                  });
+                  st.note = `solve1d(${orig.id}) -> pos=${Math.round(res.pos)}px · snap=${res.snappedTo ?? "none"} · collapsed=${res.collapsed}`;
+                };
+                const onUp = () => {
+                  window.removeEventListener("pointermove", onMove);
+                  window.removeEventListener("pointerup", onUp);
+                  st.snappedTo = null;
+                };
+                window.addEventListener("pointermove", onMove);
+                window.addEventListener("pointerup", onUp);
+              }),
+          }),
+        );
+      }
+
+      for (const j of junctions) {
+        const coupledIds = [...j.xSashes, ...j.ySashes].map((s) => s.id);
+        nodes.push(
+          lmn("div", {
+            class: "solver-junction",
+            style: `left:${j.x}px;top:${j.y}px;`,
+            do: ({ on }) => {
+              on("pointerenter", () => {
+                const map = /** @type {Record<string, boolean>} */ ({});
+                for (const id of coupledIds) map[id] = true;
+                st.activeSashes = map;
+              });
+              on("pointerleave", () => {
+                st.activeSashes = {};
+              });
+              on("pointerdown", (ev) => {
+                const pe = /** @type {PointerEvent} */ (ev);
+                pe.preventDefault();
+                const startX = pe.clientX;
+                const startY = pe.clientY;
+                const base = st.sashes.map((item) => ({ ...item }));
+                const baseJunction = findJunctions(base, 1)[0];
+                if (!baseJunction) return;
+
+                const onMove = (/** @type {PointerEvent} */ mv) => {
+                  const res = solveJunction(baseJunction, mv.clientX - startX, mv.clientY - startY);
+                  st.snappedTo = null;
+                  st.collapsed = false;
+                  st.sashes = base.map((item) => {
+                    const nextPos = res.positions[item.id] ?? item.pos;
+                    if (st.mode === "T" && item.id === "yRight") {
+                      return { ...item, pos: nextPos, start: res.positions.xRail ?? item.start };
+                    }
+                    if (st.mode === "X" && item.id === "xTop") {
+                      return { ...item, pos: nextPos, end: res.positions.yMid ?? item.end };
+                    }
+                    if (st.mode === "X" && item.id === "xBot") {
+                      return { ...item, pos: nextPos, start: res.positions.yMid ?? item.start };
+                    }
+                    return { ...item, pos: nextPos };
+                  });
+                  st.note = `solveJunction(${baseJunction.kind}) -> dx=${Math.round(res.dx)}, dy=${Math.round(res.dy)} · 0 shear`;
+                };
+                const onUp = () => {
+                  window.removeEventListener("pointermove", onMove);
+                  window.removeEventListener("pointerup", onUp);
+                  st.activeSashes = {};
+                };
+                window.addEventListener("pointermove", onMove);
+                window.addEventListener("pointerup", onUp);
+              });
+            },
+          }),
+        );
+      }
+
+      stageHost.replaceChildren(...nodes);
+      statusEl.textContent = `[ar/solver] mode=${st.mode}-junction · detected=${junctions.map((j) => j.kind).join(",") || "none"} · ${st.note}`;
+    };
+
+    op.bind(renderSolver);
+
+    document.querySelector("main")?.append(
+      lmn("section", { class: "panel" }, [
+        lmn("div", { class: "bar" }, [
+          lmn(
+            "strong",
+            null,
+            "2. Interactive T-Junction & 4-Way X-Junction Solver (layar/ar/solver)",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: ({ on }) =>
+                on("click", () => {
+                  st.mode = "X";
+                  st.sashes = makePreset("X");
+                  st.collapsed = false;
+                }),
+            },
+            "X-Junction (4-way)",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: ({ on }) =>
+                on("click", () => {
+                  st.mode = "T";
+                  st.sashes = makePreset("T");
+                  st.collapsed = false;
+                }),
+            },
+            "T-Junction (3-way)",
+          ),
+          lmn("label", { class: "inline-ctrl" }, [
+            lmn("input", {
+              type: "checkbox",
+              do: ({ on }) =>
+                on("change", (e) => {
+                  st.altBypass = /** @type {HTMLInputElement} */ (e.target).checked;
+                }),
+            }),
+            "Alt bypass 6px snap",
+          ]),
+          lmn(
+            "button",
+            {
+              type: "button",
+              class: "push-end",
+              do: ({ on }) =>
+                on("click", () => {
+                  st.sashes = makePreset(st.mode);
+                  st.collapsed = false;
+                  st.snappedTo = null;
+                }),
+            },
+            "Reset",
+          ),
+        ]),
+        stageHost,
+        statusEl,
+      ]),
+    );
     </script>
   </body>
 </html>

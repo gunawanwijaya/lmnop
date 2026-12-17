@@ -20,8 +20,9 @@ export interface CursorSample {
 }
 
 /** Synchronized crosshair & mobile thumb-scrub clearance coordinator (`lmnop/davis/vis/cursor`). */
-export interface VisCursor {
+export interface VisCursor extends EventTarget {
   readonly name: string;
+  x: number | null;
   readonly current: CursorSample;
   /** Broadcast a time-domain `x` position (or `null` on leave) to all subscribed charts. */
   move(sample: CursorSample): void;

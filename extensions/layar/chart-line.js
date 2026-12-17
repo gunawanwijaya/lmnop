@@ -1,4 +1,6 @@
 // @ts-check
+import { lmn } from "../../src/lmn/lmn.js";
+
 const W = 480;
 const H = 160;
 const PAD = 16;
@@ -19,7 +21,7 @@ let chartUid = 0;
  * >} ctx
  * @returns {Element}
  */
-export default function chartLine({ id, lmn, bind, state, view, status, refresh, signal }) {
+export default function chartLine({ id, bind, state, view, status, refresh, signal }) {
   chartUid += 1;
   const gradId = `lay-grad-${id}-${chartUid}`;
   const glowId = `lay-glow-${id}-${chartUid}`;
@@ -112,7 +114,7 @@ export default function chartLine({ id, lmn, bind, state, view, status, refresh,
     "figure",
     {
       class: "lay-chart",
-      do: (/** @type {Element} */ el) =>
+      do: ({ el }) =>
         bind(() => {
           const node = /** @type {HTMLElement} */ (el);
           node.dataset.phase = status.phase;
@@ -123,7 +125,7 @@ export default function chartLine({ id, lmn, bind, state, view, status, refresh,
     [
       lmn("figcaption", { class: "lay-chart-head" }, [
         lmn("span", {
-          do: (/** @type {Element} */ el) =>
+          do: ({ el }) =>
             bind(() => {
               el.textContent = state.title;
             }),
@@ -131,8 +133,8 @@ export default function chartLine({ id, lmn, bind, state, view, status, refresh,
         lmn("button", {
           type: "button",
           class: "lay-chart-meta",
-          do: (/** @type {Element} */ btn) => {
-            btn.addEventListener("click", () => void refresh(), { signal });
+          do: ({ el: btn, on }) => {
+            on("click", () => void refresh(), { signal });
             bind(() => {
               const latest = state.points.at(-1)?.y;
               const valText =

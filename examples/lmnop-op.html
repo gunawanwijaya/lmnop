@@ -40,8 +40,8 @@
     </template>
 
     <script type="module">
-    import { lmn } from "../src/dom.js";
-    import { op } from "../src/op.js";
+    import { lmn } from "../src/lmn/lmn.js";
+    import { op } from "../src/op/op.js";
 
     const HISTORY = {
       general: [
@@ -77,7 +77,7 @@
     // DOM -> Effect: `#chat-shell` mounts synchronously; `op` coordinates room & streaming lanes inside `do`
     document.getElementById("app").replaceWith(
       lmn("#chat-shell", {
-        do(_shell, slots) {
+        do({ slots }) {
           return op(
             {
               key: "chat-shell",
@@ -114,7 +114,7 @@
                 let bodyEl;
                 const card = lmn("#msg-tpl", {
                   "data-role": role,
-                  do(_el, msgSlots) {
+                  do({ slots: msgSlots }) {
                     lmn(msgSlots.author, null, author);
                     lmn(msgSlots.body, null, text);
                     bodyEl = msgSlots.body[0];
@@ -179,7 +179,7 @@
                   "button",
                   {
                     type: "button",
-                    do(btn) {
+                    do({ el: btn }) {
                       bind(
                         () => state.room === name,
                         (active) => lmn(btn, { "aria-current": active ? "true" : false }),
@@ -210,6 +210,140 @@
         },
       }),
     );
+    </script>
+
+    <script type="module">
+    /* op-phase2-sections */
+    import { lmn } from "../src/lmn/lmn.js";
+    import { op } from "../src/op/op.js";
+    import { scheduler } from "../src/op/scheduler.js";
+    import { stream } from "../src/op/stream.js";
+
+    const st = op.state({
+      meas: 0,
+      mut: 0,
+      watchText: "observing...",
+      health: "live",
+      pushes: 0,
+    });
+
+    const schedMeta = lmn("div", { class: "meta" });
+    const watchBox = lmn("div", { class: "meta" }, "observing...");
+    scheduler.watch(watchBox, (w) => {
+      st.watchText = `active=${w.active} (visible=${w.visible}, tab=${w.tabVisible})`;
+    });
+
+    const s = stream(null, { staleAfter: 1800 });
+    s.pipe(
+      () => {
+        st.pushes += 1;
+        st.health = s.health;
+      },
+      {
+        onStale: () => {
+          st.health = s.health;
+        },
+        onClose: () => {
+          st.health = s.health;
+        },
+      },
+    );
+
+    const refreshSched = () => {
+      const snap = scheduler.inspect();
+      schedMeta.textContent = `[scheduler] pressure=${snap.pressure} · frame=${snap.frameLastMs}ms (p95=${snap.frameP95Ms}ms, deferred=${snap.frameDeferred}) · meas=${st.meas} mut=${st.mut}`;
+    };
+    setInterval(refreshSched, 250);
+    refreshSched();
+
+    const extra = lmn(
+      "div",
+      { class: "loop-grid", style: "max-width:1140px;margin:1rem auto 0;" },
+      [
+        lmn("section", { class: "panel" }, [
+          lmn("strong", null, "2. 6ms Measure/Mutate Scheduler & Pressure (op/scheduler)"),
+          lmn("div", { class: "bar" }, [
+            .../** @type {const} */ ([0, 1, 2, 3]).map((lvl) =>
+              lmn(
+                "button",
+                {
+                  type: "button",
+                  do: ({ on }) =>
+                    on("click", () => {
+                      scheduler.pressure(lvl);
+                      refreshSched();
+                    }),
+                },
+                `Pressure ${lvl}`,
+              ),
+            ),
+            lmn(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                do: ({ on }) =>
+                  on("click", () => {
+                    for (let i = 0; i < 4; i += 1) {
+                      scheduler.measure(() => {
+                        st.meas += 1;
+                      });
+                      scheduler.mutate(() => {
+                        st.mut += 1;
+                        refreshSched();
+                      });
+                    }
+                  }),
+              },
+              "Queue Measure + Mutate",
+            ),
+          ]),
+          schedMeta,
+          lmn(watchBox, {
+            do: ({ el }) =>
+              op.bind(() => {
+                el.textContent = `[scheduler.watch] ${st.watchText}`;
+              }),
+          }),
+        ]),
+
+        lmn("section", { class: "panel" }, [
+          lmn("strong", null, "3. Stream Health Monitor (op/stream: staleAfter=1800ms)"),
+          lmn("div", { class: "bar" }, [
+            lmn(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                do: ({ on }) => on("click", () => s.push(Date.now())),
+              },
+              "Push Sample",
+            ),
+            lmn(
+              "button",
+              {
+                type: "button",
+                class: "danger",
+                do: ({ on }) =>
+                  on("click", () => {
+                    s.close();
+                    st.health = s.health;
+                  }),
+              },
+              "Close Stream",
+            ),
+          ]),
+          lmn("div", {
+            class: "meta",
+            do: ({ el }) =>
+              op.bind(() => {
+                el.textContent = `[op/stream] health=${st.health} · pushes=${st.pushes} (wait 1.8s idle to see stale)`;
+              }),
+          }),
+        ]),
+      ],
+    );
+    document.body.append(extra);
     </script>
   </body>
 </html>

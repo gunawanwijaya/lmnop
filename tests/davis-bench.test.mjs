@@ -24,7 +24,7 @@ function visBrowserStress({ da, vis }) {
         maxInteractiveCharts: 6,
         maxInteractivePoints: 512,
         passivePoints: 256,
-        frameBudgetMs: 8,
+        frameBudget: 8,
       });
 
       for (let wave = 0; wave < 60; wave += 1) {
@@ -78,7 +78,7 @@ function visBrowserStress({ da, vis }) {
         maxInteractiveCharts: 12,
         maxInteractivePoints: 1_000_000,
         passivePoints: 2048,
-        frameBudgetMs: 8,
+        frameBudget: 8,
       });
 
       let peakLive = 0;
@@ -149,7 +149,7 @@ function visBrowserStress({ da, vis }) {
 
     async churn50Cycles() {
       const stage = getStage();
-      const sync = vis.syncCursor();
+      const sync = vis.cursor();
 
       for (let round = 0; round < 50; round += 1) {
         const els = [];
@@ -191,7 +191,7 @@ function visBrowserStress({ da, vis }) {
       const self = vis.line(
         vis.telemetry.stream({
           metric: "points",
-          sampleMs: 50,
+          sample: 50,
           heartbeatMs: 150,
           signal: ctrl.signal,
         }),

@@ -44,7 +44,7 @@ export type VisBudget = {
   maxInteractivePoints: number;
   maxDaInflightPoints: number;
   passivePoints: number;
-  frameBudgetMs: number;
+  frameBudget: number;
   svgCeiling: number;
 };
 export type VisOptions = {
@@ -98,7 +98,7 @@ export type ManagedChart = {
  *   maxInteractivePoints: number,
  *   maxDaInflightPoints: number,
  *   passivePoints: number,
- *   frameBudgetMs: number,
+ *   frameBudget: number,
  *   svgCeiling: number,
  * }} VisBudget
  * @typedef {{
@@ -139,7 +139,7 @@ export declare function ensureQuotaLedger(): {
 };
 export declare const localCfg: {
   passivePoints: number;
-  frameBudgetMs: number;
+  frameBudget: number;
   svgCeiling: number;
 };
 /** @type {Map<number, ManagedChart>} */
@@ -216,7 +216,7 @@ export declare function inspect(): Readonly<{
   frameLastMs: number;
   frameP95Ms: number;
   frameDeferred: number;
-  pressure: import("../../op/loop.js").PressureLevel;
+  pressure: import("../../op/scheduler.js").PressureLevel;
   sharedMemory: boolean;
   budget: Readonly<VisBudget>;
 }>;

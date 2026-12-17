@@ -3,7 +3,7 @@ export type StreamHealth = "live" | "stale" | "gap" | "closed";
 
 /** Options for `stream()`. */
 export interface StreamOptions {
-  readonly staleAfterMs?: number;
+  readonly staleAfter?: number;
   readonly pauseWhenHidden?: boolean;
   readonly signal?: AbortSignal;
 }

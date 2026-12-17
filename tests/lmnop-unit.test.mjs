@@ -21,11 +21,11 @@ function mulberry32(seed) {
 /**
  * @param {{
  *   hints: typeof import("../src/lmn/hints.js").hints,
- *   loop: typeof import("../src/op/loop.js").loop,
+ *   scheduler: typeof import("../src/op/scheduler.js").scheduler,
  *   gesture: typeof import("../src/lmn/gesture.js").gesture,
  * }} deps
  */
-function kernelBrowserUnit({ hints, loop, gesture }) {
+function kernelBrowserUnit({ hints, scheduler: loop, gesture }) {
   /**
    * @param {unknown} actual
    * @param {unknown} expected
@@ -199,6 +199,35 @@ function kernelBrowserUnit({ hints, loop, gesture }) {
       loop.frame(() => order.push("high"), { priority: "high" });
       await raf();
       assertEq(order.join(","), "high,normal,low");
+      /** @type {string[]} */
+      const mmOrder = [];
+      loop.mutate(() => mmOrder.push("mut"));
+      loop.measure(() => mmOrder.push("meas"));
+      loop.flush(() => 0);
+      assertEq(mmOrder.join(","), "meas,mut");
+
+      // Cover measure/mutate cancel, pre-aborted signal, default flush(), and 6ms time-slice deferral
+      loop.measure(() => {}, { signal: preAb.signal })();
+      loop.mutate(() => {}, { signal: preAb.signal })();
+      const cancelMeas = loop.measure(() => mmOrder.push("no-meas"));
+      const cancelMut = loop.mutate(() => mmOrder.push("no-mut"));
+      cancelMeas();
+      cancelMut();
+      loop.flush();
+      let clk = 0;
+      loop.measure(() => {
+        clk += 7;
+        mmOrder.push("m1");
+      });
+      loop.measure(() => {
+        mmOrder.push("m2");
+      });
+      loop.mutate(() => {
+        mmOrder.push("w1");
+      });
+      loop.flush(() => clk);
+      loop.flush(() => 0);
+      assertEq(mmOrder.join(","), "meas,mut,m1,m2,w1");
 
       loop.pressure(2);
       let t2Runs = 0;
@@ -280,7 +309,12 @@ function kernelBrowserUnit({ hints, loop, gesture }) {
         loop.frame((b) => {
           syncBudget = b;
         });
-        assertEq(syncBudget, 8);
+        assertEq(syncBudget, 6);
+        let syncMeas = 0;
+        loop.measure(() => {
+          syncMeas += 1;
+        })();
+        assertEq(syncMeas, 1);
       } finally {
         globalThis.requestAnimationFrame = origRaf;
       }
@@ -836,14 +870,30 @@ function lmnBrowserUnit({ lmn, op }) {
                 class: "base",
                 "data-ready": true,
                 "data-skip": false,
-                do(el) {
-                  el.addEventListener(
+                do({ on, fx, evt }) {
+                  const off = on(
                     "click",
                     () => {
                       clicks += 1;
                     },
                     { signal },
                   );
+                  fx(/** @type {any} */ (null))();
+                  let fxRan = 0;
+                  const runFx = fx(() => {
+                    fxRan += 1;
+                  });
+                  runFx();
+                  runFx();
+                  assertEq(fxRan, 1, "fx cleanup is idempotent");
+                  let customDetail = "";
+                  const offCustom = on("ping", (e) => {
+                    customDetail = /** @type {CustomEvent} */ (e).detail;
+                  });
+                  evt("ping", "pong");
+                  assertEq(customDetail, "pong", "evt dispatches CustomEvent");
+                  offCustom();
+                  return () => off();
                 },
               },
               "init",
@@ -875,6 +925,17 @@ function lmnBrowserUnit({ lmn, op }) {
           await op({ key: "dom-card" });
           card.click();
           assertEq(clicks, 1, "aborted listener detached");
+          let lateFx = 0;
+          lmn(card, {
+            do({ fx }) {
+              lmn.dispose(card);
+              fx(() => {
+                lateFx += 1;
+              })();
+            },
+          });
+          assertEq(lateFx, 1, "fx after abort runs immediately");
+          lmn.dispose(card);
         },
       );
     },
@@ -926,7 +987,7 @@ function lmnBrowserUnit({ lmn, op }) {
       lmn(
         '<div><h4 data-lmn="a"></h4><p data-lmn="b"></p></div>',
         {
-          do(_el, { a, b }) {
+          do({ slots: { a, b } }) {
             combinedSeen = `${a[0].textContent}:${b.length}`;
             lmn(b, null, "from-do");
           },
@@ -936,7 +997,7 @@ function lmnBrowserUnit({ lmn, op }) {
       assertEq(combinedSeen, "from-map:1");
       let liveSlotSeen = "";
       lmn(lmn("div", null, [lmn("span", { "data-lmn": "k" }, "v")]), {
-        do(_e, { k }) {
+        do({ slots: { k } }) {
           liveSlotSeen = k[0].textContent ?? "";
         },
       });
@@ -990,7 +1051,7 @@ function lmnBrowserUnit({ lmn, op }) {
         lmn(
           '<b></b><i data-lmn="s"></i>',
           {
-            do(_e, s) {
+            do({ slots: s }) {
               void s;
             },
           },
@@ -1034,7 +1095,7 @@ function lmnBrowserUnit({ lmn, op }) {
     async shimmerHydrationAndCrossRealmIframe() {
       await op({ key: "shimmer" }, ({ track }) => {
         const card = lmn("#shimmer-card", {
-          do(el, { thumb, title, price }) {
+          do({ el, slots: { thumb, title, price } }) {
             assertEq(thumb[0].hasAttribute("data-lmn"), false, "data-lmn consumed");
             track(
               Promise.resolve().then(() => {
@@ -1065,7 +1126,7 @@ function lmnBrowserUnit({ lmn, op }) {
       let preHydrateTitle = "";
       const hydratedEl = lmn("#hydrated-card-1", {
         "data-hydrated": true,
-        do(_el, { title, price }) {
+        do({ slots: { title, price } }) {
           preHydrateTitle = title[0].textContent ?? "";
           lmn(price, null, "Rp 16.000");
         },
@@ -1259,8 +1320,8 @@ function lmnBrowserUnit({ lmn, op }) {
       await Promise.resolve();
       assertEq(tornDown, 1, "genuine removal triggers _teardown");
 
-      lmn.announce("first polite", { cooldownMs: 5000 });
-      lmn.announce("throttled polite", { cooldownMs: 5000 });
+      lmn.announce("first polite", { cooldown: 5000 });
+      lmn.announce("throttled polite", { cooldown: 5000 });
       lmn.announce("urgent alert", { politeness: "assertive" });
       lmn.announce("urgent alert 2", { politeness: "assertive" });
       await Promise.resolve();
@@ -2187,14 +2248,14 @@ test("lmnop (unit)", async (t) => {
       "/__cdp/lmn.mjs": cdpModule(lmnBrowserUnit, { "/src/lmnop.js": ["lmn", "op"] }),
       "/__cdp/runtime.mjs": cdpModule(kernelBrowserUnit, {
         "/src/lmn/hints.js": ["hints"],
-        "/src/op/loop.js": ["loop"],
+        "/src/op/scheduler.js": ["scheduler"],
         "/src/lmn/gesture.js": ["gesture"],
       }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {
       const tab = await openTab("/lmn.html", {
-        coverageInclude: /^\/src\/(?:lmn\/(?:lmn|hints|gesture)|op\/loop)\.js$/,
+        coverageInclude: /^\/src\/(?:lmn\/(?:lmn|hints|gesture)|op\/scheduler)\.js$/,
       });
       await runCdpUnits(t, tab, "/__cdp/lmn.mjs", [
         ["negative: source validation & batch guards", "sourceValidationAndBatchGuards"],
@@ -2242,7 +2303,7 @@ test("lmnop (unit)", async (t) => {
       const kernelExpected = [
         ["src/lmn/lmn.js", 92],
         ["src/lmn/hints.js", 90],
-        ["src/op/loop.js", 94],
+        ["src/op/scheduler.js", 94],
         ["src/lmn/gesture.js", 96],
       ];
       for (const [file, minBranch] of kernelExpected) {

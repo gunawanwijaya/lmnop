@@ -12,9 +12,9 @@
     <div id="app"></div>
 
     <script type="module">
-    import { da, vis } from "../davis/src/davis.js";
     import csvStreamExt from "../extensions/davis/csv.js";
     import sseJsonExt from "../extensions/davis/sse.js";
+    import { da, vis } from "../src/davis/davis.js";
     import { lmn, op } from "../src/lmnop.js";
 
     // -------------------------------------------------------------------------
@@ -188,7 +188,20 @@
       version: 1,
       nodes: {
         http_bytes: { op: "source", bind: "remoteBody" },
-        events: { op: "via", from: "http_bytes", ext: "sseJson" },
+        events: {
+          op: "via",
+          from: "http_bytes",
+          ext: "sseJson",
+          params: {
+            map: (ev, seq) => ({
+              ts: Number(ev.timestamp || Date.now() / 1000) * 1000,
+              delta: Math.abs(Number(ev.length?.new ?? 0) - Number(ev.length?.old ?? 0)),
+              size: Number(ev.length?.new ?? 0),
+              wiki: String(ev.wiki ?? "unknown"),
+              seq,
+            }),
+          },
+        },
         rolling: {
           op: "window",
           from: "events",
@@ -522,7 +535,7 @@
           const dailyRows = await handle.collect("dailyTable");
 
           // Branch B: Stream `VisFrame` slabs directly into `vis.area` (3 H/M/L tooltips + date X-axis)
-          activeSmallVis?.destroy();
+          activeSmallVis?.dispose();
           activeSmallVis = vis.area(null, {
             label: "Jakarta 7-Day Temp Corridor (°C)",
             formatX: (idx) => {
@@ -629,7 +642,7 @@
                     })
                 : (seq) => `#${Math.round(seq).toLocaleString()}`;
 
-          activeBigVis?.destroy();
+          activeBigVis?.dispose();
           activeBigVis =
             mode === "candles"
               ? vis.candle(null, {
@@ -749,7 +762,7 @@
                 {
                   class: "primary",
                   type: "button",
-                  do: (b) => b.addEventListener("click", runSmallInMemory),
+                  do: ({ el: b, on }) => on("click", runSmallInMemory),
                 },
                 [smallSpinner, "Fetch & Normalize (168 rows)"],
               ),
@@ -770,7 +783,7 @@
                 {
                   class: "primary",
                   type: "button",
-                  do: (b) => b.addEventListener("click", runBigRemoteStream),
+                  do: ({ el: b, on }) => on("click", runBigRemoteStream),
                 },
                 [bigSpinner, "Start Remote Stream"],
               ),
@@ -779,8 +792,8 @@
                 {
                   class: "danger",
                   type: "button",
-                  do: (b) =>
-                    b.addEventListener("click", () => {
+                  do: ({ el: b, on }) =>
+                    on("click", () => {
                       op({ key: "big-stream" });
                       bigStatus.textContent =
                         "Aborted via op({ key: 'big-stream' }) — reader closed & quota released.";
@@ -793,8 +806,8 @@
                 "button",
                 {
                   type: "button",
-                  do: (b) =>
-                    b.addEventListener("click", () => {
+                  do: ({ el: b, on }) =>
+                    on("click", () => {
                       simulateSlowVis = !simulateSlowVis;
                       da.quota({ maxDaInflightPoints: simulateSlowVis ? 1024 : 524_288 });
                       b.textContent = simulateSlowVis
@@ -810,6 +823,146 @@
             bigVisHost,
             bigSlabPre,
           ]),
+        ]),
+      ]),
+    );
+    </script>
+
+    <script type="module">
+    /* da-phase2-sections */
+    import { align } from "../src/davis/da/align.js";
+    import { decimate } from "../src/davis/da/decimate.js";
+    import { ring } from "../src/davis/da/ring.js";
+    import { topology } from "../src/davis/da/topology.js";
+    import { lmn } from "../src/lmn/lmn.js";
+
+    // 3. da/ring + da/align + M4 da/decimate
+    const r = ring(256, ["t", "val"], { timeUnit: "ms" });
+    let t = Date.now();
+    for (let i = 0; i < 160; i += 1) {
+      t += 100;
+      r.push(t, Math.sin(i * 0.2) * 10 + (i % 17 === 0 ? 18 : 0));
+    }
+    const m4Canvas = /** @type {HTMLCanvasElement} */ (
+      lmn("canvas", { width: 420, height: 110, style: "height:110px" })
+    );
+    const tsPre = lmn("pre");
+    const renderTs = () => {
+      const f = r.toFrame();
+      const n = f.shape[1];
+      const xs = new Float64Array(n);
+      const ys = new Float64Array(n);
+      for (let i = 0; i < n; i += 1) {
+        xs[i] = f.data[i];
+        ys[i] = (f.origins?.[1] ?? 0) + f.data[n + i];
+      }
+      const m4 = decimate(xs, ys, 32);
+      const g = m4Canvas.getContext("2d");
+      if (g && m4.length > 1) {
+        const w = m4Canvas.width;
+        const h = m4Canvas.height;
+        g.clearRect(0, 0, w, h);
+        const spanX = Math.max(1, m4.x[m4.length - 1] - m4.x[0]);
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (let i = 0; i < m4.length; i += 1) {
+          if (m4.y[i] < minY) minY = m4.y[i];
+          if (m4.y[i] > maxY) maxY = m4.y[i];
+        }
+        const spanY = Math.max(1, maxY - minY);
+        g.strokeStyle = "#38bdf8";
+        g.lineWidth = 1.6;
+        g.beginPath();
+        for (let i = 0; i < m4.length; i += 1) {
+          const px = 8 + ((m4.x[i] - m4.x[0]) / spanX) * (w - 16);
+          const py = h - 10 - ((m4.y[i] - minY) / spanY) * (h - 20);
+          if (i === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.stroke();
+      }
+      const joined = align(
+        [
+          { name: "a", t: [1000, 3000], y: [1, 3] },
+          { name: "b", t: [2000, 3000], y: [20, 30] },
+        ],
+        { fill: "prev" },
+      );
+      tsPre.textContent = JSON.stringify(
+        {
+          ringPoints: n,
+          decimatedM4Points: m4.length,
+          alignShape: joined.shape,
+          alignCols: joined.cols,
+        },
+        null,
+        2,
+      );
+    };
+    renderTs();
+
+    // 4. da/topology (cyclic FSA + HitGrid)
+    const topo = topology({
+      nodes: [
+        { id: "ingest", width: 120, height: 36 },
+        { id: "ring", width: 120, height: 36 },
+        { id: "decimate", width: 120, height: 36 },
+        { id: "vis", width: 120, height: 36 },
+      ],
+      edges: [
+        { from: "ingest", to: "ring" },
+        { from: "ring", to: "decimate" },
+        { from: "decimate", to: "vis" },
+        { from: "vis", to: "ingest" },
+      ],
+    });
+    const topoPre = lmn(
+      "pre",
+      null,
+      JSON.stringify(
+        {
+          nodes: topo.nodes.map((n) => ({
+            id: n.id,
+            rank: n.rank,
+            x: Math.round(n.x),
+            y: Math.round(n.y),
+          })),
+          backEdges: topo.edges.filter((e) => e.reversed).map((e) => `${e.from}->${e.to}`),
+          hitAtFirstNode: topo.hitGrid.hit(topo.nodes[0].x + 10, topo.nodes[0].y + 10)?.id ?? null,
+        },
+        null,
+        2,
+      ),
+    );
+
+    document.querySelector("main")?.append(
+      lmn("div", { class: "da-grid" }, [
+        lmn("section", { class: "card" }, [
+          lmn("div", { class: "bar" }, [
+            lmn("h3", null, "3. TSDB Ring + K-Way Align + M4 Decimate"),
+            lmn(
+              "button",
+              {
+                type: "button",
+                class: "push-end",
+                do: ({ on }) =>
+                  on("click", () => {
+                    for (let i = 0; i < 20; i += 1) {
+                      t += 100;
+                      r.push(t, Math.sin(t * 0.002) * 12);
+                    }
+                    renderTs();
+                  }),
+              },
+              "Push 20 Samples",
+            ),
+          ]),
+          m4Canvas,
+          tsPre,
+        ]),
+        lmn("section", { class: "card" }, [
+          lmn("h3", null, "4. Cyclic-Safe Topology & HitGrid (da/topology)"),
+          topoPre,
         ]),
       ]),
     );

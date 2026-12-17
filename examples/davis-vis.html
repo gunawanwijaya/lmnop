@@ -13,8 +13,8 @@
     <div id="app"></div>
 
     <script type="module">
-    import { da, vis } from "../davis/src/davis.js";
     import { createTileUnderlay } from "../extensions/davis/geo.js";
+    import { da, vis } from "../src/davis/davis.js";
     import { lmn } from "../src/lmnop.js";
 
     // Lock governor: 12 interactive charts max (2 meta + 8 gallery + 16 wallboard = 26 charts total!)
@@ -24,7 +24,7 @@
       maxInteractivePoints: 250_000,
       passivePoints: 2048,
       svgCeiling: 512,
-      frameBudgetMs: 8,
+      frameBudget: 8,
     });
 
     const hudEl = lmn("div", { class: "hud" });
@@ -54,7 +54,7 @@
     // -------------------------------------------------------------------------
     // 2. All 8 Matrix Ranks Built via `da` (`<= 512` SVG vs `> 512` HiDPI Canvas)
     // -------------------------------------------------------------------------
-    const sharedTimelineSync = vis.syncCursor();
+    const sharedTimelineSync = vis.cursor();
 
     // Rank 1A: cols [1, 320] without labels -> `bins` (renders <svg> because 320 <= svgCeiling 512!)
     const latencyScalars = Array.from({ length: 320 }, (_, i) => ({
@@ -302,7 +302,7 @@
 
     function mountSixteenWallboard(rowsPerChart = 12_000) {
       wallHost.replaceChildren();
-      const wallSync = vis.syncCursor();
+      const wallSync = vis.cursor();
       const charts = [];
 
       for (let k = 0; k < 16; k += 1) {
@@ -421,8 +421,8 @@
 
     const gov = governPressure({
       inspectTargets: [{ inspect: () => ({ frameP95Ms: 14 }) }],
-      sampleMs: 250,
-      escalateAfterMs: 0,
+      sample: 250,
+      escalateAfter: 0,
       signal: extCtrl.signal,
     });
     gov.sample(16, Date.now() + 5000);
@@ -463,8 +463,8 @@
           {
             type: "button",
             class: "push-end",
-            do: (b) =>
-              b.addEventListener("click", async () => {
+            do: ({ el: b, on }) =>
+              on("click", async () => {
                 if (liveGov) {
                   liveGov.stop();
                   liveGov = null;
@@ -474,7 +474,7 @@
                 const ctrl = new AbortController();
                 liveGov = governPressure({
                   inspectTargets: [vis],
-                  sampleMs: 400,
+                  sample: 400,
                   signal: ctrl.signal,
                 });
                 const origStop = liveGov.stop;
@@ -484,8 +484,8 @@
                 };
                 b.textContent = "Stop Closed-Loop RUM Governor";
                 for await (const row of streamRum({
-                  sampleMs: 500,
-                  inspectTargets: { vis },
+                  sample: 500,
+                  inspectTargets: [vis],
                   signal: ctrl.signal,
                 })) {
                   rumPre.textContent = JSON.stringify(row, null, 2);
@@ -525,7 +525,7 @@
               {
                 class: "primary",
                 type: "button",
-                do: (b) => b.addEventListener("click", () => mountSixteenWallboard(16_000)),
+                do: ({ el: b, on }) => on("click", () => mountSixteenWallboard(16_000)),
               },
               "Mount 16 Streaming Charts (256k pts)",
             ),
@@ -533,7 +533,7 @@
               "button",
               {
                 type: "button",
-                do: (b) => b.addEventListener("click", () => mountSixteenWallboard(80_000)),
+                do: ({ el: b, on }) => on("click", () => mountSixteenWallboard(80_000)),
               },
               "Heavy Burst (1.28M pts -> Compaction)",
             ),
@@ -542,8 +542,8 @@
               {
                 class: "danger",
                 type: "button",
-                do: (b) =>
-                  b.addEventListener("click", () => {
+                do: ({ el: b, on }) =>
+                  on("click", () => {
                     wallHost.replaceChildren(); // Tests automatic <da-vis> disconnectedCallback quota reclamation!
                   }),
               },
@@ -557,6 +557,108 @@
     );
 
     updateHud();
+    </script>
+
+    <script type="module">
+    /* vis-phase2-sections */
+    import { topology } from "../src/davis/da/topology.js";
+    import { cursor } from "../src/davis/vis/cursor.js";
+    import { graph } from "../src/davis/vis/graph.js";
+    import { lmn } from "../src/lmn/lmn.js";
+
+    const topo = topology({
+      nodes: [
+        { id: "ingest", width: 124, height: 38 },
+        { id: "ring", width: 124, height: 38 },
+        { id: "align", width: 124, height: 38 },
+        { id: "decimate", width: 124, height: 38 },
+        { id: "vis", width: 124, height: 38 },
+      ],
+      edges: [
+        { from: "ingest", to: "ring" },
+        { from: "ring", to: "align" },
+        { from: "align", to: "decimate" },
+        { from: "decimate", to: "vis" },
+        { from: "vis", to: "ingest" },
+      ],
+    });
+
+    const graphMeta = lmn("span", { class: "meta" }, "Click a node to fire vis:select");
+    const gEl = graph(topo, {
+      patchNode: (el, n) => {
+        el.textContent = `${n.id} (r${n.rank})`;
+        el.style.cssText =
+          "background:var(--surface);border:1px solid var(--accent);border-radius:6px;padding:6px 10px;font:12px ui-monospace,monospace;";
+      },
+    });
+    gEl.style.cssText =
+      "height:220px;border:1px solid var(--border);border-radius:8px;background:var(--code-bg);";
+    gEl.addEventListener("vis:select", (ev) => {
+      graphMeta.textContent = `[vis:select] ${/** @type {CustomEvent} */ (ev).detail.id}`;
+    });
+
+    // 6. vis/cursor thumb-scrub clearance sandbox
+    const cur = cursor("demo-thumb", { offsetPx: 12, touchOffsetPx: 52, touchHeadroomPx: 64 });
+    const xhair = lmn("div", { "data-davis": "crosshair", hidden: true });
+    const xtip = lmn("div", {
+      "data-davis": "tooltip",
+      hidden: true,
+      style:
+        "background:var(--panel);border:1px solid var(--warn);padding:3px 7px;border-radius:4px;font:11px ui-monospace,monospace;white-space:nowrap;",
+    });
+    const curPad = lmn(
+      "div",
+      {
+        style:
+          "position:relative;height:140px;border:1px solid var(--border);border-radius:8px;background:var(--code-bg);overflow:hidden;touch-action:none;",
+        do: ({ el, on }) => {
+          on("pointermove", (ev) => {
+            const pe = /** @type {PointerEvent} */ (ev);
+            const rect = el.getBoundingClientRect();
+            const xPx = pe.clientX - rect.left;
+            const yPx = pe.clientY - rect.top;
+            xtip.textContent = `x=${Math.round(xPx)}px (${pe.pointerType})`;
+            cur.render(xhair, xtip, {
+              xPx,
+              yPx,
+              tooltipWidth: 112,
+              tooltipHeight: 24,
+              bounds: { width: rect.width, height: rect.height },
+              pointerType: pe.pointerType,
+            });
+          });
+          on("pointerleave", () => cur.render(xhair, xtip, { xPx: null }));
+        },
+      },
+      [xhair, xtip],
+    );
+
+    document
+      .querySelector("main")
+      ?.append(
+        lmn("section", { class: "panel" }, [
+          lmn("div", { class: "bar" }, [
+            lmn("h3", null, "5. Hybrid Pooled-DOM Graph (davis/vis/graph)"),
+            graphMeta,
+            lmn(
+              "button",
+              { type: "button", class: "push-end", do: ({ on }) => on("click", () => gEl.fit()) },
+              "Fit Graph",
+            ),
+          ]),
+          gEl,
+        ]),
+        lmn("section", { class: "panel" }, [
+          lmn("h3", null, "6. Thumb-Safe Crosshair & Tooltip Bus (davis/vis/cursor)"),
+          lmn(
+            "div",
+            { class: "meta" },
+            "Hover or touch-drag inside the box to verify 52px touch clearance & translate3d positioning.",
+          ),
+          curPad,
+        ]),
+      );
+    setTimeout(() => gEl.fit(), 0);
     </script>
   </body>
 </html>

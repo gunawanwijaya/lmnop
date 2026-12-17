@@ -10,8 +10,8 @@
 export function stream(source = null, opts = {}) {
   const ctrl = new AbortController();
   const sig = opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal;
-  const staleAfterMs =
-    typeof opts.staleAfterMs === "number" && opts.staleAfterMs > 0 ? opts.staleAfterMs : 0;
+  const staleAfter =
+    typeof opts.staleAfter === "number" && opts.staleAfter > 0 ? opts.staleAfter : 0;
 
   /** @type {import("./stream.d.ts").StreamHealth} */
   let health = sig.aborted ? "closed" : "live";
@@ -29,7 +29,7 @@ export function stream(source = null, opts = {}) {
 
   const armStale = () => {
     clearStale();
-    if (staleAfterMs <= 0 || sig.aborted) return;
+    if (staleAfter <= 0 || sig.aborted) return;
     staleTimer = setTimeout(() => {
       staleTimer = null;
       if (sig.aborted) return;
@@ -37,7 +37,7 @@ export function stream(source = null, opts = {}) {
       health = "stale";
       const ts = Date.now();
       for (const s of subs) s.onStale?.(ts);
-    }, staleAfterMs);
+    }, staleAfter);
   };
 
   /** @param {T} value */

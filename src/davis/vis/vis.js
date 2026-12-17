@@ -3,7 +3,8 @@
 import { gesture } from "../../lmn/gesture.js";
 import { features as hintsFeatures } from "../../lmn/hints.js";
 import { lmn } from "../../lmn/lmn.js";
-import { pressure as loopPressure, watch as loopWatch } from "../../op/loop.js";
+import { pressure as loopPressure, watch as loopWatch } from "../../op/scheduler.js";
+import { cursor } from "./cursor.js";
 import { assertGeoProjection, hitTestGeo, renderGeoCanvas } from "./geo.js";
 import {
   allocChartId,
@@ -58,10 +59,10 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   if (isLayarContext(inputOrCtx)) {
     const ctx = inputOrCtx;
     const slot = ctx.lmn("div", { class: "vis-layar-host" });
-    /** @type {{ destroy: () => void } | null} */
+    /** @type {{ dispose: () => void } | null} */
     let current = null;
     ctx.bind(() => {
-      current?.destroy();
+      current?.dispose();
       const src = ctx.state.matrix ?? ctx.state.frames ?? ctx.state.stream;
       if (!src) return;
       const el = mountVis(requestedMode, src, {
@@ -73,7 +74,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       current = el;
       lmn(slot, null, [el]);
     });
-    ctx.signal.addEventListener("abort", () => current?.destroy(), { once: true });
+    ctx.signal.addEventListener("abort", () => current?.dispose(), { once: true });
     return slot;
   }
 
@@ -1057,7 +1058,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     ctrl.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
   }
 
-  const destroy = () => {
+  const dispose = () => {
     if (destroyed) return;
     destroyed = true;
     ctrl.abort();
@@ -1073,7 +1074,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     notifyTelemetry();
   };
 
-  root._teardown = destroy;
+  root._teardown = dispose;
 
   const done = (async () => {
     if (inputOrCtx === null || inputOrCtx === undefined) {
@@ -1136,7 +1137,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
       schedulePaint(managed);
       return;
     }
-    destroy();
+    dispose();
     throw new TypeError("vis: input must be a VisFrame or Iterable/AsyncIterable of VisFrames.");
   })();
 
@@ -1228,7 +1229,7 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
         if (!destroyed) promoteToInteractive(managed);
       },
     },
-    destroy: { value: destroy },
+    dispose: { value: dispose },
   });
 }
 
@@ -1241,7 +1242,7 @@ export const vis = Object.assign(
     inspect: visInspect,
     stream: visStream,
     telemetry,
-    syncCursor: () => Object.assign(new EventTarget(), { /** @type {number | null} */ x: null }),
+    cursor,
     FRAME_TAG,
     QUOTA_TAG,
     OPEN_TAG,

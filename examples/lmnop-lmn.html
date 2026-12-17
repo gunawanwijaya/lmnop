@@ -30,7 +30,7 @@
     </template>
 
     <script type="module">
-    import { lmn } from "../src/dom.js";
+    import { lmn } from "../src/lmn/lmn.js";
 
     // 1. Standalone Animated SVG (SMIL + <feGaussianBlur> filter + <linearGradient>)
     const W = 600;
@@ -80,8 +80,8 @@
             {
               type: "button",
               class: "push-end",
-              do: (b) =>
-                b.addEventListener("click", () => {
+              do: ({ el: b, on }) =>
+                on("click", () => {
                   series.shift();
                   series.push(15 + Math.random() * 75);
                   paintSvg();
@@ -135,7 +135,7 @@
         (it) =>
           lmn("#item-tpl", {
             "data-done": it.done,
-            do(row, { chk, text: lbl, del }) {
+            do({ el: row, slots: { chk, text: lbl, del } }) {
               const box = /** @type {HTMLInputElement} */ (chk[0]);
               box.checked = it.done;
               box.addEventListener("change", () => {
@@ -163,8 +163,8 @@
             {
               type: "button",
               class: "push-end",
-              do: (b) =>
-                b.addEventListener("click", () => {
+              do: ({ el: b, on }) =>
+                on("click", () => {
                   items = [...items].reverse();
                   renderItems();
                 }),
@@ -175,8 +175,8 @@
             "button",
             {
               type: "button",
-              do: (b) =>
-                b.addEventListener("click", () => {
+              do: ({ el: b, on }) =>
+                on("click", () => {
                   items = [...items].sort((a, b2) => a.text.localeCompare(b2.text));
                   renderItems();
                 }),
@@ -188,8 +188,8 @@
           "form",
           {
             class: "row",
-            do: (f) =>
-              f.addEventListener("submit", (e) => {
+            do: ({ on }) =>
+              on("submit", (e) => {
                 e.preventDefault();
                 if (!input.value.trim()) return;
                 items = [...items, { id: nextId++, text: input.value.trim(), done: false }];
@@ -234,8 +234,8 @@
             "button",
             {
               type: "button",
-              do: (b) =>
-                b.addEventListener("click", () => {
+              do: ({ el: b, on }) =>
+                on("click", () => {
                   const target = probe.parentElement === slotA ? slotB : slotA;
                   target.append(probe);
                   reparentCount += 1;
@@ -248,8 +248,8 @@
             "button",
             {
               type: "button",
-              do: (b) =>
-                b.addEventListener("click", () => {
+              do: ({ el: b, on }) =>
+                on("click", () => {
                   if (probe.isConnected) {
                     probe.remove();
                     b.textContent = "Re-mount <x-lmn-probe>";
@@ -265,8 +265,8 @@
             "button",
             {
               type: "button",
-              do: (b) =>
-                b.addEventListener("click", () =>
+              do: ({ el: b, on }) =>
+                on("click", () =>
                   lmn.announce(`Polite status ping at ${new Date().toLocaleTimeString()}`),
                 ),
             },
@@ -275,6 +275,298 @@
         ]),
         lmn("div", { class: "probe-row" }, [slotA, slotB]),
         probeMeta,
+      ]),
+    );
+    </script>
+
+    <script type="module">
+    /* lmn-phase2-sections */
+    import { carousel } from "../extensions/lmnop/carousel.js";
+    import { gesture } from "../src/lmn/gesture.js";
+    import { hints } from "../src/lmn/hints.js";
+    import { lmn } from "../src/lmn/lmn.js";
+    import { resize } from "../src/lmn/resize.js";
+    import { ssr } from "../src/lmn/ssr.js";
+    import { template } from "../src/lmn/template.js";
+    import { op } from "../src/op/op.js";
+
+    const mainEl = document.querySelector("main");
+
+    // 4. Zero-DOM SSR + 0-JSON Hydration & ssr.stream()
+    ssr.tpl(
+      "lmn-sku",
+      '<template><article class="ssr-card"><h4 data-lmn="title"></h4><div data-lmn="price"></div><button type="button" data-lmn="buy">Add (+1)</button></article></template>',
+    );
+    const ssrHtml = String(
+      ssr(
+        "#lmn-sku",
+        { id: "lmn-hydrated-sku", "data-ssr": true },
+        { title: 'Kopi Susu <img src=x onerror="alert(1)">', price: "Qty: 1 · Rp 18.000" },
+      ),
+    );
+    const ssrMount = lmn("div");
+    ssrMount.innerHTML = ssrHtml;
+    const ssrPost = lmn(
+      "pre",
+      { class: "ssr-raw" },
+      "// Click Hydrate to adopt DOM & strip data-lmn",
+    );
+    const ssrStreamOut = lmn(
+      "pre",
+      { class: "ssr-raw" },
+      "// Click Stream Chunks to test ssr.stream()",
+    );
+
+    mainEl?.append(
+      lmn("section", { class: "panel" }, [
+        lmn("div", { class: "bar" }, [
+          lmn("strong", null, "4. Zero-DOM SSR, 0-JSON Hydration & ssr.stream()"),
+          lmn(
+            "button",
+            {
+              type: "button",
+              class: "primary push-end",
+              do: ({ el: btn, on }) =>
+                on("click", () => {
+                  /** @type {HTMLButtonElement} */ (btn).disabled = true;
+                  lmn("#lmn-hydrated-sku", {
+                    "data-hydrated": true,
+                    do({ slots: { price, buy } }) {
+                      return op(
+                        { key: "lmn-sku-hyd", state: { qty: 1 } },
+                        ({ state, signal, bind }) => {
+                          bind(
+                            () =>
+                              `Qty: ${state.qty} · Rp ${(state.qty * 18_000).toLocaleString("id-ID")}`,
+                            (txt) => lmn(price, null, txt),
+                          );
+                          lmn(buy, {
+                            do: ({ on: onBuy }) =>
+                              onBuy(
+                                "click",
+                                () => {
+                                  state.qty += 1;
+                                },
+                                { signal },
+                              ),
+                          });
+                        },
+                      );
+                    },
+                  });
+                  ssrPost.textContent = `// Hydrated in-place:\n${ssrMount.innerHTML}`;
+                }),
+            },
+            "Hydrate via lmn()",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: ({ on }) =>
+                on("click", async () => {
+                  ssrStreamOut.textContent = "";
+                  async function* gen() {
+                    yield ssr("div", { class: "tag" }, "chunk 1: shell");
+                    for (let i = 1; i <= 3; i += 1) {
+                      await new Promise((r) => setTimeout(r, 60));
+                      yield ssr("div", { "data-row": i }, `row #${i} streamed`);
+                    }
+                  }
+                  for await (const c of ssr.stream(gen())) ssrStreamOut.textContent += `${c}\n`;
+                }),
+            },
+            "Stream Chunks",
+          ),
+        ]),
+        lmn("div", { class: "ssr-grid" }, [
+          lmn("pre", { class: "ssr-raw" }, ssrHtml),
+          lmn("div", { style: "display:grid;gap:0.5rem" }, [ssrMount, ssrPost]),
+        ]),
+        ssrStreamOut,
+      ]),
+    );
+
+    // 5. 2D Gesture Pad (gesture)
+    const gst = op.state({ x: 0, y: 0, zoom: 1, rot: 0, note: "drag, wheel, pinch, or dblclick" });
+    const stage = lmn("div", { class: "stage" }, [
+      lmn("div", { class: "stage-grid" }),
+      lmn("div", { class: "reticle" }),
+    ]);
+    const gCaption = lmn("div", {
+      class: "gesture-caption",
+      do: ({ el }) =>
+        op.bind(() => {
+          el.textContent = `pos=(${gst.x.toFixed(0)}, ${gst.y.toFixed(0)}) · zoom=${gst.zoom.toFixed(2)}x · rot=${gst.rot.toFixed(0)}° · ${gst.note}`;
+          stage.style.transform = `translate(${gst.x}px, ${gst.y}px) rotate(${gst.rot.toFixed(1)}deg) scale(${gst.zoom})`;
+        }),
+    });
+    const gPad = lmn(
+      "div",
+      {
+        class: "gesture-pad",
+        tabindex: "0",
+        do: ({ el }) =>
+          gesture(
+            el,
+            {
+              onPan({ dx, dy }) {
+                gst.x = Math.max(-140, Math.min(140, gst.x + dx));
+                gst.y = Math.max(-70, Math.min(70, gst.y + dy));
+                gst.note = "pan";
+              },
+              onZoom({ factor, angle }) {
+                gst.zoom = Math.max(0.5, Math.min(3, gst.zoom / factor));
+                if (angle) gst.rot = (gst.rot + angle + 360) % 360;
+                gst.note = "zoom/rotate";
+              },
+              onReset() {
+                gst.x = 0;
+                gst.y = 0;
+                gst.zoom = 1;
+                gst.rot = 0;
+                gst.note = "reset";
+              },
+            },
+            { wheelPan: true, deadzone: 2, pinchMode: "all" },
+          ),
+      },
+      [lmn("div", { class: "gesture-bounds" }), stage],
+    );
+
+    mainEl?.append(
+      lmn("section", { class: "panel" }, [
+        lmn("strong", null, "5. Frame-Coalesced 2D Gestures (lmn/gesture)"),
+        lmn("div", { class: "gesture-stage" }, [gPad, gCaption]),
+      ]),
+    );
+
+    // 6. lmn/template Pool + lmn/resize + hints.{features,float}
+    const pool = template('<span class="probe-chip" data-lmn="lbl"></span>', { maxIdle: 8 });
+    const poolHost = lmn("div", { class: "bar" });
+    const poolMeta = lmn("div", { class: "meta" });
+    const resizeMeta = lmn("div", { class: "meta" }, "ResizeObserver: measuring...");
+    const syncPoolMeta = () => {
+      const s = pool.stats();
+      poolMeta.textContent = `[lmn/template] active=${s.active} · idle=${s.idle} · created=${s.created}`;
+    };
+    let poolSeq = 0;
+    const resizeBox = lmn(
+      "div",
+      {
+        class: "probe-slot",
+        style: "resize:horizontal;overflow:auto;min-width:180px;max-width:100%",
+        do: ({ el }) =>
+          resize(el, (b) => {
+            resizeMeta.textContent = `[lmn/resize] ${Math.round(b.width)}x${Math.round(b.height)} px`;
+          }),
+      },
+      [resizeMeta],
+    );
+    const touchFloat = hints.float({
+      x: 160,
+      y: 220,
+      width: 96,
+      height: 28,
+      bounds: { width: 360, height: 480 },
+      pointerType: "touch",
+    });
+    const feat = hints.features();
+    syncPoolMeta();
+
+    mainEl?.append(
+      lmn("section", { class: "panel" }, [
+        lmn("div", { class: "bar" }, [
+          lmn("strong", null, "6. Template Pool, Singleton ResizeObserver & Platform Hints"),
+          lmn(
+            "button",
+            {
+              type: "button",
+              class: "push-end",
+              do: ({ on }) =>
+                on("click", () => {
+                  const id = `k${++poolSeq}`;
+                  const el = pool.acquire(id);
+                  el.textContent = `pooled #${poolSeq}`;
+                  poolHost.append(el);
+                  syncPoolMeta();
+                }),
+            },
+            "Acquire",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              do: ({ on }) =>
+                on("click", () => {
+                  const last = poolHost.lastElementChild;
+                  if (last) {
+                    pool.release(last);
+                    syncPoolMeta();
+                  }
+                }),
+            },
+            "Release",
+          ),
+        ]),
+        poolHost,
+        poolMeta,
+        resizeBox,
+        lmn(
+          "div",
+          { class: "meta" },
+          `[hints] lanes=${feat.lanes} · canvas2d=${feat.canvas2d} · touchFloat=(${touchFloat.x}, ${touchFloat.y}, ${touchFloat.placement})`,
+        ),
+      ]),
+    );
+
+    // 7. Interactive Carousel / Story Scrubber Extension (extensions/lmnop/carousel.js)
+    const storyCarousel = carousel(
+      [
+        {
+          badge: "TAP / SWIPE / SCRUB",
+          title: "1. Zero-VDOM Story & Promo Carousel",
+          subtitle: "Tap left/right 28% edges, swipe horizontally, or drag the bottom IG scrubber.",
+        },
+        {
+          badge: "CIRCULAR RING",
+          title: "2. Frame-Synced SVG Progress Ring",
+          subtitle:
+            "Top-right SVG stroke-dashoffset ring pauses on press-hold or ring button click.",
+        },
+        {
+          badge: "LAYAR PANE READY",
+          title: "3. Plugs Straight into <lay-ar> via carouselPane()",
+          subtitle: "Auto-pauses countdown when off-screen or hibernated inside a layar stage.",
+        },
+      ],
+      { interval: 3200 },
+    );
+    mainEl?.append(
+      lmn("section", { class: "panel" }, [
+        lmn("div", { class: "bar" }, [
+          lmn(
+            "strong",
+            null,
+            "7. Story Scrubber & Circular Countdown Carousel (extensions/lmnop/carousel)",
+          ),
+          lmn(
+            "button",
+            {
+              type: "button",
+              class: "push-end",
+              do: ({ on }) => on("click", () => storyCarousel.prev()),
+            },
+            "← Prev",
+          ),
+          lmn(
+            "button",
+            { type: "button", do: ({ on }) => on("click", () => storyCarousel.next()) },
+            "Next →",
+          ),
+        ]),
+        storyCarousel,
       ]),
     );
     </script>

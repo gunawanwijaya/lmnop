@@ -52,9 +52,52 @@ function visBrowserUnit({ da, vis, lmn }) {
       maxInteractivePoints: 4000,
       passivePoints: 256,
       svgCeiling,
-      frameBudgetMs: 1000,
+      frameBudget: 1000,
     });
-    const sync = vis.syncCursor();
+    const sync = vis.cursor();
+    {
+      const probeCur = vis.cursor("cdp-probe", {
+        offsetPx: 10,
+        touchOffsetPx: 48,
+        touchHeadroomPx: 60,
+      });
+      const deadAc = new AbortController();
+      deadAc.abort();
+      probeCur.subscribe(() => {}, { signal: deadAc.signal })();
+      let seenX = /** @type {number | null} */ (null);
+      const subAc = new AbortController();
+      const unsub = probeCur.subscribe(
+        (/** @type {{ x: number | null }} */ s) => {
+          seenX = s.x;
+        },
+        { signal: subAc.signal },
+      );
+      probeCur.x = 42;
+      probeCur.x = Number.NaN;
+      probeCur.move({ x: 120, pointerType: "touch", sourceId: "c1" });
+      if (seenX !== 120 || probeCur.current.x !== 120 || probeCur.name !== "cdp-probe") {
+        throw new Error("vis.cursor move/subscribe mismatch");
+      }
+      const xh = document.createElement("div");
+      const tt = document.createElement("div");
+      const placed = probeCur.render(xh, tt, {
+        xPx: 80,
+        yPx: 140,
+        tooltipWidth: 90,
+        tooltipHeight: 24,
+        bounds: { width: 320, height: 240 },
+        pointerType: "touch",
+      });
+      if (!placed || xh.hidden || tt.hidden || !xh.style.transform.includes("translate3d")) {
+        throw new Error("vis.cursor render failed");
+      }
+      probeCur.render(xh, null, { xPx: 50 });
+      probeCur.render(xh, tt, { xPx: null });
+      if (!xh.hidden || !tt.hidden) throw new Error("vis.cursor null hide failed");
+      probeCur.clear("c1");
+      subAc.abort();
+      unsub();
+    }
     const cLine = vis.line(da.frame([x, y]), {
       sync,
       ...(winX ? { windowX: winX } : {}),
@@ -229,7 +272,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         maxInteractivePoints: 4096,
         passivePoints: 256,
         svgCeiling: 0,
-        frameBudgetMs: 16,
+        frameBudget: 16,
       });
 
       const ctrl = new AbortController();
@@ -285,7 +328,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       const selfChart = vis.line(
         vis.telemetry.stream({
           metric: "points",
-          sampleMs: 25,
+          sample: 25,
           heartbeatMs: 60,
           signal: ctrl.signal,
         }),
@@ -319,7 +362,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         maxInteractiveCharts: 1,
         maxDaInflightPoints: 524_288,
         maxTotalPoints: 500,
-        frameBudgetMs: 0.0001,
+        frameBudget: 0.0001,
       });
       cGrow.push(
         da.frame([
@@ -519,7 +562,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         }
         multi.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
         await raf();
-        multi.destroy();
+        multi.dispose();
       }
 
       // 4-col (3-series) line clustered near bottom to hit 2..4 multi-series pills + bottom clamp backtrack (line 104)
@@ -556,7 +599,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       }
       threeSeries.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await raf();
-      threeSeries.destroy();
+      threeSeries.dispose();
 
       // Crowded 3-band area scrub in a compact stage to hit vertical collision/clamping
       const tightArea = vis.area(
@@ -596,7 +639,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       }
       tightArea.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await raf();
-      tightArea.destroy();
+      tightArea.dispose();
 
       // Verify 1-finger touch scrubs without detaching LIVE, while mouse drag detaches & GO LIVE button snaps back
       const streamLine = vis.line(
@@ -694,9 +737,9 @@ function visBrowserUnit({ da, vis, lmn }) {
           throw new Error("Expected GO LIVE button click to re-stick LIVE stream");
         }
       }
-      streamLine.destroy();
+      streamLine.dispose();
 
-      chart.destroy();
+      chart.dispose();
       host.remove();
     },
 
@@ -740,7 +783,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         (n) => n.textContent ?? "",
       );
       must(svgFmtCalls > 0 && fmtTexts.includes("T0"), "SVG formatX ticks rendered");
-      fmtSvgChart.destroy();
+      fmtSvgChart.dispose();
       fmtSvgChart.remove();
 
       const fmtCvsChart = vis.line(
@@ -761,7 +804,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       await raf();
       await raf();
       must(cvsFmtCalls > 0, "Canvas formatX ticks invoked");
-      fmtCvsChart.destroy();
+      fmtCvsChart.dispose();
       fmtCvsChart.remove();
 
       // 2. 3-pill (H/M/L) translucent scrub tooltips on vis.area & vis.candle (1-bin + windowed live)
@@ -790,7 +833,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         area3.querySelector('svg rect[fill-opacity="0.88"]') !== null,
         "scrub tooltip pills keep chart visible with 0.88 fill-opacity",
       );
-      area3.destroy();
+      area3.dispose();
       area3.remove();
 
       // Single-candle chart (covers single-bin pitch fallback) + 3-pill H/M/L scrub check
@@ -821,7 +864,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           cTexts.some((t) => t.startsWith("C ")),
         "vis.candle renders O, H, L, C scrub tooltips",
       );
-      oneCandle.destroy();
+      oneCandle.dispose();
       oneCandle.remove();
 
       // Sliding-window live candles (covers live right-edge half-candle viewport pad)
@@ -840,7 +883,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       await liveCandles.done;
       await raf();
       await raf();
-      liveCandles.destroy();
+      liveCandles.dispose();
       liveCandles.remove();
 
       // 3. N-line DOM assertions (3-series stacked pills vs 7-series grouped card + ultra-tight clamp)
@@ -866,7 +909,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           l3Texts.some((t) => t.startsWith("S3 ")),
         "3-series vis.line renders S1..S3 inline pills",
       );
-      line3.destroy();
+      line3.dispose();
       line3.remove();
 
       const line7 = vis.line(
@@ -886,7 +929,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         l7Texts.includes("+1 more") || l7Texts.some((t) => t.startsWith("S6 ")),
         "multi-series (>4) vis.line renders grouped tooltip card",
       );
-      line7.destroy();
+      line7.dispose();
       line7.remove();
 
       /** @type {string} */
@@ -1061,7 +1104,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           "panning back to right edge auto-sticks LIVE",
         );
       }
-      touchWin.destroy();
+      touchWin.dispose();
       touchWin.remove();
 
       // 5. Stream batched VisFrame[], mid-stream abort release, post-destroy push/set release & activate/reset
@@ -1086,7 +1129,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       let batchStreamChart = null;
       async function* batchedGen() {
         yield [mkTrackedFrame(0), mkTrackedFrame(2)];
-        batchStreamChart?.destroy();
+        batchStreamChart?.dispose();
         yield [mkTrackedFrame(4)];
       }
       batchStreamChart = vis.line(batchedGen());
@@ -1185,7 +1228,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         await raf();
         document.documentElement.removeAttribute("data-theme");
         underlay.destroy?.();
-        geoMap.destroy();
+        geoMap.dispose();
         geoMap.remove();
       } finally {
         globalThis.Image = OrigImage;
@@ -1385,7 +1428,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       await raf();
       emptyVis.set(da.geo({ type: "Point", coordinates: [106.8, -6.2] }));
       await raf();
-      emptyVis.destroy();
+      emptyVis.dispose();
       emptyVis.remove();
 
       // 5b. vis.geo() all-NaN coordinates & values on mounted visual (vis-geo.js 76-79, 93-94, 182-183)
@@ -1410,7 +1453,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         ]),
       );
       await raf();
-      nanGeoVis.destroy();
+      nanGeoVis.dispose();
       nanGeoVis.remove();
 
       // 5c. vis.grid() pointer scrub inside & outside plot box (vis-part.js 327-345)
@@ -1462,7 +1505,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         }),
       );
       await raf();
-      gridScrubVis.destroy();
+      gridScrubVis.dispose();
       gridScrubVis.remove();
 
       // 5d. vis-store.js: >=1e4 ticks, inverted domain & post-compaction flushStage() branches (299, 301-302, 304-305)
@@ -1479,7 +1522,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       bigTickVis.viewport({ domainX: [20000, 0] });
       await raf();
       await raf();
-      bigTickVis.destroy();
+      bigTickVis.dispose();
       bigTickVis.remove();
 
       // Direct vis-store, vis-part pie miss, vis-gov badge/LRU/deferral/metrics & ON_INSPECT coverage
@@ -1521,7 +1564,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       root.prepend(constStreamVis);
       await constStreamVis.done;
       await raf();
-      constStreamVis.destroy();
+      constStreamVis.dispose();
       constStreamVis.remove();
 
       // Pie center-hole scrub miss (vis-part.js 368) + [Symbol.for("lmnop.inspect")] (vis.js 1060)
@@ -1556,14 +1599,14 @@ function visBrowserUnit({ da, vis, lmn }) {
         );
       }
       await raf();
-      pieScrub.destroy();
+      pieScrub.dispose();
       pieScrub.remove();
 
       // vis-gov.js: telemetry.badge(), LRU victim tie-break (318), frameBudgetMs deferral (207-208), stream metrics
       const badgeEl = vis.telemetry.badge("hud");
       if (badgeEl?.textContent !== "hud") throw new Error("Expected telemetry badge");
       const prevBudget = vis.budget();
-      vis.budget({ maxInteractiveCharts: 2, frameBudgetMs: 0.0001 });
+      vis.budget({ maxInteractiveCharts: 2, frameBudget: 0.0001 });
       const lruA = vis.line(
         da.frame([
           [0, 1],
@@ -1610,11 +1653,11 @@ function visBrowserUnit({ da, vis, lmn }) {
       await raf();
       vis.budget({
         maxInteractiveCharts: prevBudget.maxInteractiveCharts,
-        frameBudgetMs: prevBudget.frameBudgetMs,
+        frameBudget: prevBudget.frameBudgetMs,
       });
-      lruA.destroy();
-      lruB.destroy();
-      lruC.destroy();
+      lruA.dispose();
+      lruB.dispose();
+      lruC.dispose();
       lruA.remove();
       lruB.remove();
       lruC.remove();
@@ -1651,7 +1694,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       root.prepend(divGrid);
       await divGrid.done;
       await raf();
-      divGrid.destroy();
+      divGrid.dispose();
       divGrid.remove();
 
       const selfF = /** @type {any} */ (
@@ -1704,10 +1747,10 @@ function visBrowserUnit({ da, vis, lmn }) {
           { kind: "grid" },
         ),
       );
-      q1.destroy();
-      q2.destroy();
+      q1.dispose();
+      q2.dispose();
 
-      vis.budget({ frameBudgetMs: 0.05, maxInteractiveCharts: 0 });
+      vis.budget({ frameBudget: 0.05, maxInteractiveCharts: 0 });
       const d1 = vis.line(
         da.frame([
           [0, 1],
@@ -1738,14 +1781,14 @@ function visBrowserUnit({ da, vis, lmn }) {
       } finally {
         globalThis.requestAnimationFrame = sRaf;
       }
-      d1.destroy();
-      d2.destroy();
+      d1.dispose();
+      d2.dispose();
       d1.remove();
       d2.remove();
       vis.budget(b0);
 
       const wac = new AbortController();
-      const wst = vis.stream({ sampleMs: 16, heartbeatMs: 5000, signal: wac.signal });
+      const wst = vis.stream({ sample: 16, heartbeatMs: 5000, signal: wac.signal });
       await wst.next();
       await new Promise((r) => setTimeout(r, 28));
       const pNext = wst.next();
@@ -1798,7 +1841,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           [1, 2],
         ]),
       );
-      zv.destroy();
+      zv.dispose();
       zv.push(da.frame([[43], [0]]));
       zv.set(da.frame([[43], [0]]));
       zv.reset();
@@ -1812,7 +1855,7 @@ function visBrowserUnit({ da, vis, lmn }) {
             [0, 1],
             [1, 2],
           ]);
-          ak.destroy();
+          ak.dispose();
           yield da.frame([
             [2, 3],
             [3, 4],
@@ -1832,7 +1875,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         ]),
       ]);
       await itVis.done;
-      itVis.destroy();
+      itVis.dispose();
 
       const layAc = new AbortController();
       /** @type {(() => void) | null} */
@@ -1869,7 +1912,7 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       for (const metric of /** @type {const} */ (["frameMs", "inflight"])) {
         const mac = new AbortController();
-        const mst = vis.stream({ metric, sampleMs: 16, signal: mac.signal });
+        const mst = vis.stream({ metric, sample: 16, signal: mac.signal });
         const m1 = await mst.next();
         mac.abort();
         await mst.next();
@@ -1902,7 +1945,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         await stVis.mode;
         await raf();
         await raf();
-        stVis.destroy();
+        stVis.dispose();
         stVis.remove();
       }
 
@@ -1913,7 +1956,7 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       const ac = new AbortController();
       const st = vis.stream(
-        /** @type {any} */ ({ sampleMs: 10, heartbeatMs: 15, signal: ac.signal }),
+        /** @type {any} */ ({ sample: 10, heartbeatMs: 15, signal: ac.signal }),
       );
       const first = await st.next();
       const second = await st.next();
@@ -1942,9 +1985,9 @@ function visBrowserUnit({ da, vis, lmn }) {
           `Expected set() to replace buffer to 2 pts, got ${lineVis.inspect().points}`,
         );
       }
-      const cursorA = vis.syncCursor();
-      const cursorB = vis.syncCursor();
-      if (cursorA === cursorB) throw new Error("vis.syncCursor() must return isolated hubs");
+      const cursorA = vis.cursor();
+      const cursorB = vis.cursor();
+      if (cursorA === cursorB) throw new Error("vis.cursor() must return isolated hubs");
       const lineSnap = lineVis.inspect();
       if (lineSnap.ingested < 2 || typeof lineSnap.estPaintMs !== "number") {
         throw new Error("visual.inspect() missing ingested/estPaintMs");
@@ -1958,15 +2001,15 @@ function visBrowserUnit({ da, vis, lmn }) {
       await raf();
       lineVis.viewport({ domainX: null });
       await raf();
-      lineVis.destroy();
+      lineVis.dispose();
       lineVis.remove();
 
       // 7. Post-destroy guards
-      gVis.destroy();
+      gVis.dispose();
       gVis.push(geoFrame);
       gVis.set(geoFrame);
       gVis.reset();
-      ptVis.destroy();
+      ptVis.dispose();
       host.remove();
       ptVis.remove();
     },
@@ -1982,7 +2025,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         maxInteractivePoints: 250_000,
         passivePoints: 256,
         svgCeiling: 8,
-        frameBudgetMs: 16,
+        frameBudget: 16,
       });
 
       const host = lmn("div", {
@@ -2022,7 +2065,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       offBox.style.top = "0px";
       await wait(45);
       await raf();
-      hibChart.destroy();
+      hibChart.dispose();
       offBox.remove();
 
       // 2. Interactive vis.geo() pan (360-deg wrap + lat clamp > 180 / < -180), wheel zoom, dblclick reset
@@ -2093,7 +2136,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       await raf();
       geoStage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       await raf();
-      geoInteractive.destroy();
+      geoInteractive.dispose();
       geoInteractive.remove();
 
       // 3. Canvas scrub paths for pie, bins & spans (svgCeiling=0 forces Canvas + active scrub)
@@ -2136,13 +2179,13 @@ function visBrowserUnit({ da, vis, lmn }) {
           );
           await raf();
         }
-        ch.destroy();
+        ch.dispose();
       }
 
       // 4. LRU promoteToInteractive victim selection when a self-telemetry chart holds an interactive slot
       vis.budget({ maxInteractiveCharts: 2, svgCeiling: 512 });
       const selfAc = new AbortController();
-      const selfInter = vis.line(vis.stream({ sampleMs: 20, signal: selfAc.signal }));
+      const selfInter = vis.line(vis.stream({ sample: 20, signal: selfAc.signal }));
       const appInter = vis.line(
         da.frame([
           [0, 1],
@@ -2165,9 +2208,9 @@ function visBrowserUnit({ da, vis, lmn }) {
         throw new Error("Expected LRU promotion to demote self-telemetry chart first");
       }
       selfAc.abort();
-      selfInter.destroy();
-      appInter.destroy();
-      appPassive.destroy();
+      selfInter.dispose();
+      appInter.dispose();
+      appPassive.dispose();
       host.remove();
 
       // 4b. vis-gov.js comparators: dirtyQueue hovered/tier sort, i>0 estMs deferral (218-219), 3-passive backfill & 0-arg stream/badge
@@ -2179,7 +2222,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       if (!zFirst.value) throw new Error("Expected frame from 0-arg vis.stream()");
 
       // Mount 1 interactive + 3 passive (1 self + 2 app), then destroy interactive -> hits backfillInteractiveSlots .sort()
-      vis.budget({ maxInteractiveCharts: 1, frameBudgetMs: 16 });
+      vis.budget({ maxInteractiveCharts: 1, frameBudget: 16 });
       const bfSelfAc = new AbortController();
       const bfActive = vis.line(
         da.frame([
@@ -2193,7 +2236,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           [2, 3],
         ]),
       );
-      const bfPassSelf = vis.line(vis.telemetry.stream({ sampleMs: 20, signal: bfSelfAc.signal }));
+      const bfPassSelf = vis.line(vis.telemetry.stream({ sample: 20, signal: bfSelfAc.signal }));
       const bfPass2 = vis.line(
         da.frame([
           [0, 1],
@@ -2205,14 +2248,14 @@ function visBrowserUnit({ da, vis, lmn }) {
       bfHost.append(bfActive, bfPass1, bfPassSelf, bfPass2);
       await Promise.all([bfActive.done, bfPass1.done, bfPass2.done]);
       await wait(30);
-      bfActive.destroy(); // triggers backfillInteractiveSlots across [bfPass1, bfPassSelf, bfPass2]
+      bfActive.dispose(); // triggers backfillInteractiveSlots across [bfPass1, bfPassSelf, bfPass2]
 
       // Trigger dirtyQueue hovered vs non-hovered & interactive vs passive sort + i>0 estMs budget deferral (218-219)
       const hiddenFast = lmn("div", {
         style: "position:fixed;top:99999px;left:0;width:240px;height:140px;",
       });
       root.append(hiddenFast);
-      vis.budget({ maxInteractiveCharts: 2, frameBudgetMs: 16 });
+      vis.budget({ maxInteractiveCharts: 2, frameBudget: 16 });
       const fastHiddenVis = vis.line(
         da.frame([
           [0, 1],
@@ -2235,7 +2278,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         );
       }
       await raf();
-      vis.budget({ frameBudgetMs: 0.35 });
+      vis.budget({ frameBudget: 0.35 });
       fastHiddenVis.push(
         da.frame([
           [2, 3],
@@ -2258,10 +2301,10 @@ function visBrowserUnit({ da, vis, lmn }) {
       await raf();
 
       bfSelfAc.abort();
-      fastHiddenVis.destroy();
-      bfPass1.destroy();
-      bfPassSelf.destroy();
-      bfPass2.destroy();
+      fastHiddenVis.dispose();
+      bfPass1.dispose();
+      bfPassSelf.dispose();
+      bfPass2.dispose();
       hiddenFast.remove();
       bfHost.remove();
 
@@ -2578,7 +2621,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         ]),
       );
       await nanArea.done;
-      nanArea.destroy();
+      nanArea.dispose();
 
       const { computeXyViewport, resolveVisThemeColor } = await import("../src/davis/vis/xy.js");
       if (
@@ -2612,7 +2655,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       xyHost.append(singlePtLine);
       await singlePtLine.done;
       await raf();
-      singlePtLine.destroy();
+      singlePtLine.dispose();
 
       for (const ceil of [512, 0]) {
         vis.budget({ svgCeiling: ceil, maxInteractiveCharts: 12 });
@@ -2639,7 +2682,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           );
           await raf();
         }
-        uncorr.destroy();
+        uncorr.dispose();
       }
       xyHost.remove();
 
@@ -2656,7 +2699,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         maxInteractivePoints: 0,
         maxDaInflightPoints: 0,
         passivePoints: 10,
-        frameBudgetMs: 0,
+        frameBudget: 0,
         svgCeiling: -5,
       });
       vis.budget({
@@ -2664,7 +2707,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         maxInteractiveCharts: 2,
         maxInteractivePoints: 8000,
         passivePoints: 512,
-        frameBudgetMs: 8,
+        frameBudget: 8,
         svgCeiling: 512,
       });
       const bigInter = vis.line(
@@ -2686,9 +2729,9 @@ function visBrowserUnit({ da, vis, lmn }) {
         ]),
       );
       await Promise.all([bigInter.done, smallPass.done, requester.done]);
-      bigInter.destroy();
-      smallPass.destroy();
-      requester.destroy();
+      bigInter.dispose();
+      smallPass.dispose();
+      requester.dispose();
 
       const autoHost = lmn("div", {
         style: "position:fixed;top:0;left:0;width:320px;height:190px;",
@@ -2722,9 +2765,9 @@ function visBrowserUnit({ da, vis, lmn }) {
         autoStage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       }
       await raf();
-      autoStreamVis.destroy();
+      autoStreamVis.dispose();
 
-      const pairSync = vis.syncCursor();
+      const pairSync = vis.cursor();
       const sA = vis.line(
         da.frame([
           [0, 1, 2],
@@ -2768,9 +2811,9 @@ function visBrowserUnit({ da, vis, lmn }) {
       gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
       gKey.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await raf();
-      sA.destroy();
-      sB.destroy();
-      gKey.destroy();
+      sA.dispose();
+      sB.dispose();
+      gKey.dispose();
       autoHost.remove();
 
       // 4d. Final 99/99/90 branch closure for vis-store, vis-gov, vis-xy & vis
@@ -2827,7 +2870,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       });
       root.append(govHost);
       const gSelfAc = new AbortController();
-      const gSelf = vis.line(vis.stream({ sampleMs: 25, signal: gSelfAc.signal }));
+      const gSelf = vis.line(vis.stream({ sample: 25, signal: gSelfAc.signal }));
       const g1 = vis.line(
         da.frame([
           Array.from({ length: 2400 }, (_, i) => i),
@@ -2866,10 +2909,10 @@ function visBrowserUnit({ da, vis, lmn }) {
       reclaimGlobalHeadroom(2500, g2.inspect().id);
       reclaimGlobalHeadroom(2500, g3.inspect().id);
       gSelfAc.abort();
-      gSelf.destroy();
-      g1.destroy();
-      g2.destroy();
-      g3.destroy();
+      gSelf.dispose();
+      g1.dispose();
+      g2.dispose();
+      g3.dispose();
       govHost.remove();
 
       // --- vis-xy.js: non-finite & zero-span ticks, null scrub, seriesCount fallback, bearish/NaN candle & area scrub, Canvas out-of-bounds hx & right-edge pill flip
@@ -3003,7 +3046,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       mmHost.style.width = "420px";
       await raf();
       await raf();
-      mmChart.destroy();
+      mmChart.dispose();
 
       // Non-windowed chart: Ctrl+wheel zoom in, mouse drag pan while zoomed, then Ctrl+wheel zoom all the way out (hits 897-901)
       const nwChart = vis.line(
@@ -3042,7 +3085,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         );
         await raf();
       }
-      nwChart.destroy();
+      nwChart.dispose();
       mmHost.remove();
 
       // 4e. Cover Home/End keys, passive click promotion, wheel pan without wheelPan opt, and store NaN/empty edges
@@ -3084,8 +3127,8 @@ function visBrowserUnit({ da, vis, lmn }) {
       lblFrame.labels = ["Alpha", "Beta"];
       pChart.push(lblFrame);
       await raf();
-      kChart.destroy();
-      pChart.destroy();
+      kChart.dispose();
+      pChart.dispose();
       keyHost.remove();
 
       // Extra vis-store branches: empty N=0 frame + NaN rows in multi-col store
@@ -3203,7 +3246,7 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       // --- vis.js: detached 0x0 fallback dims, loop.pressure(1) dpr=1, null geo inspect, planar geo zoom, unlabeled geo hover,
       //     initial grid ArrowUp/ArrowLeft, non-windowed minimap/pan guards, passive keydown/move no-ops, ctx.id title fallback
-      const { loop: visLoop } = await import("../src/op/loop.js");
+      const { scheduler: visLoop } = await import("../src/op/scheduler.js");
       // 1) Detached (unmounted) chart paint + scrub -> clientWidth=0 hits || figEl.clientWidth || 520 & || 210 (L287-288, L567-568)
       const detChart = vis.line(
         /** @type {any} */ ({
@@ -3266,14 +3309,14 @@ function visBrowserUnit({ da, vis, lmn }) {
         }),
       );
       await raf();
-      detChart.destroy();
+      detChart.dispose();
 
       // 2) loop.pressure(1) dpr=1 branch on both XY Canvas & Geo Canvas (L247, L430), plus null geo inspect (L1213-1215),
       //    planar geo zoom (? 1e5 at L750), and unlabeled geo feature hover (|| `feature #${hit.featId}` at L838)
       const nullGeo = vis.geo(null, { projection: "planar" });
       const ngSnap = nullGeo.inspect();
       if (ngSnap.points !== 0 || ngSnap.bytes !== 0) throw new Error("Expected 0 pts on null geo");
-      nullGeo.destroy();
+      nullGeo.dispose();
 
       const covHost = lmn("div", {
         style: "position:fixed;top:0;left:0;width:320px;height:180px;",
@@ -3344,8 +3387,8 @@ function visBrowserUnit({ da, vis, lmn }) {
         await raf();
       }
       visLoop.pressure(0);
-      p1Line.destroy();
-      unlabeledGeo.destroy();
+      p1Line.dispose();
+      unlabeledGeo.dispose();
 
       // 3) Grid initial ArrowUp & ArrowLeft when scrub is null (hits L964 & L971 ?? 0 and ? -1), plus unhandled key (L958)
       const gUp = vis.grid(
@@ -3373,8 +3416,8 @@ function visBrowserUnit({ da, vis, lmn }) {
       gUp.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
       gLeft.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
       await raf();
-      gUp.destroy();
-      gLeft.destroy();
+      gUp.dispose();
+      gLeft.dispose();
 
       // 4) Passive chart pointermove/keydown/zoom early returns (L549, L844, L885, L955) & ctx.id fallback (L69)
       vis.budget({ maxInteractiveCharts: 0, svgCeiling: 512 });
@@ -3396,7 +3439,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       );
       passOnly.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await raf();
-      passOnly.destroy();
+      passOnly.dispose();
 
       const ctxNoTitleAc = new AbortController();
       vis.line(
@@ -3459,7 +3502,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           }),
         );
         await raf();
-        emptyGeo.destroy();
+        emptyGeo.dispose();
 
         // Windowed area, candle & 1-dim line with active hover + data push (L357-376, L430)
         vis.budget({ svgCeiling: 0, maxInteractiveCharts: 12, maxInteractivePoints: 512 });
@@ -3532,11 +3575,11 @@ function visBrowserUnit({ da, vis, lmn }) {
         );
         await raf();
 
-        winArea.destroy();
+        winArea.dispose();
         winArea.activate();
         winArea.viewport({ domainX: [0, 5] });
-        winCandle.destroy();
-        win1D.destroy();
+        winCandle.dispose();
+        win1D.dispose();
         extraHost.remove();
       } finally {
         Object.defineProperty(globalThis, "devicePixelRatio", {
@@ -3561,7 +3604,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           new WheelEvent("wheel", { deltaX: 25, deltaY: 15, cancelable: true, bubbles: true }),
         );
         await raf();
-        freshGeo.destroy();
+        freshGeo.dispose();
 
         // onScrubClamp true branch (scrub at tail idx >= compacted store.len() -> scrub = null at L228)
         vis.budget({ maxInteractiveCharts: 12, maxInteractivePoints: 256, svgCeiling: 0 });
@@ -3617,8 +3660,39 @@ function visBrowserUnit({ da, vis, lmn }) {
           ]),
         );
         await raf();
-        clampLine.destroy();
+        clampLine.dispose();
         h2.remove();
+      }
+
+      // gov-post-paint-cutoff: ensure post-paint frameBudget branch in gov.js is hit deterministically
+      {
+        const govMod = await import("../src/davis/vis/gov.js");
+        const prevFb = govMod.localCfg.frameBudget;
+        govMod.localCfg.frameBudget = 0.2;
+        const cFirst = {
+          id: 980001,
+          isSelf: () => true,
+          tier: /** @type {const} */ ("interactive"),
+          lastTouch: 99999999,
+          hovered: true,
+          points: () => 0,
+          bytes: () => 0,
+          setTier() {},
+          compact: () => 0,
+          measure() {},
+          estMs: () => 0,
+          paint() {
+            const deadline = performance.now() + 1.0;
+            while (performance.now() < deadline) {}
+          },
+        };
+        const cSecond = { ...cFirst, id: 980002, hovered: false, paint() {} };
+        govMod.schedulePaint(cFirst);
+        govMod.schedulePaint(cSecond);
+        await raf();
+        await raf();
+        govMod.unschedulePaint(cSecond);
+        govMod.localCfg.frameBudget = prevFb;
       }
 
       // 5. Reset default budget and verify 0 leaked mounted charts or retained points
@@ -3628,7 +3702,7 @@ function visBrowserUnit({ da, vis, lmn }) {
         maxInteractivePoints: 250_000,
         passivePoints: 2048,
         svgCeiling: 512,
-        frameBudgetMs: 8,
+        frameBudget: 8,
       });
       await wait(25);
       const endSnap = vis.inspect();

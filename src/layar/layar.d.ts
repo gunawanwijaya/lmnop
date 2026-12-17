@@ -1,5 +1,5 @@
 import type { GestureHandlers, GestureOptions } from "../lmn/gesture.d.ts";
-import type { BindFn, ComputedSignal, LmnFn, OpSignalOptions, Stateful } from "../lmnop.d.ts";
+import type { BindFn, ComputedSignal, OpSignalOptions, Stateful } from "../lmnop.d.ts";
 
 /** Lifecycle phase for a pane and its scheduled jobs. */
 export type ArPhase = "idle" | "loading" | "ready" | "error" | "killed";
@@ -131,7 +131,6 @@ export interface PaneContext<
   readonly view: Stateful<TView>;
   readonly status: Stateful<JobStatus>;
   readonly visible: boolean;
-  readonly lmn: LmnFn;
   readonly bind: BindFn;
   computed<TVal>(getter: () => TVal, options?: OpSignalOptions): ComputedSignal<TVal>;
   gesture(handlers: GestureHandlers, options?: GestureOptions): () => void;
@@ -305,11 +304,14 @@ export interface Stage<TScope extends Record<string, any> = Record<string, any>>
   redo(): boolean;
   /** Re-solve flat-DOM tiled pane percentages & sash geometry (e.g. after minimize/free/tab toggle). */
   layout(): void;
+  /** Attach a theme, keymap, or behavior plugin receiving `stage` and returning an optional teardown fn. */
+  use(plugin: StagePlugin<TScope>): () => void;
   refresh(paneId: string, ...morePaneIds: string[]): Promise<void>;
   kill(paneId: string, reason: string | Error): void;
   inspect(): StageSnapshot;
   inspect(options: InspectOptions): Stateful<StageSnapshot>;
-  destroy(): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
 }
 
 /** Screen-level wiring map passed as the 2nd argument to `lay(...)`. */
@@ -322,6 +324,24 @@ export interface StageWiring<TScope extends Record<string, any> = Record<string,
     | ReadonlyArray<ScopeTask<TScope>>
     | undefined;
 }
+
+/** Sash interaction behavior configuration for tiled views. */
+export interface SashOptions {
+  /** Magnetic collinear snap distance in pixels (default `6`; `0` disables snapping). */
+  readonly snap?: number;
+  /** Reveal 3-dot sash grips on pointer motion: `false` disables, `number` sets idle hide ms (default `1400`). */
+  readonly grips?: boolean | number;
+  /** Mount coupled 2D T-junction and 4-way X-junction drag zones (default `true`). */
+  readonly junctions?: boolean;
+  /** Reset sash or coupled junction ratios on double-click (default `true`). */
+  readonly resetOnDblClick?: boolean;
+}
+
+/** Composable stage extension/plugin (e.g. tiling keybindings, visual theme presets). */
+export type StagePlugin<TScope extends Record<string, any> = any> = (
+  stage: Stage<TScope>,
+  // biome-ignore lint/suspicious/noConfusingVoidType: ergonomic plugin teardown optional return
+) => void | (() => void);
 
 /** Boot options passed as the 3rd argument to `lay(...)`. */
 export interface StageOptions<TScope extends Record<string, any> = Record<string, any>> {
@@ -337,6 +357,12 @@ export interface StageOptions<TScope extends Record<string, any> = Record<string
   transitions?: boolean;
   /** Announce post-boot view switches and `stage.kill()` events via `lmn.announce()`. */
   announce?: boolean;
+  /** Sash interaction behavior overrides (snap distance, motion grips, 2D junctions, dblclick reset). */
+  sash?: SashOptions;
+  /** Initial CSS custom properties (`--lay-*` tokens) applied onto the root `<lay-ar>` element. */
+  tokens?: Readonly<Record<string, string>>;
+  /** Stage plugins (themes, keybindings, telemetry bridges) installed on boot. */
+  use?: ReadonlyArray<StagePlugin<TScope>>;
 }
 
 /** Synchronous spatial stage and viewport governor (`lmnop/lay`). */

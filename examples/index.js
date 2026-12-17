@@ -1,41 +1,5 @@
 // @ts-check
-import { lmn } from "../src/dom.js";
-
-/**
- * Composable `do` helper for `lmn(target, { do: on("click", fn, { signal }) })`
- * or multi-event maps `on({ input: fnA, blur: fnB }, { signal })`.
- * @template {Element} [T=HTMLElement]
- * @param {string | Record<string, (ev: any) => void>} typeOrMap
- * @param {((ev: any) => void) | AddEventListenerOptions} [handlerOrOpts]
- * @param {AddEventListenerOptions} [opts]
- * @returns {(el: T) => void}
- */
-export function on(typeOrMap, handlerOrOpts, opts) {
-  return (el) => {
-    if (typeof typeOrMap === "string") {
-      if (typeof handlerOrOpts === "function") {
-        el.addEventListener(typeOrMap, handlerOrOpts, opts);
-      }
-      return;
-    }
-    const mapOpts = typeof handlerOrOpts === "object" ? handlerOrOpts : undefined;
-    for (const [ev, fn] of Object.entries(typeOrMap)) {
-      el.addEventListener(ev, fn, mapOpts);
-    }
-  };
-}
-
-/**
- * Compose multiple `do(el, targets)` callbacks on a single `lmn()` call.
- * @template {Element} [T=HTMLElement]
- * @param {Array<(el: T, targets: import("../src/dom.d.ts").LmnTargets<T>) => unknown>} fns
- * @returns {(el: T, targets: import("../src/dom.d.ts").LmnTargets<T>) => void}
- */
-export function compose(...fns) {
-  return (el, targets) => {
-    for (let i = 0; i < fns.length; i += 1) fns[i](el, targets);
-  };
-}
+import { lmn } from "../src/lmn/lmn.js";
 
 /** @type {ReadonlyArray<{ file: string, slug: string, label: string, title: string, sub: string }>} */
 const PAGES = [
@@ -44,70 +8,49 @@ const PAGES = [
     slug: "index",
     label: "suite",
     title: "lmnop — Full Suite Showcase",
-    sub: "Live combined stage running lmn + op + ssr + hints + loop + gesture + lay + ar + da + vis together.",
+    sub: "Live combined stage running lmn + op + lay + ar + da + vis together.",
   },
   {
     file: "lmnop-lmn.html",
     slug: "lmnop-lmn",
     label: "lmnop-lmn",
     title: "lmnop / lmn",
-    sub: "Zero-VDOM DOM, <template> slots, in-place TextNode updates & standalone SMIL SVG.",
+    sub: "Zero-VDOM DOM, <template> pooling, ResizeObserver, SSR hydration, 2D gestures & hints.",
   },
   {
     file: "lmnop-op.html",
     slug: "lmnop-op",
     label: "lmnop-op",
     title: "lmnop / op",
-    sub: "Keyed concurrency lanes, AbortSignal preemption, reactive state & streaming chat.",
-  },
-  {
-    file: "lmnop-ssr.html",
-    slug: "lmnop-ssr",
-    label: "lmnop-ssr",
-    title: "lmnop / ssr",
-    sub: "Zero-DOM HTML serialization with XSS escaping and 0-JSON [data-lmn] client hydration.",
-  },
-  {
-    file: "lmnop-gesture.html",
-    slug: "lmnop-gesture",
-    label: "lmnop-gesture",
-    title: "lmnop / gesture",
-    sub: "Frame-coalesced 2D pan, pinch-zoom/rotate, wheel, keyboard & local item capture.",
-  },
-  {
-    file: "lmnop-loop.html",
-    slug: "lmnop-loop",
-    label: "lmnop-loop",
-    title: "lmnop / loop + hints",
-    sub: "Frame-budget scheduler, adaptive pressure 0..3, watch() visibility & hints.features() probes.",
+    sub: "Keyed concurrency lanes, reactive state, 6ms measure/mutate scheduler & stream health.",
   },
   {
     file: "layar-lay.html",
     slug: "layar-lay",
     label: "layar-lay",
     title: "layar / lay",
-    sub: "Flat-DOM spatial stage: fixed/ratio splits, magnetic docking, pin/zoom/undo, persistence & nested stages.",
+    sub: "Flat-DOM spatial stage: fixed/ratio splits, magnetic docking, pin/zoom/undo & persistence.",
   },
   {
     file: "layar-ar.html",
     slug: "layar-ar",
     label: "layar-ar",
     title: "layar / ar",
-    sub: "Async lifecycler, ar.limit() pool governor, scanline preemption, fault backoff & two-way URL sync.",
+    sub: "Async lifecycler, ar.limit() pool governor, fault backoff, URL sync & 1D/T/X-junction solver.",
   },
   {
     file: "davis-da.html",
     slug: "davis-da",
     label: "davis-da",
     title: "davis / da",
-    sub: "Declarative plan.json DAG normalization over in-memory JSON and remote ReadableStreams.",
+    sub: "Declarative plan.json DAG, da/ring TSDB buffer, da/align join, M4 da/decimate & da/topology.",
   },
   {
     file: "davis-vis.html",
     slug: "davis-vis",
     label: "davis-vis",
     title: "davis / vis",
-    sub: "Rank-inferred 9-mode <da-vis> gallery, 12-chart LRU governor & OTel self-telemetry.",
+    sub: "Rank-inferred <da-vis> gallery, LRU governor, thumb-safe vis/cursor sync & pooled vis/graph.",
   },
 ];
 
@@ -130,10 +73,7 @@ const iconFile = `../assets/${suiteKey}-icon.svg`;
 /** @type {string | null} */
 let rawIconSvg = null;
 
-/**
- * Morph the static tab favicon SVG colors when the user overrides Light / Dark theme in-page.
- * @param {string} mode
- */
+/** @param {string} mode */
 const syncFaviconTheme = async (mode) => {
   const link = /** @type {HTMLLinkElement | null} */ (document.getElementById("ex-favicon"));
   if (!link) return;
@@ -192,13 +132,15 @@ const header = lmn("header", { class: "ex-chrome" }, [
         id: "ex-theme",
         class: "ex-theme",
         "aria-label": "Theme",
-        do: on("change", (ev) => {
-          const input = /** @type {HTMLInputElement} */ (ev.target);
-          if (!input?.value) return;
-          applyTheme(input.value);
-          localStorage.setItem("lmnop-theme", input.value);
-          window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
-        }),
+        do: ({ on }) => {
+          on("change", (ev) => {
+            const input = /** @type {HTMLInputElement | null} */ (ev.target);
+            if (!input?.value) return;
+            applyTheme(input.value);
+            localStorage.setItem("lmnop-theme", input.value);
+            window.dispatchEvent(new CustomEvent("lmnop:theme", { detail: input.value }));
+          });
+        },
       },
       /** @type {const} */ (["light", "system", "dark"]).map((mode) =>
         lmn("label", { title: `${mode} theme` }, [

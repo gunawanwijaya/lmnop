@@ -2,7 +2,7 @@
 
 /**
  * Dangling zero-import Server-Sent Events JSON stream extension for `da` `via` nodes.
- * Yields parsed JSON payloads from `data:` frames (with optional `params.map` or raw objects).
+ * Yields parsed JSON payloads from `data:` frames (or mapped via optional `params.map`).
  * @param {AsyncIterable<Uint8Array | string>} upstream
  * @param {{ signal: AbortSignal, maxRecordBytes?: number, params?: Record<string, any> }} ctx
  */
@@ -11,6 +11,7 @@ export default async function* sse(upstream, ctx) {
   let carry = "";
   let seq = 0;
   const maxBytes = ctx.maxRecordBytes ?? 4 * 1024 * 1024;
+  const mapFn = typeof ctx.params?.map === "function" ? ctx.params.map : null;
 
   for await (const chunk of upstream) {
     if (ctx.signal.aborted) return;
@@ -26,13 +27,7 @@ export default async function* sse(upstream, ctx) {
       if (!line.startsWith("data:")) continue;
       try {
         const ev = JSON.parse(line.slice(5).trim());
-        yield {
-          ts: Number(ev.timestamp || Date.now() / 1000) * 1000,
-          delta: Math.abs(Number(ev.length?.new ?? 0) - Number(ev.length?.old ?? 0)),
-          size: Number(ev.length?.new ?? 0),
-          wiki: String(ev.wiki ?? "unknown"),
-          seq: seq++,
-        };
+        yield mapFn ? mapFn(ev, seq++) : ev;
       } catch {
         // ignore malformed frame
       }

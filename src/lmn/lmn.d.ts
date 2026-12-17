@@ -4,25 +4,44 @@ export type LmnNode = Node | string | number | readonly LmnNode[];
 /** Plain map populating `[data-lmn="key"]` descendants while preserving host tags. */
 export type LmnMap = Record<string, LmnNode>;
 
-/** Frozen `readonly T[]` array of matched `[data-lmn]` elements passed to `do(el, targets)`. */
+/** Frozen `readonly T[]` map of matched `[data-lmn]` elements exposed as `ctx.slots`. */
 export type LmnTargets<T extends Element = Element> = Readonly<Record<string, readonly T[]>>;
 
-/** Flat 1:1 attribute dictionary plus optional `do(el, targets)` lifecycle callback. */
+/** Scoped lifecycle context passed to `do({ el, on, fx, signal, evt, slots })`. */
+export interface LmnDoContext<T extends Element = Element> {
+  readonly el: T;
+  readonly slots: LmnTargets<T>;
+  readonly signal: AbortSignal;
+  on<K extends keyof HTMLElementEventMap>(
+    type: K,
+    handler: (ev: HTMLElementEventMap[K]) => void,
+    opts?: AddEventListenerOptions,
+  ): () => void;
+  on(
+    type: string,
+    handler: EventListenerOrEventListenerObject,
+    opts?: AddEventListenerOptions,
+  ): () => void;
+  fx(cleanup: () => void): () => void;
+  evt<D = unknown>(name: string, detail?: D, init?: CustomEventInit<D>): boolean;
+}
+
+/** Single `do` callback receiving `LmnDoContext`. Returned cleanup functions auto-register with `fx()`. */
+export type LmnDoFn<T extends Element = Element> = (ctx: LmnDoContext<T>) => unknown;
+
+/** Flat 1:1 attribute dictionary plus optional `do({ el, on, fx, signal, evt, slots })` lifecycle callback. */
 export interface LmnAttrs<T extends Element = Element> {
-  /** Sync or async setup callback invoked once 1:1 attributes and `[data-lmn]` targets are applied. */
-  do?:
-    | ((el: T, targets: LmnTargets<T>) => unknown)
-    | ReadonlyArray<((el: T, targets: LmnTargets<T>) => unknown) | false | null | undefined>;
+  do?: LmnDoFn<T> | ReadonlyArray<LmnDoFn<T> | false | null | undefined>;
   [attr: string]: unknown;
 }
 
 /** Politeness and throttle options for `lmn.announce()`. */
 export interface AnnounceOptions {
   readonly politeness?: "polite" | "assertive";
-  readonly cooldownMs?: number;
+  readonly cooldown?: number;
 }
 
-/** Callable signature for `lmn(source, attrs?, content?)` plus `lmn.list()`, `lmn.define()`, and `lmn.announce()`. */
+/** Callable signature for `lmn(source, attrs?, content?)` plus `list`, `define`, `announce`, and `dispose`. */
 export interface LmnFn {
   <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -49,7 +68,6 @@ export interface LmnFn {
     attrs?: LmnAttrs<T> | null,
     content?: LmnNode | LmnMap,
   ): T;
-  /** Reconcile keyed child elements inside `parent` with minimal DOM moves (head/tail + LIS) and preserved focus. */
   list<TItem, TParent extends Element = Element, TRow extends Element = Element>(
     parent: TParent,
     items: readonly TItem[],
@@ -57,11 +75,11 @@ export interface LmnFn {
     createFn: (item: TItem, index: number) => TRow,
     updateFn?: (el: TRow, item: TItem, index: number) => void,
   ): TParent;
-  /** Register a reparent-safe Custom Element with microtask-deferred `_teardown()` cleanup. */
   define(tagName: string): void;
-  /** Announce a status message through a rate-limited singleton `aria-live` region. */
   announce(text: string, opts?: AnnounceOptions): void;
+  /** Abort the active `do` lifecycle controller on `el`, tearing down all `on()` and `fx()` hooks. */
+  dispose(el: Element): void;
 }
 
-/** Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator (`lmnop/dom`). */
+/** Stateless DOM/SVG/template creator and in-place `Element | Element[]` mutator (`lmnop/lmn`). */
 export declare const lmn: LmnFn;

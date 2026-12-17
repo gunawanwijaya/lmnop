@@ -6,8 +6,8 @@ import { ar } from "../src/layar/ar/ar.js";
 import { op } from "../src/op/op.js";
 import { arHarness, cdpModule, runCdpUnits, sleep, withBrowser } from "./_lib.test.mjs";
 
-/** @param {typeof import("../src/layar/layar.js")} deps */
-function layBrowserUnit({ ar, lay }) {
+/** @param {typeof import("../src/layar/layar.js") & { lmn: typeof import("../src/lmn/lmn.js").lmn }} deps */
+function layBrowserUnit({ ar, lay, lmn }) {
   /**
    * @param {unknown} a
    * @param {unknown} b
@@ -73,7 +73,7 @@ function layBrowserUnit({ ar, lay }) {
       }
       assertEq(threwKillNull, true, "non-string/Error kill reason throws TypeError");
 
-      emptyStage.destroy();
+      emptyStage.dispose();
       // morph after destroy is a safe no-op
       emptyStage.morph({ views: { a: {} }, panes: {} });
       assertEq(emptyStage.inspect().counts.mounted, 0);
@@ -92,7 +92,7 @@ function layBrowserUnit({ ar, lay }) {
       const preAborted = new AbortController();
       preAborted.abort();
       const deadStage = lay(
-        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("b") } } },
+        { views: { v: { a: {} } }, panes: { a: { mount: () => lmn("b") } } },
         {},
         { signal: preAborted.signal },
       );
@@ -108,10 +108,10 @@ function layBrowserUnit({ ar, lay }) {
         views: { v: { sub: { index: 0 } } },
         panes: {
           sub: {
-            mount: (/** @type {any} */ { lmn, bind, computed, scope }) => {
+            mount: (/** @type {any} */ { bind, computed, scope }) => {
               const label = computed(() => `sub:${scope.window}`);
               return lmn("em", {
-                do: (/** @type {Element} */ el) =>
+                do: (/** @type {{ el: Element }} */ { el }) =>
                   bind(
                     () => label(),
                     (/** @type {unknown} */ txt) => {
@@ -235,7 +235,7 @@ function layBrowserUnit({ ar, lay }) {
         true,
         "unique SVG gradient IDs",
       );
-      twinApp.destroy();
+      twinApp.dispose();
       twinApp.remove();
 
       // Explicit refresh(id, ...ids)
@@ -388,7 +388,7 @@ function layBrowserUnit({ ar, lay }) {
           panes: {
             off: {
               mount: (ctx) => {
-                const { lmn, bind } = ctx;
+                const { bind } = ctx;
                 const animBox = lmn("div", { class: "anim-box" }, "pulse");
                 animBox.animate([{ opacity: 0.4 }, { opacity: 1 }], {
                   duration: 1000,
@@ -450,7 +450,7 @@ function layBrowserUnit({ ar, lay }) {
       const hibernatedTeardownStage = lay(
         {
           views: { main: { h: { index: 0 } } },
-          panes: { h: { mount: ({ lmn }) => lmn("div", null, "hib") } },
+          panes: { h: { mount: () => lmn("div", null, "hib") } },
         },
         {},
       );
@@ -459,9 +459,9 @@ function layBrowserUnit({ ar, lay }) {
       box.append(hSpacer, hibernatedTeardownStage);
       await wait(70);
       assertEq(hibernatedTeardownStage.inspect().counts.hibernated, 1);
-      hibernatedTeardownStage.destroy();
+      hibernatedTeardownStage.dispose();
       hSpacer.remove();
-      stage.destroy();
+      stage.dispose();
       box.remove();
     },
 
@@ -475,13 +475,13 @@ function layBrowserUnit({ ar, lay }) {
         const nativeStage = lay(
           {
             views: { v: { a: { index: 0 } } },
-            panes: { a: { mount: ({ lmn }) => lmn("div", null, "n") } },
+            panes: { a: { mount: () => lmn("div", null, "n") } },
           },
           {},
           { lanes: true },
         );
         assertEq(nativeStage.dataset.lanes, "native", "native lanes attribute");
-        nativeStage.destroy();
+        nativeStage.dispose();
 
         CSS.supports = () => false;
         const polyStage = lay(
@@ -489,7 +489,7 @@ function layBrowserUnit({ ar, lay }) {
             views: { v: { a: { index: 0 } } },
             panes: {
               a: {
-                mount: ({ lmn }) => lmn("div", { style: "height:80px" }, "p"),
+                mount: () => lmn("div", { style: "height:80px" }, "p"),
               },
             },
           },
@@ -527,8 +527,8 @@ function layBrowserUnit({ ar, lay }) {
                   v2: { b: { index: 0 } },
                 },
                 panes: {
-                  a: { mount: ({ lmn }) => lmn("div", null, "a") },
-                  b: { mount: ({ lmn }) => lmn("div", null, "b") },
+                  a: { mount: () => lmn("div", null, "a") },
+                  b: { mount: () => lmn("div", null, "b") },
                 },
               },
               {},
@@ -539,12 +539,12 @@ function layBrowserUnit({ ar, lay }) {
           await wait(30);
           animStage.view = "v2";
           await wait(30);
-          animStage.destroy();
+          animStage.dispose();
           animStage.remove();
         } finally {
           docWithVt.startViewTransition = origVt;
         }
-        polyStage.destroy();
+        polyStage.dispose();
         polyStage.remove();
       } finally {
         CSS.supports = origSupports;
@@ -553,12 +553,12 @@ function layBrowserUnit({ ar, lay }) {
       // SSR host adoption
       const ssrStage = lay({
         views: { v: { a: { index: 0 } } },
-        panes: { a: { mount: ({ lmn }) => lmn("span", null, "adopted") } },
+        panes: { a: { mount: () => lmn("span", null, "adopted") } },
       });
       box.append(ssrStage);
       const existingHost = ssrStage.querySelector('[data-pane="a"]');
       assertEq(existingHost?.textContent, "adopted");
-      ssrStage.destroy();
+      ssrStage.dispose();
       ssrStage.remove();
 
       // 1,000-pane synchronous mount & teardown
@@ -570,14 +570,14 @@ function layBrowserUnit({ ar, lay }) {
         bigView[`p${i}`] = { index: i };
         bigPanes[`p${i}`] = {
           state: { i },
-          mount: (/** @type {any} */ { lmn }) => lmn("span", null, "x"),
+          mount: () => lmn("span", null, "x"),
         };
       }
       const bigApp = lay({ views: { main: bigView }, panes: bigPanes });
       box.append(bigApp);
       assertEq(bigApp.querySelectorAll(":scope > [data-pane]").length, 1000);
       assertEq(bigApp.inspect().counts.mounted, 1000);
-      bigApp.destroy();
+      bigApp.dispose();
       bigApp.remove();
       assertEq(box.querySelectorAll("[data-pane]").length, 0);
       box.remove();
@@ -611,15 +611,15 @@ function layBrowserUnit({ ar, lay }) {
           left: {
             mount: (ctx) => {
               capturedCtx = ctx;
-              return ctx.lmn("div", null, "L");
+              return lmn("div", null, "L");
             },
           },
-          right: { mount: ({ lmn }) => lmn("div", null, "R") },
-          bottom: { mount: ({ lmn }) => lmn("div", null, "B") },
-          implicit: { mount: ({ lmn }) => lmn("div", null, "I") },
-          topCap: { mount: ({ lmn }) => lmn("div", null, "T") },
-          rightCap: { mount: ({ lmn }) => lmn("div", null, "RC") },
-          extra: { mount: ({ lmn }) => lmn("div", null, "E") },
+          right: { mount: () => lmn("div", null, "R") },
+          bottom: { mount: () => lmn("div", null, "B") },
+          implicit: { mount: () => lmn("div", null, "I") },
+          topCap: { mount: () => lmn("div", null, "T") },
+          rightCap: { mount: () => lmn("div", null, "RC") },
+          extra: { mount: () => lmn("div", null, "E") },
         },
       });
       stage.style.display = "block";
@@ -713,6 +713,84 @@ function layBrowserUnit({ ar, lay }) {
       );
       await wait(25);
 
+      // Motion-revealed 3-dot grip lifecycle (1st move, 2nd move reset timer, leave clear, re-wake before dispose)
+      stage.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 120, clientY: 120, bubbles: true }),
+      );
+      stage.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 126, clientY: 126, bubbles: true }),
+      );
+      assertEq(stage.dataset.pointer, "true", "pointermove reveals 3-dot sash grips");
+      stage.dispatchEvent(new PointerEvent("pointerleave"));
+      assertEq(stage.dataset.pointer, undefined, "pointerleave hides 3-dot sash grips");
+      stage.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 130, clientY: 130, bubbles: true }),
+      );
+
+      const jEl = /** @type {HTMLElement | null} */ (
+        stage.querySelector(":scope > [data-lay-junction]")
+      );
+      assertEq(Boolean(jEl), true, "2D T/X junction handle mounted");
+      if (jEl) {
+        jEl.dispatchEvent(new PointerEvent("pointerenter"));
+        assertEq(
+          stage.querySelectorAll(':scope > [data-lay-sash][data-active="true"]').length >= 2,
+          true,
+          "junction hover lights up all coupled X and Y sashes",
+        );
+        jEl.dispatchEvent(new PointerEvent("pointerleave"));
+        assertEq(
+          stage.querySelectorAll(':scope > [data-lay-sash][data-active="true"]').length,
+          0,
+          "junction pointerleave clears coupled active highlight when idle",
+        );
+
+        const jLeft0 = jEl.style.getPropertyValue("--lay-jx");
+        const jTop0 = jEl.style.getPropertyValue("--lay-jy");
+        jEl.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 3,
+            buttons: 1,
+            clientX: 200,
+            clientY: 200,
+            bubbles: true,
+          }),
+        );
+        // pointerleave mid-drag keeps coupled sashes highlighted until pointerup
+        jEl.dispatchEvent(new PointerEvent("pointerleave"));
+        assertEq(
+          stage.querySelectorAll(':scope > [data-lay-sash][data-active="true"]').length >= 2,
+          true,
+          "coupled sashes remain highlighted while dragging outside hit-box",
+        );
+        jEl.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 3,
+            buttons: 1,
+            clientX: 240,
+            clientY: 230,
+            bubbles: true,
+          }),
+        );
+        jEl.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 3,
+            clientX: 240,
+            clientY: 230,
+            bubbles: true,
+          }),
+        );
+        await wait(25);
+        assertEq(
+          jEl.style.getPropertyValue("--lay-jx") !== jLeft0 ||
+            jEl.style.getPropertyValue("--lay-jy") !== jTop0,
+          true,
+          "2D junction drag actually moves coupled sashes",
+        );
+        jEl.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        await wait(20);
+      }
+
       // Keyboard ArrowLeft / Shift+ArrowRight / Home / End / Enter / non-handled key on x & y sashes
       xSash.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
       xSash.dispatchEvent(
@@ -768,9 +846,9 @@ function layBrowserUnit({ ar, lay }) {
           },
         },
         panes: {
-          a: { mount: ({ lmn }) => lmn("div", null, "A") },
-          b: { mount: ({ lmn }) => lmn("div", null, "B") },
-          c: { mount: ({ lmn }) => lmn("div", null, "C") },
+          a: { mount: () => lmn("div", null, "A") },
+          b: { mount: () => lmn("div", null, "B") },
+          c: { mount: () => lmn("div", null, "C") },
         },
       });
       assertEq(
@@ -778,7 +856,7 @@ function layBrowserUnit({ ar, lay }) {
         true,
         "top-left leaf expands right (fromB=false, inSubA=true)",
       );
-      rotStage.destroy();
+      rotStage.dispose();
       assertEq(rotStage.expand("a", "right"), false, "expand after destroy returns false");
 
       // stage.swap(), ctx.swap(), stage.reset() & free-float coordinate preservation
@@ -903,15 +981,15 @@ function layBrowserUnit({ ar, lay }) {
             },
           },
           panes: {
-            a: { mount: ({ lmn }) => lmn("div", null, "A") },
-            b: { mount: ({ lmn }) => lmn("div", null, "B") },
+            a: { mount: () => lmn("div", null, "A") },
+            b: { mount: () => lmn("div", null, "B") },
           },
         },
         undefined,
         { layout: { v: 1, view: "v", trees: { v: ["x", 0.3, "b", "a"] } } },
       );
       assertEq(bootStage.serialize().v, 1, "boot-hydrated stage serializes");
-      bootStage.destroy();
+      bootStage.dispose();
       assertEq(bootStage.undo(), false, "undo after destroy returns false");
       assertEq(bootStage.zoom("a"), null, "zoom after destroy returns null");
       assertEq(bootStage.focus("right"), null, "focus after destroy returns null");
@@ -929,9 +1007,9 @@ function layBrowserUnit({ ar, lay }) {
             },
           },
           panes: {
-            rail: { mount: ({ lmn }) => lmn("div", null, "Rail") },
-            main: { mount: ({ lmn }) => lmn("div", null, "Main") },
-            drawer: { mount: ({ lmn }) => lmn("div", null, "Drawer") },
+            rail: { mount: () => lmn("div", null, "Rail") },
+            main: { mount: () => lmn("div", null, "Main") },
+            drawer: { mount: () => lmn("div", null, "Drawer") },
           },
         },
         undefined,
@@ -959,9 +1037,89 @@ function layBrowserUnit({ ar, lay }) {
       assertEq(fixedStage.pin("rail"), true, "pin(id) locks current pixel size");
       assertEq(fixedStage.pin("rail"), true, "pin(id) toggles off when already pinned");
       fixedStage.split("main", "extra", "down", "120px");
+      const fixedJ = /** @type {HTMLElement | null} */ (
+        fixedStage.querySelector(":scope > [data-lay-junction]")
+      );
+      if (fixedJ) {
+        fixedJ.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            pointerId: 9,
+            buttons: 1,
+            clientX: 180,
+            clientY: 280,
+            bubbles: true,
+          }),
+        );
+        fixedJ.dispatchEvent(
+          new PointerEvent("pointermove", {
+            pointerId: 9,
+            buttons: 1,
+            clientX: 210,
+            clientY: 250,
+            bubbles: true,
+          }),
+        );
+        fixedJ.dispatchEvent(
+          new PointerEvent("pointerup", {
+            pointerId: 9,
+            clientX: 210,
+            clientY: 250,
+            bubbles: true,
+          }),
+        );
+        await wait(25);
+      }
       assertEq(fixedStage.restore(fixedSnap), true, "restore rehydrates fixed-unit tuple tree");
 
-      fixedStage.destroy();
+      // Cover options.sash, options.tokens, options.use, and stage.use() plugin lifecycle
+      let pluginCleaned = 0;
+      const styledStage = lay(
+        {
+          views: { v: { a: { index: 0 }, b: { index: 1, split: "right", of: "a" } } },
+          panes: { a: { mount: () => lmn("div") }, b: { mount: () => lmn("div") } },
+        },
+        {},
+        {
+          sash: { snap: 0, grips: false, junctions: false, resetOnDblClick: false },
+          tokens: { "--lay-sash-gap": "0px", ignoredKey: "1" },
+          use: [
+            (s) => {
+              s.dataset.bootPlugin = "1";
+              return () => {
+                pluginCleaned += 1;
+              };
+            },
+            () => {},
+          ],
+        },
+      );
+      document.body.append(styledStage);
+      assertEq(
+        styledStage.style.getPropertyValue("--lay-sash-gap"),
+        "0px",
+        "options.tokens applied",
+      );
+      assertEq(styledStage.dataset.bootPlugin, "1", "options.use ran on boot");
+      const noResetSash = /** @type {HTMLElement} */ (styledStage.querySelector("[data-lay-sash]"));
+      noResetSash.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      const noopOff = styledStage.use(() => {});
+      noopOff();
+      const manualOff = styledStage.use(() => () => {
+        pluginCleaned += 10;
+      });
+      manualOff();
+      manualOff();
+      styledStage.dispose();
+      const postDisposeOff = styledStage.use(() => () => {});
+      postDisposeOff();
+      assertEq(
+        pluginCleaned,
+        11,
+        "stage.use() cleanups run once on manual off and stage.dispose()",
+      );
+      styledStage.remove();
+
+      fixedStage.dispose();
       assertEq(fixedStage.pin("rail", "200px"), false, "pin after destroy returns false");
 
       // lay.icon(): built-in SVG, cached clone, and custom paths override
@@ -984,8 +1142,8 @@ function layBrowserUnit({ ar, lay }) {
             },
           },
           panes: {
-            a: { mount: ({ lmn }) => lmn("div", null, "A") },
-            b: { mount: ({ lmn }) => lmn("div", null, "B") },
+            a: { mount: () => lmn("div", null, "A") },
+            b: { mount: () => lmn("div", null, "B") },
           },
         },
         undefined,
@@ -1045,7 +1203,7 @@ function layBrowserUnit({ ar, lay }) {
       window.dispatchEvent(
         new PointerEvent("pointermove", { clientX: aRect.left + 10, clientY: aRect.top + 10 }),
       );
-      dockStage.destroy();
+      dockStage.dispose();
 
       // Switching to 3-pane non-tiled view clears sashes, then stage.split auto-seeds all 3 panes
       stage.view = "cards";
@@ -1058,26 +1216,26 @@ function layBrowserUnit({ ar, lay }) {
 
       // Test fit: "contain" (default), fit: "viewport", and custom fit modifier fn ({ w, h })
       const containStage = lay(
-        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("div", null, "c") } } },
+        { views: { v: { a: {} } }, panes: { a: { mount: () => lmn("div", null, "c") } } },
         {},
         { fit: "contain" },
       );
       assertEq(containStage.dataset.fit, undefined, "contain leaves data-fit unset");
-      containStage.destroy();
+      containStage.dispose();
 
       const vpStage = lay(
-        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("div", null, "v") } } },
+        { views: { v: { a: {} } }, panes: { a: { mount: () => lmn("div", null, "v") } } },
         {},
         { fit: "viewport" },
       );
       box.append(vpStage);
       assertEq(vpStage.dataset.fit, "viewport", "viewport sets data-fit=viewport");
       assertEq(vpStage.style.getPropertyValue("--lay-fit-h"), "0px", "default modifier is 0px");
-      vpStage.destroy();
+      vpStage.dispose();
       vpStage.remove();
 
       const modStage = lay(
-        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("div", null, "m") } } },
+        { views: { v: { a: {} } }, panes: { a: { mount: () => lmn("div", null, "m") } } },
         {},
         { fit: ({ top }) => ({ w: -16, h: -(24 + (top >= 0 ? 0 : 0)) }) },
       );
@@ -1086,10 +1244,10 @@ function layBrowserUnit({ ar, lay }) {
       await wait(20);
       assertEq(modStage.style.getPropertyValue("--lay-fit-w"), "-16px", "custom width modifier");
       assertEq(modStage.style.getPropertyValue("--lay-fit-h"), "-24px", "custom height modifier");
-      modStage.destroy();
+      modStage.dispose();
       modStage.remove();
 
-      stage.destroy();
+      stage.dispose();
       // split after destroy is a safe no-op
       stage.split("left", "right", "right");
       box.remove();
@@ -1193,7 +1351,7 @@ function layBrowserUnit({ ar, lay }) {
       stage.view = "plainView";
       await raf();
 
-      stage.destroy();
+      stage.dispose();
       app.replaceChildren();
     },
   };
@@ -1916,7 +2074,7 @@ test("layar (unit)", async (t) => {
         qAc1.abort();
         ar.limit(prevLimit);
         // Cover pressureScale under loop.pressure(2) & loop.pressure(3) + refresh after abort (L13, L410)
-        const { loop } = await import("../src/op/loop.js");
+        const { scheduler: loop } = await import("../src/op/scheduler.js");
         for (const lv of /** @type {const} */ ([2, 3])) {
           loop.pressure(lv);
           const pAc = new AbortController();
@@ -1937,7 +2095,10 @@ test("layar (unit)", async (t) => {
     const pages = {
       "/lay.html":
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><style id="dyn"></style></head><body><div id="app"></div></body></html>',
-      "/__cdp/lay.mjs": cdpModule(layBrowserUnit, { "/src/layar/layar.js": ["ar", "lay"] }),
+      "/__cdp/lay.mjs": cdpModule(layBrowserUnit, {
+        "/src/layar/layar.js": ["ar", "lay"],
+        "/src/lmn/lmn.js": ["lmn"],
+      }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {

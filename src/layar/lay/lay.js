@@ -3,8 +3,9 @@
 import { gesture } from "../../lmn/gesture.js";
 import { features as hintsFeatures } from "../../lmn/hints.js";
 import { lmn } from "../../lmn/lmn.js";
-import { frame as loopFrame, pressure as loopPressure, watch } from "../../op/loop.js";
 import { op } from "../../op/op.js";
+import { frame as loopFrame, pressure as loopPressure, watch } from "../../op/scheduler.js";
+import { findJunctions, solve1d, solveJunction } from "../ar/solver.js";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SPLIT_DIRS = new Set(["left", "right", "up", "down"]);
@@ -258,7 +259,9 @@ function collectHostInspectors(host, engines) {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /** @param {number} n */
-const fmtPct = (n) => `${Math.round(n * 10000) / 10000}%`;
+const fmtNum = (n) => String(Math.round(n * 10000) / 10000);
+/** @param {number} n */
+const fmtPct = (n) => `${fmtNum(n)}%`;
 
 /**
  * Parse a positive CSS `px` or `rem` length into pixels, or `null` if invalid.
@@ -510,7 +513,7 @@ export function lay(sources, wiring = {}, options = {}) {
   if (options.signal) {
     if (options.signal.aborted) rootCtrl.abort();
     else {
-      options.signal.addEventListener("abort", () => destroy(), {
+      options.signal.addEventListener("abort", () => dispose(), {
         once: true,
         signal: rootCtrl.signal,
       });
@@ -568,8 +571,17 @@ export function lay(sources, wiring = {}, options = {}) {
    *   el: HTMLElement,
    *   ctrl: AbortController,
    *   node: Extract<SplitNode, { kind: "split" }>,
+   *   originPct: number,
    *   spanPct: number,
+   *   posPct: number,
+   *   startPct: number,
+   *   endPct: number,
    * }} ActiveSash
+   * @typedef {{
+   *   el: HTMLElement,
+   *   ctrl: AbortController,
+   *   cluster: import("../ar/solver.d.ts").JunctionCluster,
+   * }} ActiveJunction
    */
 
   /** @type {Map<string, SplitNode | null>} */
@@ -580,6 +592,8 @@ export function lay(sources, wiring = {}, options = {}) {
   const savedFixed = new Map();
   /** @type {Map<string, ActiveSash>} */
   const sashes = new Map();
+  /** @type {Map<string, ActiveJunction>} */
+  const junctions = new Map();
   /** @type {Map<string, { x: number, y: number, w: number, h: number }>} */
   const leafRects = new Map();
   /** @type {string | null} */
@@ -590,6 +604,48 @@ export function lay(sources, wiring = {}, options = {}) {
   const redoStack = [];
   let historyLocked = false;
   let layoutQueued = false;
+  const sashCfg = {
+    snap: typeof options.sash?.snap === "number" ? Math.max(0, options.sash.snap) : 6,
+    gripIdleMs:
+      options.sash?.grips === false
+        ? 0
+        : typeof options.sash?.grips === "number"
+          ? Math.max(0, options.sash.grips)
+          : 1400,
+    junctions: options.sash?.junctions !== false,
+    resetOnDblClick: options.sash?.resetOnDblClick !== false,
+  };
+  if (options.tokens) {
+    for (const [k, v] of Object.entries(options.tokens)) {
+      if (k.startsWith("--")) root.style.setProperty(k, String(v));
+    }
+  }
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let pointerIdleTimer = null;
+
+  const clearPointerGrips = () => {
+    if (pointerIdleTimer !== null) {
+      clearTimeout(pointerIdleTimer);
+      pointerIdleTimer = null;
+    }
+    delete root.dataset.pointer;
+  };
+
+  if (sashCfg.gripIdleMs > 0) {
+    const wakePointerGrips = () => {
+      root.dataset.pointer = "true";
+      if (pointerIdleTimer !== null) clearTimeout(pointerIdleTimer);
+      pointerIdleTimer = setTimeout(clearPointerGrips, sashCfg.gripIdleMs);
+    };
+    root.addEventListener("pointermove", wakePointerGrips, {
+      passive: true,
+      signal: rootCtrl.signal,
+    });
+    root.addEventListener("pointerleave", clearPointerGrips, {
+      passive: true,
+      signal: rootCtrl.signal,
+    });
+  }
 
   const emitLayout = () => {
     if (layoutQueued || rootCtrl.signal.aborted || !booted) return;
@@ -650,14 +706,27 @@ export function lay(sources, wiring = {}, options = {}) {
       s.el.remove();
     }
     sashes.clear();
+    for (const j of junctions.values()) {
+      j.ctrl.abort();
+      j.el.remove();
+    }
+    junctions.clear();
   };
 
   /** @param {HTMLElement} host */
   const clearTiledStyles = (host) => {
-    host.style.removeProperty("--lay-x");
-    host.style.removeProperty("--lay-y");
-    host.style.removeProperty("--lay-w");
-    host.style.removeProperty("--lay-h");
+    for (const prop of [
+      "--lay-x",
+      "--lay-y",
+      "--lay-w",
+      "--lay-h",
+      "--lay-xp",
+      "--lay-yp",
+      "--lay-wp",
+      "--lay-hp",
+    ]) {
+      host.style.removeProperty(prop);
+    }
   };
 
   /** @param {Extract<SplitNode, { kind: "split" }>} sNode */
@@ -773,7 +842,16 @@ export function lay(sources, wiring = {}, options = {}) {
     );
 
     /** @type {ActiveSash} */
-    const rec = { el, ctrl, node: splitNode, spanPct: 100 };
+    const rec = {
+      el,
+      ctrl,
+      node: splitNode,
+      originPct: 0,
+      spanPct: 100,
+      posPct: 50,
+      startPct: 0,
+      endPct: 100,
+    };
 
     const spanPixels = () =>
       Math.max(
@@ -797,15 +875,52 @@ export function lay(sources, wiring = {}, options = {}) {
       emitLayout();
     };
 
+    let altHeld = false;
+    /** @type {import("../ar/solver.d.ts").SashDescriptor | null} */
+    let baseDesc = null;
+    /** @type {number[]} */
+    let snapTargets = [];
+    let accDelta = 0;
+
+    el.addEventListener(
+      "pointermove",
+      (ev) => {
+        altHeld = ev.altKey;
+      },
+      { passive: true, signal: sig },
+    );
+
     gesture(
       el,
       {
+        onActivate() {
+          const rw = Math.max(1, root.clientWidth);
+          const rh = Math.max(1, root.clientHeight);
+          baseDesc = toSashDesc(rec.node.key, rec, rw, rh);
+          accDelta = 0;
+          snapTargets = [];
+          for (const [k, other] of sashes.entries()) {
+            if (k !== rec.node.key && other.node.axis === rec.node.axis) {
+              snapTargets.push((other.posPct / 100) * (rec.node.axis === "x" ? rw : rh));
+            }
+          }
+        },
         onPan({ dx, dy }) {
-          const sp = spanPixels();
-          const deltaPx = rec.node.axis === "x" ? dx : dy;
-          commitRatio(resolveRatio(rec.node, sp) + deltaPx / sp);
+          const rw = Math.max(1, root.clientWidth);
+          const rh = Math.max(1, root.clientHeight);
+          const startDesc = baseDesc ?? toSashDesc(rec.node.key, rec, rw, rh);
+          accDelta += rec.node.axis === "x" ? dx : dy;
+          const solved1d = solve1d(startDesc, accDelta, {
+            snapTargets,
+            snapPx: sashCfg.snap,
+            altKey: altHeld,
+          });
+          applySashPosPx(rec, solved1d.pos, rw, rh);
+          renderTiling();
+          emitLayout();
         },
         onReset() {
+          if (!sashCfg.resetOnDblClick) return;
           savedFixed.delete(rec.node.key);
           savedRatios.delete(rec.node.key);
           renderTiling();
@@ -842,6 +957,156 @@ export function lay(sources, wiring = {}, options = {}) {
 
     root.append(el);
     sashes.set(splitNode.key, rec);
+    return rec;
+  };
+
+  /**
+   * @param {string} key
+   * @param {ActiveSash} s
+   * @param {number} rw
+   * @param {number} rh
+   * @returns {import("../ar/solver.d.ts").SashDescriptor}
+   */
+  const toSashDesc = (key, s, rw, rh) => {
+    const isX = s.node.axis === "x";
+    const dim = isX ? rw : rh;
+    const cross = isX ? rh : rw;
+    const originPx = (s.originPct / 100) * dim;
+    const spanPx = Math.max(1, (s.spanPct / 100) * dim);
+    const minRatio = clamp(s.node.min / spanPx, 0.08, 0.48);
+    return {
+      id: key,
+      axis: s.node.axis,
+      pos: (s.posPct / 100) * dim,
+      start: (s.startPct / 100) * cross,
+      end: (s.endPct / 100) * cross,
+      minPos: originPx + minRatio * spanPx,
+      maxPos: originPx + (1 - minRatio) * spanPx,
+    };
+  };
+
+  /**
+   * @param {ActiveSash} sRec
+   * @param {number} nextPosPx
+   * @param {number} rw
+   * @param {number} rh
+   */
+  const applySashPosPx = (sRec, nextPosPx, rw, rh) => {
+    const dim = sRec.node.axis === "x" ? rw : rh;
+    const originPx = (sRec.originPct / 100) * dim;
+    const sp = Math.max(1, (sRec.spanPct / 100) * dim);
+    const minRatio = clamp(sRec.node.min / sp, 0.08, 0.48);
+    const clamped = clamp((nextPosPx - originPx) / sp, minRatio, 1 - minRatio);
+    const fixed = getFixed(sRec.node);
+    if (fixed) {
+      const px = Math.max(
+        1,
+        Math.round((fixed.side === "a" ? clamped : 1 - clamped) * sp * 10) / 10,
+      );
+      savedFixed.set(sRec.node.key, { side: fixed.side, size: `${px}px` });
+    } else {
+      savedRatios.set(sRec.node.key, clamped);
+    }
+  };
+
+  /**
+   * Ensure a flat `<div data-lay-junction="T|X">` 2D drag handle exists for `cluster`.
+   * @param {string} keyId
+   * @param {import("../ar/solver.d.ts").JunctionCluster} cluster
+   * @returns {ActiveJunction}
+   */
+  const ensureJunction = (keyId, cluster) => {
+    const existing = junctions.get(keyId);
+    if (existing) {
+      existing.cluster = cluster;
+      existing.el.dataset.layJunction = cluster.kind;
+      return existing;
+    }
+
+    const ctrl = new AbortController();
+    const sig = AbortSignal.any([rootCtrl.signal, ctrl.signal]);
+    const el = /** @type {HTMLElement} */ (
+      lmn("div", {
+        role: "separator",
+        "data-lay-junction": cluster.kind,
+        "aria-label": `Resize ${cluster.kind}-junction`,
+      })
+    );
+
+    /** @type {ActiveJunction} */
+    const rec = { el, ctrl, cluster };
+    let draggingJunction = false;
+    let baseCluster = cluster;
+    let accDx = 0;
+    let accDy = 0;
+
+    /** @param {boolean} on */
+    const setCoupledActive = (on) => {
+      for (const s of [...rec.cluster.xSashes, ...rec.cluster.ySashes]) {
+        const sRec = sashes.get(s.id);
+        if (sRec) {
+          if (on) sRec.el.dataset.active = "true";
+          else delete sRec.el.dataset.active;
+        }
+      }
+    };
+
+    const endJunctionDrag = () => {
+      draggingJunction = false;
+      globalThis.removeEventListener?.("pointerup", endJunctionDrag);
+      globalThis.removeEventListener?.("pointercancel", endJunctionDrag);
+      setCoupledActive(el.matches(":hover"));
+    };
+
+    el.addEventListener("pointerenter", () => setCoupledActive(true), { signal: sig });
+    el.addEventListener(
+      "pointerleave",
+      () => {
+        if (!draggingJunction) setCoupledActive(false);
+      },
+      { signal: sig },
+    );
+
+    gesture(
+      el,
+      {
+        onActivate() {
+          draggingJunction = true;
+          baseCluster = rec.cluster;
+          accDx = 0;
+          accDy = 0;
+          setCoupledActive(true);
+          globalThis.addEventListener?.("pointerup", endJunctionDrag, { signal: sig });
+          globalThis.addEventListener?.("pointercancel", endJunctionDrag, { signal: sig });
+        },
+        onPan({ dx, dy }) {
+          const rw = Math.max(1, root.clientWidth);
+          const rh = Math.max(1, root.clientHeight);
+          accDx += dx;
+          accDy += dy;
+          const res = solveJunction(baseCluster, accDx, accDy);
+          for (const [key, nextPosPx] of Object.entries(res.positions)) {
+            const sRec = sashes.get(key);
+            if (sRec) applySashPosPx(sRec, nextPosPx, rw, rh);
+          }
+          renderTiling();
+          emitLayout();
+        },
+        onReset() {
+          if (!sashCfg.resetOnDblClick) return;
+          for (const s of [...rec.cluster.xSashes, ...rec.cluster.ySashes]) {
+            savedFixed.delete(s.id);
+            savedRatios.delete(s.id);
+          }
+          renderTiling();
+          emitLayout();
+        },
+      },
+      { signal: sig, deadzone: 0, stopPropagation: true },
+    );
+
+    root.append(el);
+    junctions.set(keyId, rec);
     return rec;
   };
 
@@ -914,6 +1179,10 @@ export function lay(sources, wiring = {}, options = {}) {
           st.setProperty("--lay-y", fmtPct(y));
           st.setProperty("--lay-w", fmtPct(w));
           st.setProperty("--lay-h", fmtPct(h));
+          st.setProperty("--lay-xp", fmtNum(x));
+          st.setProperty("--lay-yp", fmtNum(y));
+          st.setProperty("--lay-wp", fmtNum(w));
+          st.setProperty("--lay-hp", fmtNum(h));
           leafRects.set(node.id, { x, y, w, h });
         }
         return;
@@ -936,21 +1205,27 @@ export function lay(sources, wiring = {}, options = {}) {
 
       if (node.axis === "x") {
         const wA = w * r;
+        sash.originPct = x;
         sash.spanPct = w;
-        sash.el.style.left = fmtPct(x + wA);
-        sash.el.style.top = fmtPct(y);
-        sash.el.style.height = fmtPct(h);
-        sash.el.style.removeProperty("width");
+        sash.posPct = x + wA;
+        sash.startPct = y;
+        sash.endPct = y + h;
+        sash.el.style.setProperty("--lay-sp", fmtNum(x + wA));
+        sash.el.style.setProperty("--lay-ss", fmtNum(y));
+        sash.el.style.setProperty("--lay-sl", fmtNum(h));
         sash.el.setAttribute("aria-valuenow", String(Math.round(r * 100)));
         walk(node.a, x, y, wA, h);
         walk(node.b, x + wA, y, w - wA, h);
       } else {
         const hA = h * r;
+        sash.originPct = y;
         sash.spanPct = h;
-        sash.el.style.left = fmtPct(x);
-        sash.el.style.top = fmtPct(y + hA);
-        sash.el.style.width = fmtPct(w);
-        sash.el.style.removeProperty("height");
+        sash.posPct = y + hA;
+        sash.startPct = x;
+        sash.endPct = x + w;
+        sash.el.style.setProperty("--lay-sp", fmtNum(y + hA));
+        sash.el.style.setProperty("--lay-ss", fmtNum(x));
+        sash.el.style.setProperty("--lay-sl", fmtNum(w));
         sash.el.setAttribute("aria-valuenow", String(Math.round(r * 100)));
         walk(node.a, x, y, w, hA);
         walk(node.b, x, y + hA, w, h - hA);
@@ -968,6 +1243,35 @@ export function lay(sources, wiring = {}, options = {}) {
         s.ctrl.abort();
         s.el.remove();
         sashes.delete(k);
+      }
+    }
+
+    const rootW = Math.max(1, root.clientWidth);
+    const rootH = Math.max(1, root.clientHeight);
+    /** @type {import("../ar/solver.d.ts").SashDescriptor[]} */
+    const sashDescs = [];
+    for (const [k, s] of sashes.entries()) {
+      sashDescs.push(toSashDesc(k, s, rootW, rootH));
+    }
+    const foundJunctions = sashCfg.junctions ? findJunctions(sashDescs, 2) : [];
+    /** @type {Set<string>} */
+    const liveJunctionIds = new Set();
+    for (let i = 0; i < foundJunctions.length; i += 1) {
+      const c = foundJunctions[i];
+      const keyId = [...c.xSashes, ...c.ySashes]
+        .map((s) => s.id)
+        .sort()
+        .join("|");
+      liveJunctionIds.add(keyId);
+      const j = ensureJunction(keyId, c);
+      j.el.style.setProperty("--lay-jx", fmtNum((c.x / rootW) * 100));
+      j.el.style.setProperty("--lay-jy", fmtNum((c.y / rootH) * 100));
+    }
+    for (const [id, j] of junctions.entries()) {
+      if (!liveJunctionIds.has(id)) {
+        j.ctrl.abort();
+        j.el.remove();
+        junctions.delete(id);
       }
     }
     if (hasFixed && !fixedRo && hintsFeatures().resizeObserver && !rootCtrl.signal.aborted) {
@@ -1672,7 +1976,6 @@ export function lay(sources, wiring = {}, options = {}) {
         }
         return entry.statusBag;
       },
-      lmn,
       bind,
       computed,
       gesture: (handlers, gOpts) => {
@@ -1827,7 +2130,7 @@ export function lay(sources, wiring = {}, options = {}) {
     };
   };
 
-  const destroy = () => {
+  const dispose = () => {
     if (ro) {
       ro.disconnect();
       ro = null;
@@ -1848,6 +2151,7 @@ export function lay(sources, wiring = {}, options = {}) {
       dropGhost.remove();
       dropGhost = null;
     }
+    clearPointerGrips();
     cancelLanesFrame?.();
     cancelLanesFrame = null;
     dirtyLanes.clear();
@@ -1862,10 +2166,33 @@ export function lay(sources, wiring = {}, options = {}) {
     visibleCount = 0;
     hibernatedCount = 0;
     killedCount = 0;
+    for (const off of [...pluginCleanups]) off();
     if (!rootCtrl.signal.aborted) rootCtrl.abort();
   };
 
-  root._teardown = destroy;
+  /** @type {Set<() => void>} */
+  const pluginCleanups = new Set();
+
+  /**
+   * @param {import("../layar.d.ts").StagePlugin<TScope>} plugin
+   * @returns {() => void}
+   */
+  const usePlugin = (plugin) => {
+    if (rootCtrl.signal.aborted) return () => {};
+    const cleanup = plugin(root);
+    if (typeof cleanup !== "function") return () => {};
+    let done = false;
+    const off = () => {
+      if (done) return;
+      done = true;
+      pluginCleanups.delete(off);
+      cleanup();
+    };
+    pluginCleanups.add(off);
+    return off;
+  };
+
+  root._teardown = dispose;
 
   // Synchronous boot
   if (!rootCtrl.signal.aborted) {
@@ -1927,6 +2254,7 @@ export function lay(sources, wiring = {}, options = {}) {
     undo: { value: undoLayout },
     redo: { value: redoLayout },
     layout: { value: renderTiling },
+    use: { value: usePlugin },
     refresh: {
       value: async (/** @type {string[]} */ ...paneIds) => {
         if (paneIds.length === 0) {
@@ -1996,8 +2324,13 @@ export function lay(sources, wiring = {}, options = {}) {
         return snap;
       },
     },
-    destroy: { value: destroy },
+    dispose: { value: dispose },
+    [Symbol.dispose]: { value: dispose },
   });
+
+  if (options.use && !rootCtrl.signal.aborted) {
+    for (let i = 0; i < options.use.length; i += 1) usePlugin(options.use[i]);
+  }
 
   return root;
 }

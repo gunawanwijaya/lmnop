@@ -370,23 +370,84 @@ function wrapSymbol(sym, doc) {
   return svg;
 }
 
-/** @param {unknown} raw @returns {Array<(el: any, targets: any) => unknown> | null} */
+/** @type {WeakMap<Element, AbortController>} */
+const doControllers = new WeakMap();
+
+/** @param {Element} el */
+function disposeElement(el) {
+  const prev = doControllers.get(el);
+  if (prev) {
+    doControllers.delete(el);
+    prev.abort();
+  }
+}
+
+/** @param {unknown} raw @returns {Array<(ctx: import("./lmn.d.ts").LmnDoContext<any>) => unknown> | null} */
 function toDoList(raw) {
-  if (typeof raw === "function") return [/** @type {(el: any, targets: any) => unknown} */ (raw)];
+  if (typeof raw === "function") {
+    return [/** @type {(ctx: import("./lmn.d.ts").LmnDoContext<any>) => unknown} */ (raw)];
+  }
   if (!Array.isArray(raw)) return null;
   const out = raw.filter((fn) => typeof fn === "function");
   return out.length > 0 ? out : null;
 }
 
 /**
- * @param {Array<(el: any, targets: any) => unknown>} doList
+ * @param {Array<(ctx: import("./lmn.d.ts").LmnDoContext<any>) => unknown>} doList
  * @param {Element} el
- * @param {Record<string, unknown>} targets
+ * @param {Record<string, readonly Element[]>} slots
  */
-function runDoList(doList, el, targets) {
+function runDoList(doList, el, slots) {
+  disposeElement(el);
+  const ctrl = new AbortController();
+  doControllers.set(el, ctrl);
+  const { signal } = ctrl;
+
+  /**
+   * @param {string} type
+   * @param {EventListenerOrEventListenerObject} handler
+   * @param {AddEventListenerOptions} [opts]
+   */
+  const on = (type, handler, opts) => {
+    const mergedSig = opts?.signal ? AbortSignal.any([signal, opts.signal]) : signal;
+    const listenerOpts = opts ? { ...opts, signal: mergedSig } : { signal: mergedSig };
+    el.addEventListener(type, handler, listenerOpts);
+    return () => el.removeEventListener(type, handler, listenerOpts);
+  };
+
+  /** @param {() => void} cleanup */
+  const fx = (cleanup) => {
+    if (typeof cleanup !== "function") return () => {};
+    if (signal.aborted) {
+      cleanup();
+      return () => {};
+    }
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener("abort", run);
+      cleanup();
+    };
+    signal.addEventListener("abort", run, { once: true });
+    return run;
+  };
+
+  /**
+   * @param {string} name
+   * @param {unknown} [detail]
+   * @param {CustomEventInit<any>} [init]
+   */
+  const evt = (name, detail, init) =>
+    el.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, ...init, detail }));
+
+  const ctx = Object.freeze({ el, slots, signal, on, fx, evt });
+
   for (let i = 0; i < doList.length; i += 1) {
-    const out = doList[i](el, targets);
-    if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
+    const out = doList[i](ctx);
+    if (typeof out === "function") {
+      fx(/** @type {() => void} */ (out));
+    } else if (out && typeof (/** @type {{ then?: unknown }} */ (out).then) === "function") {
       Promise.resolve(out).catch(ignoreAbortError);
     }
   }
@@ -403,7 +464,7 @@ function instantiateBlueprint(bp, attrs, content, cloneOffset) {
   const doc = bp.doc;
   const doList = toDoList(attrs?.do);
   const hasDo = doList !== null;
-  const hasDo2 = hasDo && doList.some((fn) => fn.length >= 2);
+  const hasDo2 = hasDo && bp.targets.length > 0;
   const hasMap =
     content !== undefined && typeof content === "object" && isPlainMap(content, isNode);
   const consumeAll = hasDo2 && !hasMap && content === undefined;
@@ -546,7 +607,7 @@ function mutateElement(rootEl, isMutatingExisting, attrs, content, cloneOffset) 
 
   const doList = toDoList(attrs?.do);
   if (doList !== null) {
-    if (doList.some((fn) => fn.length >= 2) && rootEl.childNodes.length > 0) {
+    if (rootEl.childNodes.length > 0) {
       collectLiveTargets(rootEl, targets);
     }
     runDoList(doList, rootEl, Object.freeze(targets));
@@ -928,10 +989,9 @@ function ensureLiveRegion(politeness) {
  */
 function announce(text, opts = {}) {
   const politeness = opts.politeness === "assertive" ? "assertive" : "polite";
-  const cooldownMs =
-    typeof opts.cooldownMs === "number" && opts.cooldownMs >= 0 ? opts.cooldownMs : 1500;
+  const cooldown = typeof opts.cooldown === "number" && opts.cooldown >= 0 ? opts.cooldown : 1500;
   const t = nowMs();
-  if (politeness !== "assertive" && t - lastAnnounceAt < cooldownMs) return;
+  if (politeness !== "assertive" && t - lastAnnounceAt < cooldown) return;
   lastAnnounceAt = t;
 
   const el = ensureLiveRegion(politeness);
@@ -985,6 +1045,6 @@ export const lmn = /** @type {any} */ (
 
       return buildOrMutateOne(source, attrs, content, 0);
     },
-    { list: reconcileList, define: defineElement, announce },
+    { list: reconcileList, define: defineElement, announce, dispose: disposeElement },
   )
 );

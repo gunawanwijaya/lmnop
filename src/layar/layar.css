@@ -68,13 +68,21 @@
       max-width: 100%;
     }
 
-    /* Flush edge-to-edge split tiling mode */
+    /* Customizable split tiling stage:
+       Override --lay-sash-gap (0px hairline vs 6px+ gutter), --lay-stage-pad, --lay-pane-radius,
+       --lay-pane-border, --lay-sash-size, --lay-sash-active-size, --lay-sash-idle, --lay-sash-hover,
+       --lay-grip-opacity, and --lay-cursor-{x,y,xy} via CSS, options.tokens, or extensions/layar/wm.js */
     :scope[data-tiled="true"] {
+      --lay-sash-half: calc(var(--lay-sash-gap, 6px) / 2);
+      --lay-pad: var(--lay-stage-pad, var(--lay-sash-half));
+      --lay-hit: var(--lay-sash-hit, 10px);
+      position: relative;
       display: block;
       width: 100%;
       height: 100%;
       gap: 0;
       padding: 0;
+      background: var(--lay-stage-bg, transparent);
       overflow: hidden;
     }
 
@@ -83,19 +91,44 @@
       height: max(240px, calc(100dvh - var(--lay-top, 0px) + var(--lay-fit-h, 0px)));
     }
 
+    /* Proportional inner content box [pad .. 100% - 2*pad] so outer perimeter gap == inner pane gap */
     :scope[data-tiled="true"]
       > section[data-pane]:not([data-free="true"]):not([data-zoomed="true"]) {
+      --lay-box-w: calc(100% - (2 * var(--lay-pad)));
+      --lay-box-h: calc(100% - (2 * var(--lay-pad)));
       position: absolute;
-      left: var(--lay-x, 0%);
-      top: var(--lay-y, 0%);
-      width: var(--lay-w, 100%);
-      height: var(--lay-h, 100%);
-      border-radius: 0;
+      left: calc(
+        var(--lay-pad) +
+        (var(--lay-box-w) * var(--lay-xp, 0) / 100) +
+        var(--lay-sash-half)
+      );
+      top: calc(
+        var(--lay-pad) +
+        (var(--lay-box-h) * var(--lay-yp, 0) / 100) +
+        var(--lay-sash-half)
+      );
+      width: max(
+        0px,
+        calc((var(--lay-box-w) * var(--lay-wp, 100) / 100) - var(--lay-sash-gap, 6px))
+      );
+      height: max(
+        0px,
+        calc((var(--lay-box-h) * var(--lay-hp, 100) / 100) - var(--lay-sash-gap, 6px))
+      );
+      border-radius: var(--lay-pane-radius, 6px);
+      border: var(--lay-pane-border, 1px solid var(--lay-border));
       margin: 0;
     }
 
-    /* Accessible 8px invisible hit-bar centered over 1px hairline seam */
+    :scope[data-tiled="true"]
+      > section[data-pane]:not([data-free="true"]):not([data-zoomed="true"]):focus-within {
+      border-color: var(--lay-pane-focus-border, var(--lay-border));
+    }
+
+    /* Accessible hit-bar centered over the gutter/hairline seam with clean arrow cursors */
     :scope > div[data-lay-sash] {
+      --lay-box-w: calc(100% - (2 * var(--lay-pad)));
+      --lay-box-h: calc(100% - (2 * var(--lay-pad)));
       position: absolute;
       z-index: 15;
       touch-action: none;
@@ -104,50 +137,117 @@
     }
 
     :scope > div[data-lay-sash="x"] {
-      width: 8px;
-      margin-left: -4px;
-      cursor: col-resize;
+      left: calc(var(--lay-pad) + (var(--lay-box-w) * var(--lay-sp, 50) / 100));
+      top: calc(var(--lay-pad) + (var(--lay-box-h) * var(--lay-ss, 0) / 100));
+      height: calc(var(--lay-box-h) * var(--lay-sl, 100) / 100);
+      width: var(--lay-hit);
+      margin-left: calc(var(--lay-hit) / -2);
+      cursor: var(--lay-cursor-x, ew-resize);
     }
 
     :scope > div[data-lay-sash="y"] {
-      height: 8px;
-      margin-top: -4px;
-      cursor: row-resize;
+      top: calc(var(--lay-pad) + (var(--lay-box-h) * var(--lay-sp, 50) / 100));
+      left: calc(var(--lay-pad) + (var(--lay-box-w) * var(--lay-ss, 0) / 100));
+      width: calc(var(--lay-box-w) * var(--lay-sl, 100) / 100);
+      height: var(--lay-hit);
+      margin-top: calc(var(--lay-hit) / -2);
+      cursor: var(--lay-cursor-y, ns-resize);
     }
 
     :scope > div[data-lay-sash]::after {
       content: "";
       position: absolute;
-      background: var(--lay-border);
+      background: var(--lay-sash-idle, transparent);
+      border-radius: var(--lay-sash-radius, 2px);
       transition: background-color 90ms ease;
     }
 
+    /* Full 0..100% span along bar length so T and X junctions fuse seamlessly with 0 dark notch */
     :scope > div[data-lay-sash="x"]::after {
       top: 0;
       bottom: 0;
-      left: 3.5px;
-      width: 1px;
+      left: 50%;
+      width: var(--lay-sash-size, 0px);
+      transform: translateX(-50%);
     }
 
     :scope > div[data-lay-sash="y"]::after {
       left: 0;
       right: 0;
-      top: 3.5px;
-      height: 1px;
+      top: 50%;
+      height: var(--lay-sash-size, 0px);
+      transform: translateY(-50%);
     }
 
-    :scope > div[data-lay-sash]:is(:hover, :focus-visible, :active)::after {
-      background: var(--lay-accent);
+    /* Subtle 3-dot grip revealed only while pointer moves inside stage */
+    :scope > div[data-lay-sash]::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 140ms ease;
+      background-image: radial-gradient(
+        circle,
+        var(--lay-grip-color, var(--lay-muted)) 1.25px,
+        transparent 1.4px
+      );
     }
 
-    :scope > div[data-lay-sash="x"]:is(:hover, :focus-visible, :active)::after {
-      left: 3px;
-      width: 2px;
+    :scope > div[data-lay-sash="x"]::before {
+      width: 4px;
+      height: 15px;
+      background-size: 4px 5px;
+      background-repeat: repeat-y;
     }
 
-    :scope > div[data-lay-sash="y"]:is(:hover, :focus-visible, :active)::after {
-      top: 3px;
-      height: 2px;
+    :scope > div[data-lay-sash="y"]::before {
+      width: 15px;
+      height: 4px;
+      background-size: 5px 4px;
+      background-repeat: repeat-x;
+    }
+
+    :scope[data-pointer="true"]
+      > div[data-lay-sash]:not(:hover):not(:active):not([data-active="true"])::before {
+      opacity: var(--lay-grip-opacity, 0.72);
+    }
+
+    /* Seamless active bar on direct hover OR coupled T/X junction hover */
+    :scope > div[data-lay-sash]:is(:hover, :focus-visible, :active, [data-active="true"])::after {
+      background: var(--lay-sash-hover, var(--lay-accent));
+      z-index: 2;
+    }
+
+    :scope
+      > div[data-lay-sash="x"]:is(:hover, :focus-visible, :active, [data-active="true"])::after {
+      width: var(--lay-sash-active-size, 4px);
+    }
+
+    :scope
+      > div[data-lay-sash="y"]:is(:hover, :focus-visible, :active, [data-active="true"])::after {
+      height: var(--lay-sash-active-size, 4px);
+    }
+
+    /* Invisible 2D T-junction & X-junction hit-zone with 4-cardinal move cursor */
+    :scope > div[data-lay-junction] {
+      --lay-box-w: calc(100% - (2 * var(--lay-pad)));
+      --lay-box-h: calc(100% - (2 * var(--lay-pad)));
+      position: absolute;
+      left: calc(var(--lay-pad) + (var(--lay-box-w) * var(--lay-jx, 50) / 100));
+      top: calc(var(--lay-pad) + (var(--lay-box-h) * var(--lay-jy, 50) / 100));
+      z-index: 20;
+      width: var(--lay-junction-hit, 20px);
+      height: var(--lay-junction-hit, 20px);
+      margin-left: calc(var(--lay-junction-hit, 20px) / -2);
+      margin-top: calc(var(--lay-junction-hit, 20px) / -2);
+      cursor: var(--lay-cursor-xy, move);
+      touch-action: none;
+      user-select: none;
+      outline: none;
+      background: transparent;
     }
 
     :scope > section[data-pane][data-minimized="true"],
@@ -198,7 +298,8 @@
         z-index: auto;
       }
 
-      :scope > div[data-lay-sash] {
+      :scope > div[data-lay-sash],
+      :scope > div[data-lay-junction] {
         display: none;
       }
     }

@@ -23,6 +23,17 @@
           <option value="viewer">Role: Viewer (read-only)</option>
           <option value="supervisor">Role: Supervisor (+Audit Split)</option>
         </select>
+        <select id="sel-style" aria-label="Stage Style Preset">
+          <option value="gapped" selected>Style: Gapped (6px + grips)</option>
+          <option value="hairline">Style: Hairline (0px flush)</option>
+          <option value="tmux">Style: Tmux (emerald seam)</option>
+          <option value="tango">Style: Tango (8px warm)</option>
+        </select>
+        <select id="sel-keys" aria-label="Tiling Keymap">
+          <option value="i3" selected>Keys: i3 (Alt+hjkl/f/e/p/1..4)</option>
+          <option value="tmux">Keys: tmux (Ctrl+B prefix)</option>
+          <option value="vscode">Keys: VS Code (Ctrl+\ / Alt+Z)</option>
+        </select>
         <button id="btn-fork" type="button">⫯ Fork Form (Alice / Bob)</button>
         <button id="btn-absorb" type="button">⇤ Absorb into Tabs</button>
         <button id="btn-free" type="button">⧉ Free-Float Form B</button>
@@ -230,11 +241,12 @@
     </div>
 
     <script type="module">
-    import { ar, lay } from "../layar/src/layar.js";
-    import { lmn } from "../src/dom.js";
-    import { gesture } from "../src/gesture.js";
-    import { op } from "../src/op.js";
-    import { on } from "./index.js";
+    import { wmKeys, wmTheme } from "../extensions/layar/wm.js";
+    import { carouselPane } from "../extensions/lmnop/carousel.js";
+    import { ar, lay } from "../src/layar/layar.js";
+    import { gesture } from "../src/lmn/gesture.js";
+    import { lmn } from "../src/lmn/lmn.js";
+    import { op } from "../src/op/op.js";
 
     const wm = op.state({
       role: "operator",
@@ -258,13 +270,13 @@
       },
       /** @param {string} topic @param {(detail: any) => void} fn @param {AbortSignal} signal */
       on(topic, fn, signal) {
-        on(topic, (e) => fn(/** @type {CustomEvent} */ (e).detail), {
+        busTarget.addEventListener(topic, (e) => fn(/** @type {CustomEvent} */ (e).detail), {
           signal,
-        })(/** @type {any} */ (busTarget));
+        });
       },
     };
 
-    /** @type {import("../layar/src/layar.d.ts").Stage<any> | null} */
+    /** @type {import("../src/layar/layar.d.ts").Stage<any> | null} */
     let stageRef = null;
     const syncLayout = () => stageRef?.layout();
 
@@ -311,9 +323,10 @@
           type: "button",
           "data-lay-action": "dock",
           title: "Drag onto another pane edge to split or center to swap",
-          do: on("pointerdown", (ev) => stage.dock(id, /** @type {PointerEvent} */ (ev)), {
-            signal,
-          }),
+          do: ({ on }) =>
+            on("pointerdown", (ev) => stage.dock(id, /** @type {PointerEvent} */ (ev)), {
+              signal,
+            }),
         },
         [lay.icon("dock")],
       ),
@@ -323,7 +336,7 @@
           type: "button",
           "data-lay-action": "pin",
           title: "Pin / unpin fixed pixel size on resize (stage.pin)",
-          do: on("click", () => stage.pin(id), { signal }),
+          do: ({ on }) => on("click", () => stage.pin(id), { signal }),
         },
         [lay.icon("pin")],
       ),
@@ -331,15 +344,16 @@
         type: "button",
         title: "Toggle maximize (tmux zoom)",
         do: [
-          on(
-            "click",
-            () => {
-              stage.zoom(id);
-              wm.zoomedId = stage.dataset.zoomed ?? "";
-            },
-            { signal },
-          ),
-          (b) =>
+          ({ on }) =>
+            on(
+              "click",
+              () => {
+                stage.zoom(id);
+                wm.zoomedId = stage.dataset.zoomed ?? "";
+              },
+              { signal },
+            ),
+          ({ el: b }) =>
             bind(() => {
               lmn(b, null, [lay.icon(wm.zoomedId === id ? "unzoom" : "zoom")]);
             }),
@@ -350,14 +364,15 @@
         {
           type: "button",
           title: "Minimize to tray (sibling reclaims 100% split space)",
-          do: on(
-            "click",
-            () => {
-              if (wm.zoomedId === id) wm.zoomedId = "";
-              wm.minimized = { ...wm.minimized, [id]: true };
-            },
-            { signal },
-          ),
+          do: ({ on }) =>
+            on(
+              "click",
+              () => {
+                if (wm.zoomedId === id) wm.zoomedId = "";
+                wm.minimized = { ...wm.minimized, [id]: true };
+              },
+              { signal },
+            ),
         },
         [lay.icon("minimize")],
       ),
@@ -365,7 +380,7 @@
 
     // 1. Left Explorer Rail (fixed 220px sidebar)
     const railPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, bind, scope, signal },
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ { host, bind, scope, signal },
     ) => {
       bindSpatialHost(host, "rail", bind);
       const orders = [
@@ -375,21 +390,22 @@
         { id: "ORD-8844", customer: "Darmawan Putra", total: "Rp 5.120.000" },
       ];
       return lmn("#tpl-rail", {
-        do(_el, { actions, body }) {
+        do({ slots: { actions, body } }) {
           actions[0].append(...makeWindowActions("rail", signal, bind));
           for (const ord of orders) {
             body[0].append(
               lmn("#tpl-order-item", {
                 do: [
-                  on(
-                    "click",
-                    () => {
-                      scope.orderId = ord.id;
-                      bus.emit("order:select", ord);
-                    },
-                    { signal },
-                  ),
-                  (_btn, { id, customer }) => {
+                  ({ on }) =>
+                    on(
+                      "click",
+                      () => {
+                        scope.orderId = ord.id;
+                        bus.emit("order:select", ord);
+                      },
+                      { signal },
+                    ),
+                  ({ slots: { id, customer } }) => {
                     lmn(id, null, ord.id);
                     lmn(customer, null, ord.customer);
                   },
@@ -405,9 +421,8 @@
     const makeFormPane =
       (/** @type {"formA" | "formB"} */ paneId, /** @type {string} */ badge) =>
       (
-        /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+        /** @type {import("../src/layar/layar.d.ts").PaneContext} */ {
           host,
-          lmn: h,
           state,
           scope,
           bind,
@@ -431,14 +446,15 @@
         const makeTabBtn = (/** @type {"formA" | "formB"} */ tabId, /** @type {string} */ title) =>
           lmn("#tpl-form-tab", {
             do: [
-              on(
-                "click",
-                () => {
-                  wm.activeFormTab = tabId;
-                },
-                { signal },
-              ),
-              (b) =>
+              ({ on }) =>
+                on(
+                  "click",
+                  () => {
+                    wm.activeFormTab = tabId;
+                  },
+                  { signal },
+                ),
+              ({ el: b }) =>
                 bind(() => {
                   b.hidden = !wm.absorbed && paneId !== tabId;
                   b.dataset.active = String(!wm.absorbed || wm.activeFormTab === tabId);
@@ -451,7 +467,7 @@
           });
 
         return lmn("#tpl-form", {
-          do(_el, { chrome, tabs, actions, meta, customer, amount, commit }) {
+          do({ slots: { chrome, tabs, actions, meta, customer, amount, commit } }) {
             const chromeEl = /** @type {HTMLElement} */ (chrome[0]);
             if (paneId === "formB") {
               gesture(
@@ -483,20 +499,21 @@
 
             if (paneId === "formB") {
               actions[0].append(
-                h("button", {
+                lmn("button", {
                   type: "button",
                   do: [
-                    on(
-                      "click",
-                      () => {
-                        wm.absorbed = false;
-                        wm.zoomedId = "";
-                        wm.freeFormB = !wm.freeFormB;
-                        wm.freeRect = { ...wm.freeRect, z: wm.freeRect.z + 1 };
-                      },
-                      { signal },
-                    ),
-                    (b) =>
+                    ({ on }) =>
+                      on(
+                        "click",
+                        () => {
+                          wm.absorbed = false;
+                          wm.zoomedId = "";
+                          wm.freeFormB = !wm.freeFormB;
+                          wm.freeRect = { ...wm.freeRect, z: wm.freeRect.z + 1 };
+                        },
+                        { signal },
+                      ),
+                    ({ el: b }) =>
                       bind(() => {
                         b.textContent = wm.freeFormB ? "Dock" : "Free";
                       }),
@@ -510,15 +527,16 @@
 
             lmn(customer, {
               do: [
-                on(
-                  "input",
-                  (e) => {
-                    state.customer = /** @type {HTMLInputElement} */ (e.target).value;
-                    state.dirty = true;
-                  },
-                  { signal },
-                ),
-                (inp) =>
+                ({ on }) =>
+                  on(
+                    "input",
+                    (e) => {
+                      state.customer = /** @type {HTMLInputElement} */ (e.target).value;
+                      state.dirty = true;
+                    },
+                    { signal },
+                  ),
+                ({ el: inp }) =>
                   bind(() => {
                     if (document.activeElement !== inp) inp.value = state.customer;
                     inp.disabled = wm.role === "viewer";
@@ -528,15 +546,16 @@
 
             lmn(amount, {
               do: [
-                on(
-                  "input",
-                  (e) => {
-                    state.amount = /** @type {HTMLInputElement} */ (e.target).value;
-                    state.dirty = true;
-                  },
-                  { signal },
-                ),
-                (inp) =>
+                ({ on }) =>
+                  on(
+                    "input",
+                    (e) => {
+                      state.amount = /** @type {HTMLInputElement} */ (e.target).value;
+                      state.dirty = true;
+                    },
+                    { signal },
+                  ),
+                ({ el: inp }) =>
                   bind(() => {
                     if (document.activeElement !== inp) inp.value = state.amount;
                     inp.disabled = wm.role === "viewer";
@@ -546,15 +565,16 @@
 
             lmn(commit, {
               do: [
-                on(
-                  "click",
-                  () => {
-                    state.dirty = false;
-                    bus.emit("form:saved", { paneId, customer: state.customer });
-                  },
-                  { signal },
-                ),
-                (b) =>
+                ({ on }) =>
+                  on(
+                    "click",
+                    () => {
+                      state.dirty = false;
+                      bus.emit("form:saved", { paneId, customer: state.customer });
+                    },
+                    { signal },
+                  ),
+                ({ el: b }) =>
                   bind(() => {
                     b.disabled = !state.dirty || wm.role === "viewer";
                   }),
@@ -566,7 +586,7 @@
 
     // 3. Scroll- & Cursor-Locked Diff Sync Container
     const syncDiffPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ {
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ {
         host,
         bind,
         scope,
@@ -601,7 +621,7 @@
       let locking = false;
       /** @param {HTMLElement} a @param {HTMLElement} b */
       const lockScroll = (a, b) =>
-        on(
+        a.addEventListener(
           "scroll",
           () => {
             if (locking) return;
@@ -613,7 +633,7 @@
             });
           },
           { signal },
-        )(a);
+        );
 
       /** @param {HTMLElement} col @param {string[]} lines */
       const fillCol = (col, lines) => {
@@ -625,14 +645,15 @@
               {
                 "data-mod": txt.startsWith("+") ? "add" : txt.startsWith("-") ? "del" : "",
                 do: [
-                  on(
-                    "click",
-                    () => {
-                      wm.diffLine = idx;
-                    },
-                    { signal },
-                  ),
-                  (row) =>
+                  ({ on }) =>
+                    on(
+                      "click",
+                      () => {
+                        wm.diffLine = idx;
+                      },
+                      { signal },
+                    ),
+                  ({ el: row }) =>
                     bind(() => {
                       row.dataset.active = String(wm.diffLine === idx);
                     }),
@@ -645,9 +666,9 @@
       };
 
       return lmn("#tpl-diff", {
-        do(_el, { title, actions, expand: expBtn, colL, colR }) {
+        do({ slots: { title, actions, expand: expBtn, colL, colR } }) {
           bind(() => lmn(title, null, `⇄ Sync Diff (${scope.orderId} · L${wm.diffLine + 1})`));
-          lmn(expBtn, { do: on("click", () => expand("left"), { signal }) });
+          lmn(expBtn, { do: ({ on }) => on("click", () => expand("left"), { signal }) });
           actions[0].append(...makeWindowActions("diff", signal, bind));
           fillCol(/** @type {HTMLElement} */ (colL[0]), leftLines);
           fillCol(/** @type {HTMLElement} */ (colR[0]), rightLines);
@@ -659,17 +680,18 @@
 
     // 4. Supervisor Audit Pane
     const auditPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, bind, signal },
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ { host, bind, signal },
     ) => {
       bindSpatialHost(host, "audit", bind);
       return lmn("#tpl-audit", {
-        do(_el, { actions, kill, revive }) {
+        do({ slots: { actions, kill, revive } }) {
           actions[0].append(...makeWindowActions("audit", signal, bind));
           lmn(kill, {
-            do: on("click", () => stageRef?.kill("diff", "supervisor-halt"), { signal }),
+            do: ({ on }) =>
+              on("click", () => stageRef?.kill("diff", "supervisor-halt"), { signal }),
           });
           lmn(revive, {
-            do: on("click", () => stageRef?.morph(buildSpec()), { signal }),
+            do: ({ on }) => on("click", () => stageRef?.morph(buildSpec()), { signal }),
           });
         },
       });
@@ -677,28 +699,29 @@
 
     // 5. Signage View Panes (Queue TV + Weather + Live RSS)
     const queueBoardPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, state, bind, signal },
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ { host, state, bind, signal },
     ) => {
       bindSpatialHost(host, "queue", bind);
       return lmn("#tpl-queue", {
-        do(_el, { actions, next, ticket, counter, list }) {
+        do({ slots: { actions, next, ticket, counter, list } }) {
           lmn(next, {
-            do: on(
-              "click",
-              () => {
-                const nextNum = state.seq + 1;
-                state.seq = nextNum;
-                state.current = `A-${String(nextNum).padStart(3, "0")}`;
-                state.counter = `Counter 0${(nextNum % 4) + 1}`;
-                state.waiting = [
-                  `A-${String(nextNum + 1).padStart(3, "0")} · Counter 02`,
-                  `B-${String(104 + (nextNum % 9)).padStart(3, "0")} · Priority`,
-                  `A-${String(nextNum + 2).padStart(3, "0")} · Counter 04`,
-                  `C-${String(41 + (nextNum % 7)).padStart(3, "0")} · Pickup`,
-                ];
-              },
-              { signal },
-            ),
+            do: ({ on }) =>
+              on(
+                "click",
+                () => {
+                  const nextNum = state.seq + 1;
+                  state.seq = nextNum;
+                  state.current = `A-${String(nextNum).padStart(3, "0")}`;
+                  state.counter = `Counter 0${(nextNum % 4) + 1}`;
+                  state.waiting = [
+                    `A-${String(nextNum + 1).padStart(3, "0")} · Counter 02`,
+                    `B-${String(104 + (nextNum % 9)).padStart(3, "0")} · Priority`,
+                    `A-${String(nextNum + 2).padStart(3, "0")} · Counter 04`,
+                    `C-${String(41 + (nextNum % 7)).padStart(3, "0")} · Pickup`,
+                  ];
+                },
+                { signal },
+              ),
           });
           actions[0].append(...makeWindowActions("queue", signal, bind));
           bind(() => lmn(ticket, null, state.current));
@@ -711,7 +734,7 @@
               (item) => {
                 const [codeVal, deskVal] = String(item).split(" · ");
                 return lmn("#tpl-q-card", {
-                  do(_card, { code, desk }) {
+                  do({ slots: { code, desk } }) {
                     lmn(code, null, codeVal);
                     lmn(desk, null, deskVal);
                   },
@@ -724,11 +747,11 @@
     };
 
     const weatherPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, state, bind, signal },
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ { host, state, bind, signal },
     ) => {
       bindSpatialHost(host, "weather", bind);
       return lmn("#tpl-weather", {
-        do(_el, { actions, grid }) {
+        do({ slots: { actions, grid } }) {
           actions[0].append(...makeWindowActions("weather", signal, bind));
           bind(() => {
             lmn.list(
@@ -737,7 +760,7 @@
               (c) => c.city,
               (c) =>
                 lmn("#tpl-wx-city", {
-                  do(_card, { city, temp, cond }) {
+                  do({ slots: { city, temp, cond } }) {
                     lmn(city, null, c.city);
                     lmn(temp, null, `${c.temp}°C`);
                     lmn(cond, null, c.cond);
@@ -755,11 +778,11 @@
     };
 
     const rssPromoPane = (
-      /** @type {import("../layar/src/layar.d.ts").PaneContext} */ { host, state, bind, signal },
+      /** @type {import("../src/layar/layar.d.ts").PaneContext} */ { host, state, bind, signal },
     ) => {
       bindSpatialHost(host, "rss", bind);
       return lmn("#tpl-rss", {
-        do(_el, { actions, feed }) {
+        do({ slots: { actions, feed } }) {
           actions[0].append(...makeWindowActions("rss", signal, bind));
           bind(() => {
             lmn.list(
@@ -768,7 +791,7 @@
               (it) => it.tag + it.headline,
               (it) =>
                 lmn("#tpl-rss-item", {
-                  do(_card, { meta, headline }) {
+                  do({ slots: { meta, headline } }) {
                     lmn(meta, null, `${it.tag} · ${it.time}`);
                     lmn(headline, null, it.headline);
                   },
@@ -834,7 +857,8 @@
         signage: {
           queue: { index: 0 },
           weather: { index: 1, split: "right", of: "queue", ratio: 0.56, min: 240 },
-          rss: { index: 2, split: "down", of: "weather", ratio: 0.44, min: 160 },
+          promo: { index: 2, split: "down", of: "queue", ratio: 0.58, min: 150 },
+          rss: { index: 3, split: "down", of: "weather", ratio: 0.44, min: 160 },
         },
         nested: {
           rail: { index: 0, size: "220px" },
@@ -894,18 +918,19 @@
               subA: {
                 mount: ({ scope, bind, signal }) =>
                   lmn("#tpl-nested-a", {
-                    do(_el, { status, mutate }) {
+                    do({ slots: { status, mutate } }) {
                       bind(() =>
                         lmn(status, null, `Active parent scope.orderId = ${scope.orderId}`),
                       );
                       lmn(mutate, {
-                        do: on(
-                          "click",
-                          () => {
-                            scope.orderId = "ORD-9999";
-                          },
-                          { signal },
-                        ),
+                        do: ({ on }) =>
+                          on(
+                            "click",
+                            () => {
+                              scope.orderId = "ORD-9999";
+                            },
+                            { signal },
+                          ),
                       });
                     },
                   }),
@@ -913,7 +938,7 @@
               subB: {
                 mount: ({ scope, bind }) =>
                   lmn("#tpl-nested-b", {
-                    do(_el, { status }) {
+                    do({ slots: { status } }) {
                       bind(() =>
                         lmn(
                           status,
@@ -925,6 +950,28 @@
                   }),
               },
             },
+          },
+        },
+        promo: {
+          mount: carouselPane({ interval: 3000 }),
+          state: {
+            slides: [
+              {
+                badge: "QRIS 0% MDR",
+                title: "Zero-Fee Micro-Merchant Settlement",
+                subtitle: "Swipe, tap edges, or drag bottom scrubber",
+              },
+              {
+                badge: "BI-FAST 24/7",
+                title: "Instant IDR Treasury Payouts",
+                subtitle: "Circular SVG ring auto-advances every 3.0s",
+              },
+              {
+                badge: "OFFLINE POS",
+                title: "72-Hour Local-First Ledger Sync",
+                subtitle: "Hibernates cleanly when stage switches view",
+              },
+            ],
           },
         },
         rss: {
@@ -993,11 +1040,12 @@
           lmn(
             "#tpl-tray-btn",
             {
-              do: on("click", () => {
-                const next = { ...wm.minimized };
-                delete next[id];
-                wm.minimized = next;
-              }),
+              do: ({ on }) =>
+                on("click", () => {
+                  const next = { ...wm.minimized };
+                  delete next[id];
+                  wm.minimized = next;
+                }),
             },
             `▲ Restore ${id}`,
           ),
@@ -1015,92 +1063,127 @@
     });
 
     lmn("#sel-view", {
-      do: on("change", (e) => {
-        wm.minimized = {};
-        wm.zoomedId = "";
-        stage.view = /** @type {HTMLSelectElement} */ (e.target).value;
-      }),
+      do: ({ on }) =>
+        on("change", (e) => {
+          wm.minimized = {};
+          wm.zoomedId = "";
+          stage.view = /** @type {HTMLSelectElement} */ (e.target).value;
+        }),
     });
     lmn("#sel-role", {
-      do: on("change", (e) => {
-        wm.role = /** @type {HTMLSelectElement} */ (e.target).value;
-        stage.morph(buildSpec());
-      }),
+      do: ({ on }) =>
+        on("change", (e) => {
+          wm.role = /** @type {HTMLSelectElement} */ (e.target).value;
+          stage.morph(buildSpec());
+        }),
     });
     lmn("#btn-fork", {
-      do: on("click", () => {
-        wm.forked = !wm.forked;
-        if (!wm.forked) {
-          wm.absorbed = false;
-          wm.freeFormB = false;
-        }
-        stage.morph(buildSpec());
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          wm.forked = !wm.forked;
+          if (!wm.forked) {
+            wm.absorbed = false;
+            wm.freeFormB = false;
+          }
+          stage.morph(buildSpec());
+        }),
     });
     lmn("#btn-absorb", {
-      do: on("click", () => {
-        if (!wm.forked) {
-          wm.forked = true;
-          stage.morph(buildSpec());
-        }
-        wm.freeFormB = false;
-        wm.absorbed = !wm.absorbed;
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          if (!wm.forked) {
+            wm.forked = true;
+            stage.morph(buildSpec());
+          }
+          wm.freeFormB = false;
+          wm.absorbed = !wm.absorbed;
+        }),
     });
     lmn("#btn-free", {
-      do: on("click", () => {
-        if (!wm.forked) {
-          wm.forked = true;
-          stage.morph(buildSpec());
-        }
-        wm.absorbed = false;
-        wm.freeFormB = !wm.freeFormB;
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          if (!wm.forked) {
+            wm.forked = true;
+            stage.morph(buildSpec());
+          }
+          wm.absorbed = false;
+          wm.freeFormB = !wm.freeFormB;
+        }),
     });
-    lmn("#btn-swap", { do: on("click", () => stage.swap("formA", "formB")) });
-    lmn("#btn-equalize", { do: on("click", () => stage.equalize()) });
-    lmn("#btn-undo", { do: on("click", () => stage.undo()) });
-    lmn("#btn-redo", { do: on("click", () => stage.redo()) });
+    lmn("#btn-swap", { do: ({ on }) => on("click", () => stage.swap("formA", "formB")) });
+    lmn("#btn-equalize", { do: ({ on }) => on("click", () => stage.equalize()) });
+    lmn("#btn-undo", { do: ({ on }) => on("click", () => stage.undo()) });
+    lmn("#btn-redo", { do: ({ on }) => on("click", () => stage.redo()) });
     lmn("#btn-copy-json", {
-      do: on("click", () => {
-        const json = JSON.stringify(stage.serialize());
-        navigator.clipboard?.writeText(json).catch(() => {});
-        wm.lastBus = `copied layout (${json.length} B): ${json.slice(0, 64)}...`;
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          const json = JSON.stringify(stage.serialize());
+          navigator.clipboard?.writeText(json).catch(() => {});
+          wm.lastBus = `copied layout (${json.length} B): ${json.slice(0, 64)}...`;
+        }),
     });
     lmn("#btn-reset", {
-      do: on("click", () => {
-        localStorage.removeItem(LAYOUT_KEY);
-        stage.reset();
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          localStorage.removeItem(LAYOUT_KEY);
+          stage.reset();
+        }),
     });
 
     lmn(stage, {
-      do: on("lay:layout", (ev) => {
-        try {
-          localStorage.setItem(LAYOUT_KEY, JSON.stringify(/** @type {CustomEvent} */ (ev).detail));
-        } catch {}
-      }),
+      do: ({ on }) =>
+        on("lay:layout", (ev) => {
+          try {
+            localStorage.setItem(
+              LAYOUT_KEY,
+              JSON.stringify(/** @type {CustomEvent} */ (ev).detail),
+            );
+          } catch {}
+        }),
     });
 
-    window.addEventListener("keydown", (ev) => {
-      const tag = ev.target instanceof HTMLElement ? ev.target.tagName : "";
-      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-      if (ev.altKey && !typing) {
-        const map = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-        const dir = map[/** @type {keyof typeof map} */ (ev.key)];
-        if (dir) {
-          ev.preventDefault();
-          stage.focus(/** @type {import("../layar/src/layar.d.ts").SplitDir} */ (dir));
-        } else if (ev.key.toLowerCase() === "z") {
-          ev.preventDefault();
-          stage.zoom(stage.dataset.zoomed || stage.dataset.focused || "formA");
-        }
-      } else if ((ev.ctrlKey || ev.metaKey) && !typing && ev.key.toLowerCase() === "z") {
-        ev.preventDefault();
-        if (ev.shiftKey) stage.redo();
-        else stage.undo();
-      }
+    let offTheme = stage.use(wmTheme("gapped"));
+    const mountKeymap = (/** @type {"i3" | "tmux" | "vscode"} */ preset) =>
+      stage.use(
+        wmKeys({
+          preset,
+          onChord({ active, label }) {
+            wm.lastBus = active
+              ? `⌨ ${label} — press h/j/k/l, %, ", z, =, {, }, Space`
+              : `⌨ ${label}`;
+          },
+          onSplit() {
+            if (!wm.forked) {
+              wm.forked = true;
+              stage.morph(buildSpec());
+            }
+          },
+        }),
+      );
+    let offKeys = mountKeymap("i3");
+
+    lmn("#sel-style", {
+      do: ({ on }) =>
+        on("change", (e) => {
+          const val = /** @type {"gapped" | "hairline" | "tmux" | "tango"} */ (
+            /** @type {HTMLSelectElement} */ (e.target).value
+          );
+          offTheme();
+          offTheme = stage.use(wmTheme(val));
+          wm.lastBus = `wmTheme("${val}") applied via stage.use()`;
+        }),
+    });
+
+    lmn("#sel-keys", {
+      do: ({ on }) =>
+        on("change", (e) => {
+          const val = /** @type {"i3" | "tmux" | "vscode"} */ (
+            /** @type {HTMLSelectElement} */ (e.target).value
+          );
+          offKeys();
+          offKeys = mountKeymap(val);
+          wm.lastBus = `wmKeys({ preset: "${val}" }) active`;
+        }),
     });
     </script>
   </body>

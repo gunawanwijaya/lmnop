@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="./index.css">
     <script type="module" src="./index.js"></script>
   </head>
+
   <body>
     <main>
       <div id="suite-hud" class="hud"></div>
@@ -32,7 +33,7 @@
         </label>
 
         <select id="sel-pressure" aria-label="Adaptive Pressure Tier">
-          <option value="0">Pressure 0 (Nominal 8ms)</option>
+          <option value="0">Pressure 0 (Nominal 6ms)</option>
           <option value="1">Pressure 1 (DPR=1 Canvas)</option>
           <option value="2">Pressure 2 (30fps + 2x ar)</option>
           <option value="3">Pressure 3 (Defer low + 4x ar)</option>
@@ -69,20 +70,19 @@
     </template>
 
     <script type="module">
-    import { da } from "../davis/src/da.js";
-    import { vis } from "../davis/src/vis.js";
     import { createTileUnderlay } from "../extensions/davis/geo.js";
     import { governPressure } from "../extensions/davis/rum.js";
     import heartbeatPill from "../extensions/layar/heartbeat-pill.js";
     import urlSync from "../extensions/layar/url.js";
-    import { ar } from "../layar/src/ar.js";
-    import { lay } from "../layar/src/lay.js";
-    import { lmn } from "../src/dom.js";
-    import { hints } from "../src/hints.js";
-    import { loop } from "../src/loop.js";
-    import { op } from "../src/op.js";
-    import { ssr } from "../src/ssr.js";
-    import { compose, on } from "./index.js";
+    import { da } from "../src/davis/da/da.js";
+    import { vis } from "../src/davis/vis/vis.js";
+    import { ar } from "../src/layar/ar/ar.js";
+    import { lay } from "../src/layar/lay/lay.js";
+    import { hints } from "../src/lmn/hints.js";
+    import { lmn } from "../src/lmn/lmn.js";
+    import { ssr } from "../src/lmn/ssr.js";
+    import { op } from "../src/op/op.js";
+    import { scheduler } from "../src/op/scheduler.js";
 
     // Region metadata driving da() joins, vis.geo() camera fly-to, and ar() feeds
     const REGIONS = {
@@ -175,7 +175,7 @@
     );
 
     // Shared cross-chart timeline cursor linking Pane 2 (vis.area) & Pane 3 (vis.candle)
-    const timelineCursor = vis.syncCursor();
+    const timelineCursor = vis.cursor();
 
     vis.budget({
       maxTotalPoints: 10_000_000,
@@ -183,51 +183,51 @@
       maxInteractivePoints: 512,
       passivePoints: 256,
       svgCeiling: 512,
-      frameBudgetMs: 8,
+      frameBudget: 8,
     });
 
-    /** @type {import("../layar/src/layar.d.ts").Stage<any> | null} */
+    /** @type {import("../src/layar/layar.d.ts").Stage<any> | null} */
     let stageRef = null;
-    /** @type {{ stop: () => void } | null} */
     let rumGov = null;
 
     /**
      * Render window chrome buttons (dock grip, pin, zoom) using built-in lay.icon() SVGs.
-     * @param {import("../layar/src/layar.d.ts").PaneContext} ctx
+     * @param {import("../src/layar/layar.d.ts").PaneContext} ctx
      * @param {string} title
      */
-    const makePaneHeader = (ctx, title) =>
-      ctx.lmn("div", { class: "pane-head" }, [
-        ctx.lmn("strong", null, [ctx.lmn("#icon-pulse", { width: 13, height: 13 }), " ", title]),
-        ctx.lmn("div", { class: "pane-tools" }, [
-          ctx.lmn(
+    const makePaneHeader = ({ dock, signal, pin, zoom }, title) =>
+      lmn("div", { class: "pane-head" }, [
+        lmn("strong", null, [lmn("#icon-pulse", { width: 13, height: 13 }), " ", title]),
+        lmn("div", { class: "pane-tools" }, [
+          lmn(
             "button",
             {
               type: "button",
               "data-lay-action": "dock",
               title: "Drag onto another pane edge to split or center to swap (workbench view)",
-              do: on("pointerdown", (ev) => ctx.dock(/** @type {PointerEvent} */ (ev)), {
-                signal: ctx.signal,
-              }),
+              do: ({ on }) =>
+                on("pointerdown", (ev) => dock(/** @type {PointerEvent} */ (ev)), {
+                  signal: signal,
+                }),
             },
             [lay.icon("dock")],
           ),
-          ctx.lmn(
+          lmn(
             "button",
             {
               type: "button",
               "data-lay-action": "pin",
               title: "Pin / unpin fixed track size",
-              do: on("click", () => ctx.pin(), { signal: ctx.signal }),
+              do: ({ on }) => on("click", () => pin(), { signal: signal }),
             },
             [lay.icon("pin")],
           ),
-          ctx.lmn(
+          lmn(
             "button",
             {
               type: "button",
               title: "Toggle pane zoom",
-              do: on("click", () => ctx.zoom(), { signal: ctx.signal }),
+              do: ({ on }) => on("click", () => zoom(), { signal: signal }),
             },
             [lay.icon("zoom")],
           ),
@@ -321,39 +321,39 @@
               ],
             },
             mount: (ctx) => {
-              const { lmn: h, state, scope, bind, signal } = ctx;
+              const { state, scope, status, bind, signal } = ctx;
               const pillEl = heartbeatPill(ctx);
 
               // Hydrate SSR banner in-place without JSON payload (consumes data-lmn)
-              const hydratedBanner = h(ssrBannerHtml);
-              h(hydratedBanner, {
+              const hydratedBanner = lmn(ssrBannerHtml);
+              lmn(hydratedBanner, {
                 "data-hydrated": true,
-                do(_el, { title, region }) {
-                  h(title, null, "SSR -> lmn() Hydrated Slot");
+                do({ slots: { title, region } }) {
+                  lmn(title, null, "SSR -> lmn() Hydrated Slot");
                   bind(
                     () => scope.region,
                     (r) => {
                       const info =
                         REGIONS[/** @type {keyof typeof REGIONS} */ (r)] ?? REGIONS["id-jkt"];
-                      h(region, null, `${r} (${info.name})`);
+                      lmn(region, null, `${r} (${info.name})`);
                     },
                   );
                 },
               });
 
               // Stream an async SSR snippet via ssr.stream() on demand
-              const streamPre = h("pre", null, `SSR source: ${ssrBannerHtml}`);
-              const eventList = h("ul", { class: "event-list" });
+              const streamPre = lmn("pre", null, `SSR source: ${ssrBannerHtml}`);
+              const eventList = lmn("ul", { class: "event-list" });
               bind(() => {
-                h.list(
+                lmn.list(
                   eventList,
                   state.events,
                   (ev) => ev.id,
                   (ev) =>
-                    h("#tpl-event-row", {
-                      do(_row, { msg, val }) {
-                        h(msg, null, ev.msg);
-                        h(val, null, ev.val);
+                    lmn("#tpl-event-row", {
+                      do({ slots: { msg, val } }) {
+                        lmn(msg, null, ev.msg);
+                        lmn(val, null, ev.val);
                       },
                     }),
                   (row, ev) => {
@@ -363,49 +363,51 @@
                 );
               });
 
-              return h("div", null, [
+              return lmn("div", null, [
                 makePaneHeader(ctx, "1. Edge Gateway (ar + ssr + lmn.list)"),
                 pillEl,
                 hydratedBanner,
                 eventList,
-                h("div", { class: "bar" }, [
-                  h(
+                lmn("div", { class: "bar" }, [
+                  lmn(
                     "button",
                     {
                       type: "button",
-                      do: on(
-                        "click",
-                        () => {
-                          state.events = [...state.events].reverse();
-                        },
-                        { signal },
-                      ),
+                      do: ({ on }) =>
+                        on(
+                          "click",
+                          () => {
+                            state.events = [...state.events].reverse();
+                          },
+                          { signal },
+                        ),
                     },
                     "Reverse (LIS)",
                   ),
-                  h(
+                  lmn(
                     "button",
                     {
                       type: "button",
-                      do: on(
-                        "click",
-                        async () => {
-                          await op({ key: "suite-ssr-stream", signal }, async () => {
-                            let buf = "";
-                            for await (const chunk of ssr.stream(
-                              (async function* () {
-                                yield ssr("span", { class: "tag" }, `[${scope.region}]`);
-                                await new Promise((r) => setTimeout(r, 40));
-                                yield ssr("em", null, ` tick #${ctx.status.tick} streamed`);
-                              })(),
-                            )) {
-                              buf += chunk;
-                            }
-                            streamPre.textContent = `ssr.stream() -> ${buf}`;
-                          });
-                        },
-                        { signal },
-                      ),
+                      do: ({ on }) =>
+                        on(
+                          "click",
+                          async () => {
+                            await op({ key: "suite-ssr-stream", signal }, async () => {
+                              let buf = "";
+                              for await (const chunk of ssr.stream(
+                                (async function* () {
+                                  yield ssr("span", { class: "tag" }, `[${scope.region}]`);
+                                  await new Promise((r) => setTimeout(r, 40));
+                                  yield ssr("em", null, ` tick #${status.tick} streamed`);
+                                })(),
+                              )) {
+                                buf += chunk;
+                              }
+                              streamPre.textContent = `ssr.stream() -> ${buf}`;
+                            });
+                          },
+                          { signal },
+                        ),
                     },
                     "Run ssr.stream()",
                   ),
@@ -418,9 +420,9 @@
           // PANE 2: da() streaming DAG (fixed:2 + window + groupBy + left join) -> vis.area()
           corridor: {
             mount: (ctx) => {
-              const { lmn: h, scope, bind, signal } = ctx;
-              const chartHost = h("div");
-              const tableHost = h("div");
+              const { scope, bind, signal } = ctx;
+              const chartHost = lmn("div");
+              const tableHost = lmn("div");
               /** @type {any} */
               let activeChart = null;
 
@@ -456,7 +458,7 @@
                   const [rows] = await Promise.all([
                     plan.collect("summary"),
                     (async () => {
-                      activeChart?.destroy();
+                      activeChart?.dispose();
                       activeChart = vis.area(plan.stream("corridor", { signal: runSig }), {
                         sync: timelineCursor,
                         label: `${regKey} Latency Corridor (ms · synced cursor)`,
@@ -468,24 +470,24 @@
                   if (runSig.aborted) return;
 
                   tableHost.replaceChildren(
-                    h("table", null, [
-                      h("thead", null, [
-                        h("tr", null, [
-                          h("th", null, "Shard"),
-                          h("th", null, "Tier (joined)"),
-                          h("th", null, "Mean (fixed:2)"),
-                          h("th", null, "Max / SLA"),
+                    lmn("table", null, [
+                      lmn("thead", null, [
+                        lmn("tr", null, [
+                          lmn("th", null, "Shard"),
+                          lmn("th", null, "Tier (joined)"),
+                          lmn("th", null, "Mean (fixed:2)"),
+                          lmn("th", null, "Max / SLA"),
                         ]),
                       ]),
-                      h(
+                      lmn(
                         "tbody",
                         null,
                         rows.map((r) =>
-                          h("tr", null, [
-                            h("td", null, String(r.bucket)),
-                            h("td", null, String(r.tier ?? "—")),
-                            h("td", null, `${r.pMean} ms`),
-                            h("td", null, `${r.pMax} / ${r.sla} ms`),
+                          lmn("tr", null, [
+                            lmn("td", null, String(r.bucket)),
+                            lmn("td", null, String(r.tier ?? "—")),
+                            lmn("td", null, `${r.pMean} ms`),
+                            lmn("td", null, `${r.pMax} / ${r.sla} ms`),
                           ]),
                         ),
                       ),
@@ -500,9 +502,9 @@
                   void rebuildCorridor(String(scope.region || "id-jkt"), Number(scope.burst || 0));
                 },
               );
-              signal.addEventListener("abort", () => activeChart?.destroy(), { once: true });
+              signal.addEventListener("abort", () => activeChart?.dispose(), { once: true });
 
-              return h("div", null, [
+              return lmn("div", null, [
                 makePaneHeader(ctx, "2. Columnar DAG + Left Join (da -> vis.area)"),
                 chartHost,
                 tableHost,
@@ -510,11 +512,11 @@
             },
           },
 
-          // PANE 3: Live streaming OHLC candles synced with Pane 2 via vis.syncCursor()
+          // PANE 3: Live streaming OHLC candles synced with Pane 2 via vis.cursor()
           candles: {
             state: { t: 0, lastClose: 120 },
             mount: (ctx) => {
-              const { lmn: h, state, scope, bind, signal } = ctx;
+              const { state, scope, bind, signal } = ctx;
               const seed = Array.from({ length: 36 }, (_, i) => {
                 const base = 115 + Math.sin(i * 0.25) * 14;
                 const d = Math.cos(i * 0.5) * 5;
@@ -530,7 +532,7 @@
                 sync: timelineCursor,
                 label: "Edge RPS Quartile Candles (drag/wheel/pinch · ● LIVE)",
               });
-              signal.addEventListener("abort", () => candleVis.destroy(), { once: true });
+              signal.addEventListener("abort", () => candleVis.dispose(), { once: true });
 
               bind(
                 () => state.candleSlab,
@@ -539,16 +541,16 @@
                 },
               );
 
-              const meta = h("div", { class: "meta" });
+              const meta = lmn("div", { class: "meta" });
               bind(() => {
-                h(
+                lmn(
                   meta,
                   null,
                   `Hover/scrub syncs with Pane 2 · region=${scope.region} · pan left to reveal ⏭ GO LIVE pill`,
                 );
               });
 
-              return h("div", null, [
+              return lmn("div", null, [
                 makePaneHeader(ctx, "3. Sliding OHLC Stream (ar -> vis.candle)"),
                 candleVis,
                 meta,
@@ -559,7 +561,7 @@
           // PANE 4: Mercator vis.geo() with raster tile underlay + region fly-to + gesture shortcut
           geoRadar: {
             mount: (ctx) => {
-              const { lmn: h, scope, bind, signal } = ctx;
+              const { scope, bind, signal } = ctx;
               const cfg0 =
                 REGIONS[/** @type {keyof typeof REGIONS} */ (scope.region)] ?? REGIONS["id-jkt"];
               const mapVis = vis.geo(GEO_FEATURES, {
@@ -569,7 +571,7 @@
                 label: "Mercator Edge Mesh (360° pan · pinch / Ctrl+wheel zoom)",
                 underlay: createTileUnderlay(),
               });
-              signal.addEventListener("abort", () => mapVis.destroy(), { once: true });
+              signal.addEventListener("abort", () => mapVis.dispose(), { once: true });
 
               bind(
                 () => scope.region,
@@ -579,22 +581,24 @@
                 },
               );
 
-              return h("div", null, [
+              return lmn("div", null, [
                 makePaneHeader(ctx, "4. Geospatial Mesh (da.geo + vis.geo + tiles)"),
                 mapVis,
-                h("div", { class: "bar" }, [
+                lmn("div", { class: "bar" }, [
                   ...Object.entries(REGIONS).map(([key, info]) =>
-                    h(
+                    lmn(
                       "button",
                       {
                         type: "button",
-                        do: on(
-                          "click",
-                          () => {
-                            scope.region = key;
-                          },
-                          { signal },
-                        ),
+                        do: ({ on }) => {
+                          on(
+                            "click",
+                            () => {
+                              scope.region = key;
+                            },
+                            { signal },
+                          );
+                        },
                       },
                       `Fly -> ${info.name}`,
                     ),
@@ -607,13 +611,13 @@
           // PANE 5: Auto-inferred Donut SVG (vis.pie) + 2D Matrix Heatmap (vis.grid)
           mixAndGrid: {
             mount: (ctx) => {
-              const { lmn: h, scope, bind, signal } = ctx;
-              const host = h("div", { class: "duo-vis" });
+              const { scope, bind, signal } = ctx;
+              const host = lmn("div", { class: "duo-vis" });
               /** @type {any[]} */
               let liveCharts = [];
 
               const mountPair = (regKey, burst) => {
-                for (const c of liveCharts) c.destroy();
+                for (const c of liveCharts) c.dispose();
                 const cfg =
                   REGIONS[/** @type {keyof typeof REGIONS} */ (regKey)] ?? REGIONS["id-jkt"];
                 const pieBase = da.frame([cfg.shares], { kind: "cols", cols: ["share"] });
@@ -646,12 +650,12 @@
               signal.addEventListener(
                 "abort",
                 () => {
-                  for (const c of liveCharts) c.destroy();
+                  for (const c of liveCharts) c.dispose();
                 },
                 { once: true },
               );
 
-              return h("div", null, [
+              return lmn("div", null, [
                 makePaneHeader(ctx, "5. Auto-Inferred SVG Pie & 2D Heatmap (vis)"),
                 host,
               ]);
@@ -661,7 +665,7 @@
           // PANE 6: Self-Telemetry Governor (vis.stream + loop + hints + op.computed + rum.js)
           governor: {
             mount: (ctx) => {
-              const { lmn: h, bind, computed, signal } = ctx;
+              const { bind, computed, signal } = ctx;
               const ptsSelf = vis.line(vis.stream({ metric: "points", signal }), {
                 windowX: 25,
                 domainY: [0, 1000],
@@ -674,35 +678,35 @@
               signal.addEventListener(
                 "abort",
                 () => {
-                  ptsSelf.destroy();
-                  msSelf.destroy();
+                  ptsSelf.dispose();
+                  msSelf.dispose();
                 },
                 { once: true },
               );
 
               const feat = hints.features();
-              const capabilityChips = h("div", { class: "chip-row" }, [
-                h(
+              const capabilityChips = lmn("div", { class: "chip-row" }, [
+                lmn(
                   "span",
                   { class: "chip", "data-ok": String(feat.lanes === "native") },
                   `lanes:${feat.lanes}`,
                 ),
-                h(
+                lmn(
                   "span",
                   { class: "chip", "data-ok": String(feat.canvas2d) },
                   `canvas2d:${feat.canvas2d}`,
                 ),
-                h(
+                lmn(
                   "span",
                   { class: "chip", "data-ok": String(feat.offscreenCanvas) },
                   `offscreen:${feat.offscreenCanvas}`,
                 ),
-                h(
+                lmn(
                   "span",
                   { class: "chip", "data-ok": String(feat.sharedMemory) },
                   `SAB:${feat.sharedMemory}`,
                 ),
-                h(
+                lmn(
                   "span",
                   { class: "chip", "data-ok": String(hints.supports("css", "selector(:has(*))")) },
                   `:has():${hints.supports("css", "selector(:has(*))")}`,
@@ -715,39 +719,40 @@
                 { signal },
               );
 
-              return h("div", null, [
+              return lmn("div", null, [
                 makePaneHeader(ctx, "6. Governor, Capabilities & RUM Loop"),
-                h("div", { class: "duo-vis" }, [ptsSelf, msSelf]),
+                lmn("div", { class: "duo-vis" }, [ptsSelf, msSelf]),
                 capabilityChips,
-                h("div", { class: "bar" }, [
-                  h(
+                lmn("div", { class: "bar" }, [
+                  lmn(
                     "button",
                     {
                       type: "button",
                       do: [
-                        on(
-                          "click",
-                          () => {
-                            if (rumGov) {
-                              rumGov.stop();
-                              rumGov = null;
-                              rumState.auto = false;
-                              lmn.announce("Closed-loop RUM pressure governor stopped");
-                            } else {
-                              rumGov = governPressure({
-                                inspectTargets: [vis],
-                                sampleMs: 350,
-                                signal,
-                              });
-                              rumState.auto = true;
-                              lmn.announce("Closed-loop RUM pressure governor active");
-                            }
-                          },
-                          { signal },
-                        ),
-                        (btn) =>
+                        ({ on }) =>
+                          on(
+                            "click",
+                            () => {
+                              if (rumGov) {
+                                rumGov.stop();
+                                rumGov = null;
+                                rumState.auto = false;
+                                lmn.announce("Closed-loop RUM pressure governor stopped");
+                              } else {
+                                rumGov = governPressure({
+                                  inspectTargets: [vis],
+                                  sample: 350,
+                                  signal,
+                                });
+                                rumState.auto = true;
+                                lmn.announce("Closed-loop RUM pressure governor active");
+                              }
+                            },
+                            { signal },
+                          ),
+                        ({ el }) =>
                           bind(() => {
-                            btn.textContent = rumLabel();
+                            el.textContent = rumLabel();
                           }),
                       ],
                     },
@@ -836,75 +841,82 @@
 
     // Wire toolbar controls two-way via lmn() + op.bind()
     lmn(/** @type {HTMLSelectElement} */ (lmn("#sel-view")), {
-      do: compose(
-        on("change", (e) => {
-          const v = /** @type {HTMLSelectElement} */ (e.target).value;
-          stage.view = v;
-          stage.scope.view = v;
-        }),
-        (sel) =>
+      do: [
+        ({ on }) =>
+          on("change", (e) => {
+            const v = /** @type {HTMLSelectElement} */ (e.target).value;
+            stage.view = v;
+            stage.scope.view = v;
+          }),
+        ({ el }) =>
           op.bind(() => {
             const v = String(stage.scope.view || stage.view);
             if (["lanes", "workbench", "executive"].includes(v)) {
-              sel.value = v;
+              el.value = v;
               if (stage.view !== v) stage.view = v;
             }
           }),
-      ),
+      ],
     });
 
     lmn(/** @type {HTMLSelectElement} */ (lmn("#sel-region")), {
-      do: compose(
-        on("change", (e) => {
-          stage.scope.region = /** @type {HTMLSelectElement} */ (e.target).value;
-        }),
-        (sel) =>
-          op.bind(() => {
-            sel.value = String(stage.scope.region || "id-jkt");
+      do: [
+        ({ on }) =>
+          on("change", (e) => {
+            stage.scope.region = /** @type {HTMLSelectElement} */ (e.target).value;
           }),
-      ),
+        ({ el }) =>
+          op.bind(() => {
+            el.value = String(stage.scope.region || "id-jkt");
+          }),
+      ],
     });
 
     lmn(/** @type {HTMLInputElement} */ (lmn("#rng-limit")), {
-      do: compose(
-        on("input", (e) => {
-          stage.scope.limit = Number(/** @type {HTMLInputElement} */ (e.target).value);
-        }),
-        (rng) =>
+      do: [
+        ({ on }) =>
+          on("input", (e) => {
+            stage.scope.limit = Number(/** @type {HTMLInputElement} */ (e.target).value);
+          }),
+        ({ el }) =>
           op.bind(() => {
             const lim = Math.max(1, Math.min(8, Number(stage.scope.limit) || 4));
-            rng.value = String(lim);
+            el.value = String(lim);
             lmn("#lbl-limit", null, String(lim));
             ar.limit(lim);
           }),
-      ),
+      ],
     });
 
     lmn(/** @type {HTMLSelectElement} */ (lmn("#sel-pressure")), {
-      do: on("change", (e) => {
-        const lvl = /** @type {0 | 1 | 2 | 3} */ (
-          Number(/** @type {HTMLSelectElement} */ (e.target).value)
-        );
-        loop.pressure(lvl);
-        lmn.announce(`Suite pressure tier ${lvl}`);
-      }),
+      do: ({ on }) => {
+        on("change", (e) => {
+          const lvl = /** @type {0 | 1 | 2 | 3} */ (
+            Number(/** @type {HTMLSelectElement} */ (e.target).value)
+          );
+          scheduler.pressure(lvl);
+          lmn.announce(`Suite pressure tier ${lvl}`);
+        });
+      },
     });
 
     lmn("#btn-burst", {
-      do: on("click", () => {
-        stage.scope.burst = Number(stage.scope.burst || 1) + 1;
-        lmn.announce(`Traffic burst #${stage.scope.burst} dispatched`);
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          stage.scope.burst = Number(stage.scope.burst || 1) + 1;
+          lmn.announce(`Traffic burst #${stage.scope.burst} dispatched`);
+        }),
     });
 
-    lmn("#btn-undo", { do: on("click", () => stage.undo()) });
-    lmn("#btn-redo", { do: on("click", () => stage.redo()) });
-    lmn("#btn-reset", { do: on("click", () => stage.reset()) });
+    lmn("#btn-undo", { do: ({ on }) => on("click", () => stage.undo()) });
+    lmn("#btn-redo", { do: ({ on }) => on("click", () => stage.redo()) });
+    lmn("#btn-reset", { do: ({ on }) => on("click", () => stage.reset()) });
     lmn("#btn-refresh", {
-      do: on("click", () => {
-        void stage.refresh("gateway", "candles");
-        stage.scope.burst = Number(stage.scope.burst || 1) + 1;
-      }),
+      do: ({ on }) =>
+        on("click", () => {
+          void stage.refresh("gateway", "candles");
+          stage.scope.burst = Number(stage.scope.burst || 1) + 1;
+        }),
     });
 
     // Live cross-suite HUD combining ar.inspect + stage.inspect + da.inspect + vis.inspect + loop.inspect
@@ -913,7 +925,7 @@
       const pool = ar.inspect();
       const daSnap = da.inspect();
       const visSnap = vis.inspect();
-      const lp = loop.inspect();
+      const lp = scheduler.inspect();
       const c = stageSnap.counts;
       const pressureSel = /** @type {HTMLSelectElement | null} */ (
         document.getElementById("sel-pressure")
@@ -928,7 +940,7 @@
           `[ar] pool=${pool.active}/${pool.limit} (q=${pool.queued}) | ` +
           `[da] plans=${daSnap.activePlans} · inflight=${daSnap.inflightPoints} | ` +
           `[vis] charts=${visSnap.interactive}/${visSnap.mounted} · pts=${visSnap.retainedPoints.toLocaleString()} (${(visSnap.memoryBytes / 1024).toFixed(1)} KiB) | ` +
-          `[loop] pressure=${lp.pressure} · frame=${lp.frameLastMs}ms (p95=${lp.frameP95Ms}ms)`,
+          `[scheduler] pressure=${lp.pressure} · frame=${lp.frameLastMs}ms (p95=${lp.frameP95Ms}ms)`,
       );
     };
     op.bind(updateSuiteHud);

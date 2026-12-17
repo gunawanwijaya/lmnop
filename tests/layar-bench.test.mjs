@@ -42,8 +42,8 @@ async function benchMedian(fn) {
   return samples[3];
 }
 
-/** @param {typeof import("../src/layar/layar.js")} deps */
-function layBrowserBench({ ar, lay }) {
+/** @param {typeof import("../src/layar/layar.js") & { lmn: typeof import("../src/lmn/lmn.js").lmn }} deps */
+function layBrowserBench({ ar, lay, lmn }) {
   /** @type {import("../src/layar/layar.d.ts").Stage<any> | null} */
   let activeStage = null;
 
@@ -56,11 +56,11 @@ function layBrowserBench({ ar, lay }) {
   return {
     async warmup() {
       const w = lay(
-        { views: { v: { a: {} } }, panes: { a: { mount: ({ lmn }) => lmn("span") } } },
+        { views: { v: { a: {} } }, panes: { a: { mount: () => lmn("span") } } },
         { a: ar(() => ({})) },
       );
       getApp().replaceChildren(w);
-      w.destroy();
+      w.dispose();
       w.remove();
     },
 
@@ -80,9 +80,9 @@ function layBrowserBench({ ar, lay }) {
         if (i < halfLimit) half[id] = { index: halfLimit - 1 - i };
         panes[id] = {
           state: { n: i },
-          mount: ({ lmn, bind, scope, state }) =>
+          mount: ({ bind, scope, state }) =>
             lmn("span", {
-              do: (el) =>
+              do: ({ el }) =>
                 bind(() => {
                   el.textContent = `${state.n}:${scope.tick}`;
                 }),
@@ -125,7 +125,7 @@ function layBrowserBench({ ar, lay }) {
     /** @param {number} races */
     async runArRaceStorm(races) {
       if (activeStage) {
-        activeStage.destroy();
+        activeStage.dispose();
         activeStage.remove();
         activeStage = null;
       }
@@ -180,7 +180,7 @@ function layBrowserBench({ ar, lay }) {
       const elapsedMs = performance.now() - t0;
       if (committed !== races) stale += 1;
 
-      stage.destroy();
+      stage.dispose();
       stage.remove();
       return { elapsedMs, stale };
     },
@@ -337,7 +337,10 @@ test("layar (bench)", async (t) => {
     beginFragment("bench-layar-lay.md");
     const pages = {
       "/lay-bench.html": '<!doctype html><html><body><div id="app"></div></body></html>',
-      "/__cdp/lay-bench.mjs": cdpModule(layBrowserBench, { "/src/layar/layar.js": ["ar", "lay"] }),
+      "/__cdp/lay-bench.mjs": cdpModule(layBrowserBench, {
+        "/src/layar/layar.js": ["ar", "lay"],
+        "/src/lmn/lmn.js": ["lmn"],
+      }),
     };
 
     await withBrowser(pages, async ({ openTab }) => {

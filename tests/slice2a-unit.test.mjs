@@ -43,7 +43,7 @@ describe("slice 2A (lmnop core additions)", () => {
   it("op/stream tracks live -> stale -> gap -> closed transitions", async () => {
     /** @type {string[]} */
     const events = [];
-    const s = stream(null, { staleAfterMs: 20 });
+    const s = stream(null, { staleAfter: 20 });
     s.pipe((v) => events.push(`data:${v}`), {
       onStale: () => events.push("stale"),
       onGap: () => events.push("gap"),

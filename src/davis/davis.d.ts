@@ -283,7 +283,7 @@ export interface VisBudget {
   maxInteractivePoints: number;
   maxDaInflightPoints: number;
   passivePoints: number;
-  frameBudgetMs: number;
+  frameBudget: number;
   svgCeiling: number;
 }
 
@@ -362,7 +362,8 @@ export interface Visual extends HTMLElement {
   };
   activate(): void;
   inspect(): VisualSnapshot;
-  destroy(): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
 }
 
 /** Multi-tier SVG/Canvas visual governor namespace (`lmnop/vis`). */
@@ -392,7 +393,10 @@ export interface VisNamespace {
     badge(text?: string): HTMLElement;
   };
   /** Create a shared cursor bus for synchronized cross-visual hover and scrub. */
-  syncCursor(): EventTarget & { x: number | null };
+  cursor(
+    name?: string,
+    opts?: import("./vis/cursor.d.ts").CursorOptions,
+  ): import("./vis/cursor.d.ts").VisCursor;
   readonly FRAME_TAG: typeof FRAME_TAG;
   readonly QUOTA_TAG: typeof QUOTA_TAG;
   readonly OPEN_TAG: typeof OPEN_TAG;

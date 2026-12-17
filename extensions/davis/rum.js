@@ -100,13 +100,13 @@ function normalizeEntry(entry) {
  * @param {{
  *   entryTypes?: readonly string[],
  *   inspectTargets?: ReadonlyArray<Record<symbol, unknown> & { inspect?: () => Record<string, unknown> }>,
- *   sampleMs?: number,
+ *   sample?: number,
  *   signal?: AbortSignal,
  * }} [opts]
  * @returns {AsyncGenerator<RumSample, void, undefined>}
  */
 export async function* streamRum(opts = {}) {
-  const sampleMs = Math.max(50, opts.sampleMs ?? 500);
+  const sampleMs = Math.max(50, opts.sample ?? 500);
   const entryTypes = opts.entryTypes ?? [
     "largest-contentful-paint",
     "layout-shift",
@@ -149,14 +149,20 @@ export async function* streamRum(opts = {}) {
     }
   }
 
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let timer = null;
   const onAbort = () => {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
     const w = wake;
     wake = null;
     w?.();
   };
   opts.signal?.addEventListener("abort", onAbort, { once: true });
 
-  const timer = setInterval(() => {
+  timer = setInterval(() => {
     const targets = opts.inspectTargets ?? [];
     for (const src of targets) {
       const fn =
@@ -194,7 +200,10 @@ export async function* streamRum(opts = {}) {
       }
     }
   } finally {
-    clearInterval(timer);
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
     opts.signal?.removeEventListener("abort", onAbort);
     obs?.disconnect();
   }
@@ -204,22 +213,22 @@ export async function* streamRum(opts = {}) {
  * Closed-loop adaptive pressure governor with overload escalation and cool-down recovery.
  * @param {{
  *   inspectTargets?: ReadonlyArray<Record<symbol, unknown> & { inspect?: () => Record<string, unknown> }>,
- *   sampleMs?: number,
- *   escalateAfterMs?: number,
- *   recoverAfterMs?: number,
- *   frameP95WarnMs?: number,
- *   frameP95CritMs?: number,
+ *   sample?: number,
+ *   escalateAfter?: number,
+ *   recoverAfter?: number,
+ *   frameP95Warn?: number,
+ *   frameP95Crit?: number,
  *   onPressureChange?: (level: 0 | 1 | 2 | 3) => void,
  *   signal?: AbortSignal,
  * }} [opts]
  */
 export function governPressure(opts = {}) {
   const host = /** @type {Record<symbol, unknown>} */ (/** @type {unknown} */ (globalThis));
-  const sampleMs = Math.max(50, opts.sampleMs ?? 250);
-  const escalateAfterMs = Math.max(sampleMs, opts.escalateAfterMs ?? 2000);
-  const recoverAfterMs = Math.max(sampleMs, opts.recoverAfterMs ?? 8000);
-  const warnMs = opts.frameP95WarnMs ?? 12;
-  const critMs = opts.frameP95CritMs ?? 24;
+  const sampleMs = Math.max(50, opts.sample ?? 250);
+  const escalateAfterMs = Math.max(sampleMs, opts.escalateAfter ?? 2000);
+  const recoverAfterMs = Math.max(sampleMs, opts.recoverAfter ?? 8000);
+  const warnMs = opts.frameP95Warn ?? 12;
+  const critMs = opts.frameP95Crit ?? 24;
 
   /** @type {0 | 1 | 2 | 3} */
   let curLevel = /** @type {0 | 1 | 2 | 3} */ (

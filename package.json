@@ -45,10 +45,6 @@
       "types": "./src/op/op.d.ts",
       "import": "./src/op/op.js"
     },
-    "./op/loop": {
-      "types": "./src/op/loop.d.ts",
-      "import": "./src/op/loop.js"
-    },
     "./op/scheduler": {
       "types": "./src/op/scheduler.d.ts",
       "import": "./src/op/scheduler.js"

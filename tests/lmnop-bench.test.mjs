@@ -121,7 +121,7 @@ function lmnBrowserBench({ lmn, op }) {
     async initWindowedStream(maxLiveRows, chunkRows) {
       await op({ key: "bench" }, async () => {
         const tbody = lmn("tbody", {
-          do(el) {
+          do({ el }) {
             const ring = new Array(maxLiveRows);
             let head = 0;
             const initFrag = document.createDocumentFragment();
@@ -200,8 +200,8 @@ function lmnBrowserBench({ lmn, op }) {
               "button",
               {
                 type: "button",
-                do(el) {
-                  el.addEventListener("click", onClick, { signal });
+                do({ on }) {
+                  on("click", onClick, { signal });
                 },
               },
               text,
@@ -466,7 +466,7 @@ function krausestBrowserBench({ lmn, op }) {
       /** @type {Element | undefined} */
       let labelEl;
       const tr = lmn(rowTpl, {
-        do(_el, slots) {
+        do({ slots }) {
           lmn(slots.id, null, String(item.id));
           lmn(slots.label, null, item.label);
           labelEl = slots.label[0];
@@ -711,7 +711,7 @@ function listAndHydrationBrowserBench({ lmn }) {
       for (let i = 0; i < count; i += 1) {
         lmn(`#hc-${i}`, {
           "data-hydrated": true,
-          do(_el, { price }) {
+          do({ slots: { price } }) {
             lmn(price, null, "Rp 19.500");
           },
         });
