@@ -25,6 +25,10 @@ export interface GraphOptions extends TopologyOptions {
   readonly maxDomNodes?: number;
   readonly minScale?: number;
   readonly maxScale?: number;
+  /** Screen-space overscan margin in px for viewport culling (default `64`). */
+  readonly cullMargin?: number;
+  /** Accessible label for the interactive graph region (default `"Graph"`). */
+  readonly ariaLabel?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -37,6 +41,9 @@ export interface GraphSnapshot {
   readonly ty: number;
   readonly lod: "dom" | "canvas";
   readonly activeDomNodes: number;
+  readonly culled: number;
+  readonly activeId: string | null;
+  readonly selectedId: string | null;
 }
 
 /** Plain `<div data-davis="chart graph">` host returned by `graph()`. */

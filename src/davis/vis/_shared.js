@@ -57,6 +57,54 @@ const DAVIS_CORE_CSS = `
       width: 100%;
       height: 100%;
     }
+    :scope[data-lod="canvas"] :is([data-davis="layer edges"], [data-davis="layer nodes"]),
+    :scope[data-lod="dom"] [data-davis="layer lod"] {
+      display: none;
+    }
+    [data-davis~="node"][data-selected="true"] {
+      outline: 1.5px solid var(--davis-accent, #38bdf8);
+    }
+    [data-davis~="node"][data-active="true"] {
+      outline: 2px solid var(--davis-accent, #38bdf8);
+      outline-offset: 2px;
+    }
+    [data-davis="sr-only"] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    [data-davis="edge-arrow"] {
+      fill: var(--davis-edge, #64748b);
+    }
+    [data-davis="edge-halo"] {
+      fill: none;
+      stroke: var(--davis-bg, #0b0f17);
+      stroke-width: 4.5;
+      stroke-linecap: round;
+    }
+    [data-davis="edge-line"] {
+      fill: none;
+      stroke: var(--davis-edge, #64748b);
+      stroke-width: 1.5;
+    }
+    [data-davis="edge-line"][data-back="true"] {
+      stroke-dasharray: 4 3;
+    }
+    [data-davis="edge-label"] {
+      text-anchor: middle;
+      font-size: 11px;
+      fill: var(--davis-ink, #cbd5e1);
+      stroke: var(--davis-bg, #0b0f17);
+      stroke-width: 3px;
+      paint-order: stroke;
+    }
+    [data-davis="layer edges"] g[data-dim="true"] {
+      opacity: 0.18;
+    }
   }
 }
 `;

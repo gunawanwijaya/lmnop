@@ -45,7 +45,7 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `src/davis/vis/cursor.js` |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/geo.js`    |     100.00% |     98.85% |     100.00% | —               |
 | `src/davis/vis/gov.js`    |     100.00% |     90.57% |     100.00% | —               |
-| `src/davis/vis/graph.js`  |     100.00% |     93.02% |     100.00% | —               |
+| `src/davis/vis/graph.js`  |     100.00% |     95.28% |     100.00% | —               |
 | `src/davis/vis/line.js`   |     100.00% |     96.55% |     100.00% | —               |
 | `src/davis/vis/part.js`   |     100.00% |     97.20% |     100.00% | —               |
 | `src/davis/vis/spark.js`  |     100.00% |    100.00% |     100.00% | —               |
@@ -61,7 +61,7 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `src/lmn/hints.js`        |     100.00% |     96.00% |     100.00% | —               |
 | `src/lmn/lmn.js`          |     100.00% |    100.00% |     100.00% | —               |
 | `src/op/scheduler.js`     |     100.00% |     95.06% |     100.00% | —               |
-| **all cdp files**         | **100.00%** | **95.81%** | **100.00%** | —               |
+| **all cdp files**         | **100.00%** | **95.87%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -79,9 +79,9 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `lmnop/layar` (`src/layar/layar.js`)         |  `40,422 B` | `14,929 B` | **`13,411 B`** | `186,611 B` | `<= 14,500 B` |
 | `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `35,748 B` | `13,189 B` | **`11,835 B`** | `163,311 B` | `<= 14,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |  `<= 2,600 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `100,333 B` | `34,500 B` | **`30,358 B`** | `430,859 B` | `<= 36,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `100,333 B` | `34,500 B` | **`30,328 B`** | `432,295 B` | `<= 36,000 B` |
 | `lmnop/davis/da` (`src/davis/da/da.js`)      |  `37,290 B` | `12,841 B` | **`11,570 B`** | `172,206 B` | `<= 14,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,525 B` | `22,826 B` | **`20,116 B`** | `269,972 B` | `<= 24,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,525 B` | `22,825 B` | **`20,087 B`** | `271,412 B` | `<= 24,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |   `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |  `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |   `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |  `<= 1,400 B` |
 <!-- /bench-size.md -->

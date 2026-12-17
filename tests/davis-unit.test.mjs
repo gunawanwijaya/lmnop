@@ -3880,13 +3880,20 @@ function visBrowserUnit({ da, vis, lmn }) {
       nodeEl.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
       const edgeGroups = [...g.querySelectorAll('[data-davis="layer edges"] g[data-from]')];
       must(
-        edgeGroups.some((el) => /** @type {SVGElement} */ (el).style.opacity === "1"),
+        (() => {
+          const dim = edgeGroups.find((el) => el.getAttribute("data-dim") === "true");
+          return (
+            dim !== undefined &&
+            edgeGroups.some((el) => !el.hasAttribute("data-dim")) &&
+            getComputedStyle(dim).opacity === "0.18"
+          );
+        })(),
         "hover focus highlights incident edges",
       );
       nodeLayer.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
       nodeLayer.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }));
       must(
-        edgeGroups.every((el) => /** @type {SVGElement} */ (el).style.opacity === "1"),
+        edgeGroups.every((el) => !el.hasAttribute("data-dim")),
         "pointerleave restores edge opacity",
       );
 
@@ -4225,6 +4232,258 @@ function visBrowserUnit({ da, vis, lmn }) {
       gTb.dispose();
       gTb.fit();
       /** @type {any} */ (gBtn)[Symbol.dispose]?.();
+
+      // DOM viewport culling, hidden SVG edges + themed Canvas LOD, and keyboard/a11y focus navigation
+      const kHost = document.createElement("div");
+      kHost.style.width = "360px";
+      kHost.style.height = "180px";
+      kHost.style.position = "fixed";
+      kHost.style.top = "0";
+      kHost.style.left = "0";
+      kHost.style.setProperty("--davis-bg", "#111827");
+      kHost.style.setProperty("--davis-surface", "#1f2937");
+      kHost.style.setProperty("--davis-edge", "#94a3b8");
+      kHost.style.setProperty("--davis-ink", "#f8fafc");
+      kHost.style.setProperty("--davis-accent", "#f59e0b");
+      root.append(kHost);
+
+      const gKbd = graph(
+        {
+          nodes: [{ id: "a", label: "Alpha" }, { id: "b" }, { id: "b2" }, { id: "c" }, { id: "d" }],
+          edges: [
+            { from: "a", to: "b", label: "next" },
+            { from: "a", to: "b2" },
+            { from: "b", to: "c" },
+            { from: "b2", to: "c" },
+            { from: "c", to: "d" },
+            { from: "d", to: "a" },
+            { from: "b", to: "b" },
+          ],
+        },
+        {
+          ariaLabel: "Pipeline",
+          cullMargin: 0,
+          lodScale: 0.34,
+          minScale: 0.15,
+          maxScale: 2,
+          nodeTemplate: () => {
+            const el = document.createElement("div");
+            const inp = document.createElement("input");
+            inp.type = "text";
+            el.append(inp);
+            return el;
+          },
+          patchNode: (el, node) => {
+            el.setAttribute("data-label", node.label ?? node.id);
+          },
+        },
+      );
+      gKbd.style.width = "100%";
+      gKbd.style.height = "100%";
+      kHost.append(gKbd);
+      await wait(35);
+      await raf();
+      await raf();
+
+      must(gKbd.getAttribute("role") === "region", "graph role is region");
+      must(gKbd.getAttribute("aria-label") === "Pipeline", "ariaLabel applied");
+      must(gKbd.tabIndex === 0, "graph root is focusable");
+      must(gKbd.inspect().culled >= 1, "off-screen nodes culled in DOM mode");
+      must(gKbd.querySelector('[data-node-id="d"]') === null, "culled node d absent from DOM");
+
+      /** @type {string[]} */
+      const kSel = [];
+      gKbd.addEventListener(VIS_EVT.SELECT, (ev) => {
+        kSel.push(/** @type {CustomEvent<{ id: string }>} */ (ev).detail.id);
+      });
+      const kLive = gKbd.querySelector('[role="status"]');
+      const kEdges = /** @type {SVGSVGElement | null} */ (
+        gKbd.querySelector('[data-davis="layer edges"]')
+      );
+      if (!kLive || !kEdges) throw new Error("live region or edgeSvg missing");
+
+      // Keyboard ignored with modifier key or inside text input
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+      const kInput = gKbd.querySelector("input");
+      if (!kInput) throw new Error("node input missing");
+      kInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      must(gKbd.inspect().activeId === null, "keydown inside input ignored");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      must(kSel.length === 0, "Enter without activeId does not emit");
+
+      // Spatial keyboard navigation: Arrow*, boundary miss, Home/End, Enter/Space, Escape, 0/f
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      must(gKbd.inspect().activeId === "a", "ArrowRight picks first node");
+      must((kLive.textContent ?? "").includes("Alpha, 1 in, 2 out"), "aria-live announces node");
+      must(Boolean(gKbd.getAttribute("aria-activedescendant")), "aria-activedescendant set");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      must(gKbd.inspect().activeId === "a", "left boundary keeps active node");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      const rank1Id = gKbd.inspect().activeId;
+      must(rank1Id === "b" || rank1Id === "b2", "ArrowRight moves to rank 1");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      must(gKbd.inspect().activeId === "a", "ArrowLeft returns to a");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await raf();
+      await raf();
+      must(gKbd.inspect().activeId === "d", "End jumps to last node and pans into view");
+      must(
+        gKbd.querySelector('[data-node-id="d"]') !== null,
+        "End mounts previously culled node d",
+      );
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await raf();
+      await raf();
+      must(kSel[kSel.length - 1] === "d" && gKbd.inspect().selectedId === "d", "Enter selects d");
+      must(
+        gKbd.querySelector('[data-node-id="d"]')?.getAttribute("aria-pressed") === "true",
+        "selected node has aria-pressed=true",
+      );
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await raf();
+      await raf();
+      must(gKbd.inspect().activeId === "a", "Home returns to a");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      must(kSel[kSel.length - 1] === "a", "Space selects a");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+
+      // Fit via keyboard (0 / f) mounts all nodes
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }));
+      await raf();
+      await raf();
+      must(gKbd.inspect().culled === 0, "fit() mounts all nodes in viewport");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "f", bubbles: true }));
+      await raf();
+      await raf();
+
+      // Hover over active/selected node then leave keeps keyboard activeId intact
+      const kNodeA = gKbd.querySelector('[data-node-id="a"]');
+      if (!kNodeA) throw new Error("kNodeA missing");
+      kNodeA.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      kNodeA.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }));
+      must(gKbd.inspect().activeId === "a", "pointerleave preserves activeId");
+
+      // Themed Canvas LOD hides SVG edges; test both scale < 0.2 (no arrows/labels) and ~0.4 (arrows/labels)
+      const kRect = gKbd.getBoundingClientRect();
+      gKbd.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: 10000,
+          clientX: kRect.left + 100,
+          clientY: kRect.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      await raf();
+      must(gKbd.inspect().lod === "canvas", "entered Canvas LOD");
+      must(getComputedStyle(kEdges).display === "none", "SVG edges hidden in Canvas LOD");
+      must(kEdges.getAttribute("aria-hidden") === "true", "SVG edges aria-hidden in Canvas LOD");
+      must(
+        gKbd.getAttribute("aria-activedescendant") === null,
+        "no activedescendant in Canvas LOD",
+      );
+
+      // Zoom up slightly inside Canvas LOD (scale >= 0.2, height*scale >= 12) to draw arrows & labels
+      gKbd.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -420,
+          clientX: kRect.left + 100,
+          clientY: kRect.top + 80,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await raf();
+      await raf();
+      must(gKbd.inspect().lod === "canvas" && gKbd.inspect().scale >= 0.25, "mid Canvas LOD scale");
+
+      // Pan far off-screen in Canvas LOD to hit Canvas edge/node culling branches
+      gKbd.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 21, clientX: 50, clientY: 50, bubbles: true }),
+      );
+      gKbd.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 21,
+          clientX: -2000,
+          clientY: -2000,
+          bubbles: true,
+        }),
+      );
+      gKbd.dispatchEvent(
+        new PointerEvent("pointerup", {
+          pointerId: 21,
+          clientX: -2000,
+          clientY: -2000,
+          bubbles: true,
+        }),
+      );
+      await raf();
+      await raf();
+      must(gKbd.inspect().culled === 5, "all nodes culled when panned off-screen in Canvas LOD");
+
+      // TB Canvas LOD with unthemed fallback + Escape clears active/selected state
+      kHost.style.removeProperty("--davis-bg");
+      kHost.style.removeProperty("--davis-surface");
+      kHost.style.removeProperty("--davis-edge");
+      kHost.style.removeProperty("--davis-ink");
+      kHost.style.removeProperty("--davis-accent");
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      must(
+        gKbd.inspect().activeId === null && gKbd.inspect().selectedId === null,
+        "Escape clears activeId and selectedId",
+      );
+      gKbd.data = {
+        direction: "TB",
+        nodes: [
+          { id: "t0", x: 0, y: 0, width: 100, height: 60, rank: 0, order: 0 },
+          { id: "t1", x: 0, y: 120, width: 100, height: 60, rank: 1, order: 0 },
+        ],
+        edges: [
+          {
+            id: "te0",
+            from: "t0",
+            to: "t1",
+            backEdge: false,
+            selfLoop: false,
+            points: [
+              [50, 60],
+              [50, 120],
+            ],
+          },
+          { id: "te1", from: "t0", to: "t0", backEdge: false, selfLoop: false, points: [] },
+        ],
+        bounds: { width: 100, height: 180 },
+        hitGrid: { query: () => null },
+      };
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await raf();
+      await raf();
+      // Zoom back to DOM mode and verify SVG edges reappear
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }));
+      await raf();
+      await raf();
+      must(gKbd.inspect().lod === "dom", "returned to DOM LOD");
+      must(getComputedStyle(kEdges).display !== "none", "SVG edges restored in DOM mode");
+      must(kEdges.getAttribute("aria-hidden") === null, "SVG edges aria-hidden cleared");
+
+      // Replacing data drops stale hovered/active/selected IDs; empty layout ignores ArrowRight
+      const kFirst = gKbd.querySelector('[data-node-id="t0"]');
+      kFirst?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      gKbd.data = noDirLayout;
+      must(
+        gKbd.inspect().activeId === null && gKbd.inspect().selectedId === null,
+        "data replacement clears stale IDs",
+      );
+      gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+
+      gKbd.dispose();
+      kHost.remove();
+
       g.dispose();
       host.remove();
     },
