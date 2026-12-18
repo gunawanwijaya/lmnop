@@ -27,6 +27,8 @@ export interface GraphOptions extends TopologyOptions {
   readonly maxScale?: number;
   /** Screen-space overscan margin in px for viewport culling (default `64`). */
   readonly cullMargin?: number;
+  /** Allow text selection inside graph nodes (default `false`). */
+  readonly selectable?: boolean;
   /** Accessible label for the interactive graph region (default `"Graph"`). */
   readonly ariaLabel?: string;
   readonly signal?: AbortSignal;

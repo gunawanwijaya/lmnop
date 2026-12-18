@@ -16,7 +16,7 @@
 {"kind":"gate","id":"x05.lf_and_types","cmd":["node",".exert.mjs","rule","lf-and-types","--json"],"desc":"Enforce LF line endings and pass t.lint (Biome) + t.typecheck (dual-tsconfig TypeScript checks)."}
 {"kind":"gate","id":"x06.sha_actions","cmd":["node",".exert.mjs","rule","sha-actions","--json"],"desc":"Verify t.actions confirms all external GitHub Actions are pinned to 40-char SemVer commit SHAs."}
 {"kind":"gate","id":"x07.cache_clean","cmd":["node",".exert.mjs","rule","cache-clean","--json"],"desc":"All ephemeral fragments, bundles, maps, and coverage outputs must live under node_modules/.cache/lmnop/."}
-{"kind":"gate","id":"x08.doc_markers","cmd":["node",".exert.mjs","rule","doc-markers","--json"],"desc":"Verify t.sync 1:1 named marker parity across README.md, QUALITY.md, docs/layar.md, and docs/davis.md."}
+{"kind":"gate","id":"x08.doc_markers","cmd":["node",".exert.mjs","rule","doc-markers","--json"],"desc":"Verify t.sync 1:1 named marker parity across README.md, QUALITY.md, docs/lmnop.md, docs/layar.md, and docs/davis.md."}
 {"kind":"gate","id":"x09.code_health","cmd":["node",".exert.mjs","rule","code-health","--json"],"desc":"Enforce cfg_code_health structural clone ratio, lexical nesting depth, module line ceiling, zero circular imports, and zero orphan src/**/*.js modules."}
 {"kind":"edge","id":"edge.fast_verify","from":"dev","on":"fast_verify","to":"checked","gates":[]}
 {"kind":"edge","id":"edge.pre_commit","from":"dev","on":"pre_commit","to":"verified","gates":["x01.dag","x02.no_node_builtins","x05.lf_and_types","x07.cache_clean","x09.code_health"]}

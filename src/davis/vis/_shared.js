@@ -25,6 +25,17 @@ const DAVIS_CORE_CSS = `
     :scope[data-davis~="graph"] {
       touch-action: none;
       overscroll-behavior: contain;
+      background: var(--vis-bg, light-dark(#ffffff, #0b0f19));
+      color: var(--vis-fg, light-dark(#111827, #f3f4f6));
+    }
+    :scope[data-davis~="graph"][data-selectable="false"] {
+      user-select: none;
+    }
+    :scope[data-davis~="graph"][data-selectable="false"] :is(input, textarea, select) {
+      user-select: text;
+    }
+    [data-davis="layer labels"] {
+      pointer-events: none;
     }
     [data-davis~="layer"] {
       position: absolute;
@@ -37,13 +48,15 @@ const DAVIS_CORE_CSS = `
       position: absolute;
       inset: 0 auto auto 0;
       will-change: transform;
+      background: var(--vis-surface, light-dark(#f1f5f9, #1e293b));
+      color: var(--vis-fg, light-dark(#111827, #f3f4f6));
     }
     [data-davis~="crosshair"] {
       position: absolute;
       inset: 0 auto 0 0;
       width: 1px;
       pointer-events: none;
-      background: var(--davis-scrub, #fbbf24);
+      background: var(--vis-scrub, light-dark(#d97706, #fbbf24));
       will-change: transform;
     }
     [data-davis~="tooltip"] {
@@ -57,15 +70,15 @@ const DAVIS_CORE_CSS = `
       width: 100%;
       height: 100%;
     }
-    :scope[data-lod="canvas"] :is([data-davis="layer edges"], [data-davis="layer nodes"]),
+    :scope[data-lod="canvas"] :is([data-davis="layer edges"], [data-davis="layer nodes"], [data-davis="layer labels"]),
     :scope[data-lod="dom"] [data-davis="layer lod"] {
       display: none;
     }
     [data-davis~="node"][data-selected="true"] {
-      outline: 1.5px solid var(--davis-accent, #38bdf8);
+      outline: 1.5px solid var(--vis-accent, light-dark(#2563eb, #60a5fa));
     }
     [data-davis~="node"][data-active="true"] {
-      outline: 2px solid var(--davis-accent, #38bdf8);
+      outline: 2px solid var(--vis-accent, light-dark(#2563eb, #60a5fa));
       outline-offset: 2px;
     }
     [data-davis="sr-only"] {
@@ -77,18 +90,21 @@ const DAVIS_CORE_CSS = `
       white-space: nowrap;
       pointer-events: none;
     }
+    [data-davis="edge"] {
+      color: var(--vis-axis, light-dark(#9ca3af, #6b7280));
+    }
     [data-davis="edge-arrow"] {
-      fill: var(--davis-edge, #64748b);
+      fill: currentColor;
     }
     [data-davis="edge-halo"] {
       fill: none;
-      stroke: var(--davis-bg, #0b0f17);
+      stroke: var(--vis-bg, light-dark(#ffffff, #0b0f19));
       stroke-width: 4.5;
       stroke-linecap: round;
     }
     [data-davis="edge-line"] {
       fill: none;
-      stroke: var(--davis-edge, #64748b);
+      stroke: currentColor;
       stroke-width: 1.5;
     }
     [data-davis="edge-line"][data-back="true"] {
@@ -97,12 +113,16 @@ const DAVIS_CORE_CSS = `
     [data-davis="edge-label"] {
       text-anchor: middle;
       font-size: 11px;
-      fill: var(--davis-ink, #cbd5e1);
-      stroke: var(--davis-bg, #0b0f17);
-      stroke-width: 3px;
+      fill: var(--vis-fg, light-dark(#111827, #f3f4f6));
+      stroke: var(--vis-bg, light-dark(#ffffff, #0b0f19));
+      stroke-width: 6px;
+      stroke-linejoin: round;
       paint-order: stroke;
     }
-    [data-davis="layer edges"] g[data-dim="true"] {
+    [data-davis="edge-label"][data-dim="true"] {
+      opacity: 0.18;
+    }
+    [data-davis="edge"][data-dim="true"] {
       opacity: 0.18;
     }
   }

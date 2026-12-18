@@ -1,0 +1,89 @@
+@scope ([data-demo="lmn-gesture"]) {
+  .gesture-pad {
+    position: relative;
+    height: 280px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--code-bg);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  .gesture-pad:active {
+    cursor: grabbing;
+  }
+
+  .gesture-pad:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
+  .gesture-bounds {
+    position: absolute;
+    inset: 14px;
+    border: 1.5px dashed var(--accent);
+    border-radius: 7px;
+    background: var(--accent-soft);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  .stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+  }
+
+  .stage-grid {
+    position: absolute;
+    left: -180px;
+    top: -120px;
+    width: 360px;
+    height: 240px;
+    background-image:
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--accent) 16%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--accent) 16%, transparent) 1px,
+        transparent 1px
+      );
+    background-size: 32px 32px;
+    border: 1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
+    border-radius: 8px;
+    pointer-events: none;
+  }
+
+  .reticle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 56px;
+    height: 36px;
+    margin-left: -28px;
+    margin-top: -18px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    border: 2px solid var(--accent);
+    pointer-events: none;
+  }
+
+  .reticle::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    width: 12px;
+    height: 3px;
+    margin-left: -6px;
+    border-radius: 2px;
+    background: var(--warn);
+  }
+}

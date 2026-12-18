@@ -28,24 +28,39 @@ export async function scope(optsOrFn, maybeFn) {
     return undefined;
   }
 
-  const hasOpts = typeof optsOrFn === "object" && optsOrFn !== null;
+  const hasOpts = typeof optsOrFn === "object" && optsOrFn !== null && !Array.isArray(optsOrFn);
+  if (!hasOpts && typeof optsOrFn !== "function") {
+    throw new TypeError("op(options, fn): expected options object or task function");
+  }
   /** @type {import("./op.d.ts").OpOptions<any>} */
   const opts = hasOpts ? optsOrFn : {};
   const fn = hasOpts ? maybeFn : optsOrFn;
+  if (fn !== undefined && typeof fn !== "function") {
+    throw new TypeError("op(options, fn): fn must be a function");
+  }
+  if (opts.key !== undefined && (typeof opts.key !== "string" || opts.key.length === 0)) {
+    throw new TypeError("op({ key }): key must be a non-empty string");
+  }
+  if (
+    opts.timeout !== undefined &&
+    (typeof opts.timeout !== "number" || !Number.isFinite(opts.timeout) || opts.timeout < 0)
+  ) {
+    throw new RangeError("op({ timeout }): timeout must be a non-negative finite number");
+  }
 
-  const laneKey = typeof opts.key === "string" && opts.key.length > 0 ? opts.key : null;
-  const autoAbort = laneKey !== null && (opts.abort !== false || typeof fn !== "function");
+  const laneKey = opts.key ?? null;
+  const autoAbort = laneKey !== null && (opts.abort !== false || fn === undefined);
 
   if (autoAbort && laneKey !== null) {
     abortLane(laneKey);
   }
 
-  if (typeof fn !== "function" || opts.signal?.aborted) {
+  if (fn === undefined || opts.signal?.aborted) {
     return undefined;
   }
 
   const controller = new AbortController();
-  const hasTimeout = typeof opts.timeout === "number" && opts.timeout >= 0;
+  const hasTimeout = opts.timeout !== undefined;
   const signal =
     opts.signal || hasTimeout
       ? AbortSignal.any([

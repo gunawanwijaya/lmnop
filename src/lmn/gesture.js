@@ -11,12 +11,29 @@ const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Da
  * @returns {() => void}
  */
 export function gesture(el, handlers, opts = {}) {
+  if (!el || typeof el.addEventListener !== "function") {
+    throw new TypeError("gesture(el): el must be an EventTarget Element");
+  }
+  const pinchMode = opts.pinchMode ?? "all";
+  if (pinchMode !== "all" && pinchMode !== "zoom" && pinchMode !== "rotate") {
+    throw new TypeError(`gesture({ pinchMode }): invalid mode "${String(pinchMode)}"`);
+  }
+  const hasZoomBounds = opts.zoomBounds != null;
+  const rawMin = opts.zoomBounds?.min ?? 0;
+  const maxZoom = opts.zoomBounds?.max ?? Infinity;
+  if (hasZoomBounds && !(rawMin >= 0 && rawMin < Infinity && maxZoom > 0 && rawMin <= maxZoom)) {
+    throw new RangeError("gesture({ zoomBounds }): expected finite 0 <= min <= max and max > 0");
+  }
+  const minZoom = Math.max(1e-6, rawMin);
   if (opts.signal?.aborted) return () => {};
   const ctrl = new AbortController();
   const sig = opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal;
 
   let width = el.clientWidth || 520;
   let height = el.clientHeight || 210;
+  let rectLeft = 0;
+  let rectTop = 0;
+  let rectDirty = true;
 
   /** @type {ResizeObserver | null} */
   let ro = null;
@@ -24,6 +41,7 @@ export function gesture(el, handlers, opts = {}) {
     ro = new ResizeObserver((entries) => {
       const cr = entries[0]?.contentRect;
       if (!cr) return;
+      rectDirty = true;
       if (cr.width > 0) width = cr.width;
       if (cr.height > 0) height = cr.height;
     });
@@ -36,13 +54,9 @@ export function gesture(el, handlers, opts = {}) {
   const boundsCfg = opts.bounds;
   const inset = typeof boundsCfg?.inset === "number" && boundsCfg.inset >= 0 ? boundsCfg.inset : 0;
   const followMode = boundsCfg?.follow === "pointer" ? "pointer" : "pan";
-  const pinchMode = opts.pinchMode ?? "all";
   const allowZoom = pinchMode === "all" || pinchMode === "zoom";
   const allowRotate = pinchMode === "all" || pinchMode === "rotate";
   const allowPinchPan = pinchMode === "all";
-  const hasZoomBounds = opts.zoomBounds != null;
-  const minZoom = typeof opts.zoomBounds?.min === "number" ? opts.zoomBounds.min : 0;
-  const maxZoom = typeof opts.zoomBounds?.max === "number" ? opts.zoomBounds.max : Infinity;
   let panX = 0;
   let panY = 0;
   let zoomScale = 1;
@@ -68,21 +82,22 @@ export function gesture(el, handlers, opts = {}) {
 
   const flushGestures = () => {
     flushScheduled = false;
+    rectDirty = true;
     if (sig.aborted) return;
-    if (pendingZoom && handlers.onZoom) {
+    if (pendingZoom) {
       const z = pendingZoom;
       pendingZoom = null;
-      handlers.onZoom(z);
+      handlers.onZoom?.(z);
     }
     if (pendingPan) {
       const p = pendingPan;
       pendingPan = null;
       if (handlers.onPan && (p.dx !== 0 || p.dy !== 0)) handlers.onPan(p);
     }
-    if (pendingMove && handlers.onMove) {
+    if (pendingMove) {
       const m = pendingMove;
       pendingMove = null;
-      handlers.onMove(m);
+      /** @type {(pt: import("./gesture.d.ts").GesturePoint) => void} */ (handlers.onMove)(m);
     }
   };
 
@@ -140,7 +155,7 @@ export function gesture(el, handlers, opts = {}) {
     if (allowZoom && factor !== 1 && factor > 0) {
       if (hasZoomBounds) {
         const nextScale = Math.max(minZoom, Math.min(maxZoom, zoomScale / factor));
-        appliedFactor = nextScale > 0 ? zoomScale / nextScale : 1;
+        appliedFactor = zoomScale / nextScale;
         zoomScale = nextScale;
       } else {
         appliedFactor = factor;
@@ -167,8 +182,11 @@ export function gesture(el, handlers, opts = {}) {
   };
 
   const refreshBounds = () => {
+    rectDirty = false;
     if (typeof el.getBoundingClientRect !== "function") return;
     const r = el.getBoundingClientRect();
+    rectLeft = r.left;
+    rectTop = r.top;
     if (r.width > 0) width = r.width;
     if (r.height > 0) height = r.height;
   };
@@ -221,14 +239,14 @@ export function gesture(el, handlers, opts = {}) {
     "pointermove",
     (ev) => {
       if (sig.aborted) return;
-      const rect =
-        typeof el.getBoundingClientRect === "function"
-          ? el.getBoundingClientRect()
-          : { left: 0, top: 0 };
-      const localX = ev.clientX - rect.left;
-      const localY = ev.clientY - rect.top;
-
-      if (pointers.size > 0 && !pointers.has(ev.pointerId)) return;
+      if (pointers.size > 0) {
+        if (!pointers.has(ev.pointerId)) return;
+      } else if (!handlers.onMove && followMode !== "pointer") {
+        return;
+      }
+      if (rectDirty) refreshBounds();
+      const localX = ev.clientX - rectLeft;
+      const localY = ev.clientY - rectTop;
       if (opts.stopPropagation && pointers.has(ev.pointerId)) ev.stopPropagation();
       if (pointers.has(ev.pointerId)) {
         pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -239,8 +257,8 @@ export function gesture(el, handlers, opts = {}) {
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         const clientMidX = (pts[0].x + pts[1].x) * 0.5;
         const clientMidY = (pts[0].y + pts[1].y) * 0.5;
-        const midX = clientMidX - rect.left;
-        const midY = clientMidY - rect.top;
+        const midX = clientMidX - rectLeft;
+        const midY = clientMidY - rectTop;
         const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
         if (lastPinchDist > 4 && dist > 4) {
           let da = angle - lastPinchAngle;
@@ -291,15 +309,17 @@ export function gesture(el, handlers, opts = {}) {
           queuePan(pdx, pdy, ev.pointerId, "pan");
         }
       }
-      pendingMove = {
-        clientX: ev.clientX,
-        clientY: ev.clientY,
-        localX,
-        localY,
-        width,
-        height,
-      };
-      scheduleFlush();
+      if (handlers.onMove) {
+        pendingMove = {
+          clientX: ev.clientX,
+          clientY: ev.clientY,
+          localX,
+          localY,
+          width,
+          height,
+        };
+      }
+      if (pendingMove || pendingPan) scheduleFlush();
     },
     { signal: sig },
   );
@@ -318,6 +338,7 @@ export function gesture(el, handlers, opts = {}) {
 
   const onPointerEnd = (/** @type {PointerEvent} */ ev) => {
     if (!pointers.has(ev.pointerId)) return;
+    rectDirty = true;
     pointers.delete(ev.pointerId);
     if (pointers.size < 2) lastPinchDist = 0;
     if (primaryDrag?.pointerId === ev.pointerId) {
@@ -347,6 +368,7 @@ export function gesture(el, handlers, opts = {}) {
   el.addEventListener(
     "pointerleave",
     () => {
+      rectDirty = true;
       pendingMove = null;
       pendingPan = null;
       pendingZoom = null;
@@ -372,12 +394,9 @@ export function gesture(el, handlers, opts = {}) {
     (ev) => {
       if (opts.stopPropagation) ev.stopPropagation();
       if (sig.aborted) return;
-      const rect =
-        typeof el.getBoundingClientRect === "function"
-          ? el.getBoundingClientRect()
-          : { left: 0, top: 0 };
-      const localX = ev.clientX - rect.left;
-      const localY = ev.clientY - rect.top;
+      if (rectDirty) refreshBounds();
+      const localX = ev.clientX - rectLeft;
+      const localY = ev.clientY - rectTop;
       const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? Math.max(100, height) : 1;
       const wx = ev.deltaX * unit;
       const wy = ev.deltaY * unit;

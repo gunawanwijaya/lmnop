@@ -145,7 +145,102 @@ export function syncMapCamera(visual, map, opts = {}) {
   return stop;
 }
 
-export default { normalizeGeoStream, formatTileUrl, syncMapCamera };
+const DEG = Math.PI / 180;
+const RAD = 180 / Math.PI;
+const EARTH_KM = 6371.0088;
+
+/**
+ * Compute great-circle surface distance in kilometers between two [lon, lat] points.
+ * @param {readonly [number, number]} from
+ * @param {readonly [number, number]} to
+ * @returns {number}
+ */
+export function greatCircleDistanceKm(from, to) {
+  const lat1 = from[1] * DEG;
+  const lat2 = to[1] * DEG;
+  const dLat = (to[1] - from[1]) * DEG;
+  const dLon = (to[0] - from[0]) * DEG;
+  const a = Math.sin(dLat * 0.5) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon * 0.5) ** 2;
+  return EARTH_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+/**
+ * Interpolate a great-circle geodesic arc between two [lon, lat] waypoints via spherical slerp.
+ * @param {readonly [number, number]} from
+ * @param {readonly [number, number]} to
+ * @param {number} [steps]
+ * @returns {Array<[number, number]>}
+ */
+export function greatCircleArc(from, to, steps = 48) {
+  const n = Math.max(2, Math.trunc(steps));
+  const [lon1, lat1] = [from[0] * DEG, from[1] * DEG];
+  const [lon2, lat2] = [to[0] * DEG, to[1] * DEG];
+  const [c1, c2] = [Math.cos(lat1), Math.cos(lat2)];
+  const [x1, y1, z1] = [c1 * Math.cos(lon1), c1 * Math.sin(lon1), Math.sin(lat1)];
+  const [x2, y2, z2] = [c2 * Math.cos(lon2), c2 * Math.sin(lon2), Math.sin(lat2)];
+  const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+  const omega = Math.acos(dot);
+  const sinO = Math.sin(omega);
+
+  if (omega < 1e-7) {
+    return [
+      [from[0], from[1]],
+      [to[0], to[1]],
+    ];
+  }
+
+  /** @type {Array<[number, number]>} */
+  const pts = [];
+  for (let i = 0; i <= n; i += 1) {
+    const f = i / n;
+    let x;
+    let y;
+    let z;
+    if (sinO < 1e-7) {
+      x = x1 + (x2 - x1) * f;
+      y = y1 + (y2 - y1) * f;
+      z = z1 + (z2 - z1) * f;
+    } else {
+      const a = Math.sin((1 - f) * omega) / sinO;
+      const b = Math.sin(f * omega) / sinO;
+      x = a * x1 + b * x2;
+      y = a * y1 + b * y2;
+      z = a * z1 + b * z2;
+    }
+    const lat = Math.atan2(z, Math.hypot(x, y)) * RAD;
+    const lon = Math.atan2(y, x) * RAD;
+    pts.push([lon, lat]);
+  }
+  return pts;
+}
+
+/**
+ * Stitch multi-leg great-circle geodesic arcs across an ordered list of [lon, lat] waypoints.
+ * @param {ReadonlyArray<readonly [number, number]>} waypoints
+ * @param {number} [stepsPerLeg]
+ * @returns {Array<[number, number]>}
+ */
+export function greatCircleRoute(waypoints, stepsPerLeg = 48) {
+  if (waypoints.length === 0) return [];
+  if (waypoints.length === 1) return [[waypoints[0][0], waypoints[0][1]]];
+  /** @type {Array<[number, number]>} */
+  const out = [];
+  for (let i = 0; i < waypoints.length - 1; i += 1) {
+    const leg = greatCircleArc(waypoints[i], waypoints[i + 1], stepsPerLeg);
+    for (let j = i === 0 ? 0 : 1; j < leg.length; j += 1) out.push(leg[j]);
+  }
+  return out;
+}
+
+export default {
+  normalizeGeoStream,
+  formatTileUrl,
+  syncMapCamera,
+  createTileUnderlay,
+  greatCircleArc,
+  greatCircleRoute,
+  greatCircleDistanceKm,
+};
 
 /**
  * Create a zero-dependency Web Mercator slippy-tile basemap underlay for `vis.geo(..., { underlay })`.
@@ -288,10 +383,12 @@ export function createTileUnderlay(options = {}) {
     ctx.globalAlpha = prevAlpha;
 
     if (attribution) {
+      ctx.save();
       ctx.font = "9px ui-monospace, system-ui, sans-serif";
       ctx.textAlign = "right";
       ctx.fillStyle = "rgba(148, 163, 184, 0.72)";
       ctx.fillText(attribution, view.width - view.pad - 4, view.height - view.pad - 4);
+      ctx.restore();
     }
   };
 }

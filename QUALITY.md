@@ -4,15 +4,15 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 
 ## 1. Quality Gates
 
-| Gate                  | Command                 | Enforcement                                                                                           |
-| :-------------------- | :---------------------- | :---------------------------------------------------------------------------------------------------- |
-| Lint & Format         | `npm run lint`          | Biome zero-warning check across workspace + LF-only line endings (`X05`)                              |
-| Typecheck             | `npm run typecheck`     | Single-config `tsc -p tsconfig.json` (TS 7 strict `// @ts-check` + 1:1 `.d.ts` contracts)             |
-| Node V8 Coverage      | `npm run test:cov`      | **`100%` lines, `100%` functions, `>= 95%` branches** across all `8` Node modules (`X04`)             |
-| Browser CDP Coverage  | `tests/*-unit.test.mjs` | **`100%` lines, `100%` functions, `>= 93%` aggregate branches** (`>= 90%..97%` per-file gates, `X04`) |
-| Bundle Size Budgets   | `npm run size`          | Brotli Q11 ceilings + external `.map` + `SHA256SUMS.txt` + multi-runtime smoke verify (`X03`)         |
-| Workflow SHA Pinning  | `npm run actions:check` | All external GitHub Actions pinned to 40-char commit SHAs matching latest stable SemVer (`X06`)       |
-| Repo & Doc Invariants | `npm run verify`        | Zero-dep two-layer DAG (`X01`/`X02`), cache isolation (`X07`), and 30-marker living docs (`X08`)      |
+| Gate                  | Command                 | Enforcement                                                                                            |
+| :-------------------- | :---------------------- | :----------------------------------------------------------------------------------------------------- |
+| Lint & Format         | `npm run lint`          | Biome zero-warning check across workspace + LF-only line endings (`X05`)                               |
+| Typecheck             | `npm run typecheck`     | 3-config `tsc` (`tsconfig.json`, `tsconfig.headless.json`, `tsconfig.js.json` + 1:1 `.d.ts` contracts) |
+| Node V8 Coverage      | `npm run test:cov`      | **`100%` lines, `100%` functions, `>= 95%` branches** across all `12` Node modules (`X04`)             |
+| Browser CDP Coverage  | `tests/*-unit.test.mjs` | **`100%` lines, `100%` functions, `>= 93%` aggregate branches** (`>= 90%..97%` per-file gates, `X04`)  |
+| Bundle Size Budgets   | `npm run size`          | Brotli Q11 ceilings + external `.map` + `SHA256SUMS.txt` + multi-runtime smoke verify (`X03`)          |
+| Workflow SHA Pinning  | `npm run actions:check` | All external GitHub Actions pinned to 40-char commit SHAs matching latest stable SemVer (`X06`)        |
+| Repo & Doc Invariants | `npm run verify`        | Zero-dep two-layer DAG (`X01`/`X02`), cache isolation (`X07`), and 30-marker living docs (`X08`)       |
 
 ## 2. Node V8 Coverage
 
@@ -21,17 +21,17 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | :----------------- | ----------: | ---------: | ----------: | :-------------- |
 | `shared.js`        |     100.00% |    100.00% |     100.00% | —               |
 | `col.js`           |     100.00% |     97.44% |     100.00% | —               |
-| `da.js`            |     100.00% |     97.30% |     100.00% | —               |
+| `da.js`            |     100.00% |     97.67% |     100.00% | —               |
 | `expr.js`          |     100.00% |     95.59% |     100.00% | —               |
 | `ops.js`           |     100.00% |     95.38% |     100.00% | —               |
-| `topology.js`      |     100.00% |     97.40% |     100.00% | —               |
-| `ar.js`            |     100.00% |     96.47% |     100.00% | —               |
+| `topology.js`      |     100.00% |     97.91% |     100.00% | —               |
+| `ar.js`            |     100.00% |     96.69% |     100.00% | —               |
 | `ssr.js`           |     100.00% |     96.75% |     100.00% | —               |
 | `shared.js`        |     100.00% |    100.00% |     100.00% | —               |
 | `op.js`            |     100.00% |    100.00% |     100.00% | —               |
 | `scope.js`         |     100.00% |    100.00% |     100.00% | —               |
 | `signal.js`        |     100.00% |     96.97% |     100.00% | —               |
-| **all node files** | **100.00%** | **96.62%** | **100.00%** | —               |
+| **all node files** | **100.00%** | **96.78%** | **100.00%** | —               |
 <!-- /unit-cover-node.md -->
 
 ## 3. Browser V8 Coverage (CDP)
@@ -44,24 +44,24 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `src/davis/vis/candle.js` |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/cursor.js` |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/geo.js`    |     100.00% |     98.85% |     100.00% | —               |
-| `src/davis/vis/gov.js`    |     100.00% |     90.57% |     100.00% | —               |
-| `src/davis/vis/graph.js`  |     100.00% |     95.28% |     100.00% | —               |
+| `src/davis/vis/gov.js`    |     100.00% |     95.00% |     100.00% | —               |
+| `src/davis/vis/graph.js`  |     100.00% |     95.09% |     100.00% | —               |
 | `src/davis/vis/line.js`   |     100.00% |     96.55% |     100.00% | —               |
-| `src/davis/vis/part.js`   |     100.00% |     97.20% |     100.00% | —               |
+| `src/davis/vis/part.js`   |     100.00% |     97.18% |     100.00% | —               |
 | `src/davis/vis/spark.js`  |     100.00% |    100.00% |     100.00% | —               |
 | `src/davis/vis/store.js`  |     100.00% |     95.40% |     100.00% | —               |
-| `src/davis/vis/vis.js`    |     100.00% |     98.88% |     100.00% | —               |
+| `src/davis/vis/vis.js`    |     100.00% |     98.95% |     100.00% | —               |
 | `src/davis/vis/xy.js`     |     100.00% |     93.87% |     100.00% | —               |
 | `src/layar/lay/lay.js`    |     100.00% |    100.00% |     100.00% | —               |
 | `src/layar/lay/pane.js`   |     100.00% |    100.00% |     100.00% | —               |
 | `src/layar/lay/split.js`  |     100.00% |     93.33% |     100.00% | —               |
-| `src/layar/lay/stage.js`  |     100.00% |     97.24% |     100.00% | —               |
+| `src/layar/lay/stage.js`  |     100.00% |     96.67% |     100.00% | —               |
 | `src/lmn/dom.js`          |     100.00% |     94.80% |     100.00% | —               |
-| `src/lmn/gesture.js`      |     100.00% |     96.32% |     100.00% | —               |
+| `src/lmn/gesture.js`      |     100.00% |     96.59% |     100.00% | —               |
 | `src/lmn/hints.js`        |     100.00% |     96.00% |     100.00% | —               |
 | `src/lmn/lmn.js`          |     100.00% |    100.00% |     100.00% | —               |
-| `src/op/scheduler.js`     |     100.00% |     95.06% |     100.00% | —               |
-| **all cdp files**         | **100.00%** | **95.87%** | **100.00%** | —               |
+| `src/op/scheduler.js`     |     100.00% |     96.84% |     100.00% | —               |
+| **all cdp files**         | **100.00%** | **96.11%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -69,21 +69,21 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- bench-size.md -->
 | Bundle                                       |    Minified |  Gzip (L9) |   Brotli (Q11) |  Source Map |        Budget |
 | :------------------------------------------- | ----------: | ---------: | -------------: | ----------: | ------------: |
-| `lmnop` (`src/lmnop.js`)                     |  `19,202 B` |  `7,579 B` |  **`6,837 B`** |  `97,742 B` |  `<= 8,500 B` |
-| `lmnop/lmn` (`src/lmn/lmn.js`)               |  `13,617 B` |  `5,432 B` |  **`4,866 B`** |  `63,449 B` |  `<= 6,000 B` |
-| `lmnop/op` (`src/op/op.js`)                  |   `5,537 B` |  `2,438 B` |  **`2,248 B`** |  `34,434 B` |  `<= 3,000 B` |
+| `lmnop` (`src/lmnop.js`)                     |  `19,818 B` |  `7,756 B` |  **`6,988 B`** |  `99,171 B` |  `<= 8,500 B` |
+| `lmnop/lmn` (`src/lmn/lmn.js`)               |  `13,768 B` |  `5,490 B` |  **`4,916 B`** |  `63,919 B` |  `<= 6,000 B` |
+| `lmnop/op` (`src/op/op.js`)                  |   `6,000 B` |  `2,576 B` |  **`2,376 B`** |  `35,354 B` |  `<= 3,000 B` |
 | `lmnop/ssr` (`src/lmn/ssr.js`)               |   `8,053 B` |  `3,085 B` |  **`2,792 B`** |  `33,547 B` |  `<= 3,600 B` |
 | `lmnop/lmn/hints` (`src/lmn/hints.js`)       |   `2,887 B` |  `1,361 B` |  **`1,212 B`** |   `9,986 B` |  `<= 1,800 B` |
-| `lmnop/op/scheduler` (`src/op/scheduler.js`) |   `3,310 B` |  `1,482 B` |  **`1,345 B`** |  `14,784 B` |  `<= 1,800 B` |
-| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |   `7,035 B` |  `2,756 B` |  **`2,514 B`** |  `36,689 B` |  `<= 3,200 B` |
-| `lmnop/layar` (`src/layar/layar.js`)         |  `40,422 B` | `14,929 B` | **`13,411 B`** | `186,611 B` | `<= 14,500 B` |
-| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `35,748 B` | `13,189 B` | **`11,835 B`** | `163,311 B` | `<= 14,000 B` |
-| `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,629 B` |  `2,146 B` |  **`1,942 B`** |  `23,370 B` |  `<= 2,600 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `100,333 B` | `34,500 B` | **`30,328 B`** | `432,295 B` | `<= 36,000 B` |
-| `lmnop/davis/da` (`src/davis/da/da.js`)      |  `37,290 B` | `12,841 B` | **`11,570 B`** | `172,206 B` | `<= 14,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,525 B` | `22,825 B` | **`20,087 B`** | `271,412 B` | `<= 24,000 B` |
-| `layar.css` (`src/layar/layar.css`)          |   `7,072 B` |  `1,896 B` |  **`1,661 B`** |  `16,830 B` |  `<= 2,500 B` |
-| `davis.css` (`src/davis/davis.css`)          |   `2,617 B` |  `1,070 B` |    **`906 B`** |   `5,618 B` |  `<= 1,400 B` |
+| `lmnop/op/scheduler` (`src/op/scheduler.js`) |   `3,967 B` |  `1,788 B` |  **`1,610 B`** |  `18,783 B` |  `<= 1,800 B` |
+| `lmnop/lmn/gesture` (`src/lmn/gesture.js`)   |   `7,878 B` |  `3,217 B` |  **`2,931 B`** |  `41,778 B` |  `<= 3,200 B` |
+| `lmnop/layar` (`src/layar/layar.js`)         |  `41,432 B` | `15,276 B` | **`13,731 B`** | `189,451 B` | `<= 14,500 B` |
+| `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `36,456 B` | `13,443 B` | **`12,089 B`** | `165,355 B` | `<= 14,000 B` |
+| `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,930 B` |  `2,266 B` |  **`2,063 B`** |  `24,150 B` |  `<= 2,600 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `101,906 B` | `34,925 B` | **`30,823 B`** | `437,100 B` | `<= 36,000 B` |
+| `lmnop/davis/da` (`src/davis/da/da.js`)      |  `38,443 B` | `13,181 B` | **`11,878 B`** | `175,021 B` | `<= 14,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,943 B` | `22,935 B` | **`20,183 B`** | `273,400 B` | `<= 24,000 B` |
+| `layar.css` (`src/layar/layar.css`)          |   `7,224 B` |  `1,930 B` |  **`1,702 B`** |  `17,219 B` |  `<= 2,500 B` |
+| `davis.css` (`src/davis/davis.css`)          |   `2,681 B` |  `1,090 B` |    **`921 B`** |   `5,731 B` |  `<= 1,400 B` |
 <!-- /bench-size.md -->
 
 ## 5. Benchmarks & Leak Gates
@@ -93,14 +93,14 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 <!-- bench-lmnop-lmn.md -->
 #### Core DOM & Race Storm
 
-| Phase                                 |       Throughput |     Elapsed |  Nodes | Listeners |     Heap | Layouts |
-| :------------------------------------ | ---------------: | ----------: | -----: | --------: | -------: | ------: |
-| 0. Baseline (idle)                    |                — |           — |      7 |         0 | 0.54 MiB |       0 |
-| 1. Burst prepend (25,000 rows)        |  `26,675 rows/s` | `937.21 ms` | 175008 |         0 | 1.65 MiB |       1 |
-| 2. async do(el) stream (100,000 rows) | `671,479 rows/s` | `148.93 ms` |  35008 |         1 | 1.12 MiB |       2 |
-| 3. State + do() click (10,000x10)     |  `583,805 upd/s` | `171.29 ms` |  20007 |     10001 | 6.59 MiB |       1 |
-| 4. Async race storm (2,500 ops)       |   `39,299 ops/s` |  `63.62 ms` |      8 |         3 | 0.83 MiB |       2 |
-| 5. Post-teardown + GC                 |                — |           — |      7 |         0 | 0.82 MiB |       1 |
+| Phase                                 |       Throughput |      Elapsed |  Nodes | Listeners |     Heap | Layouts |
+| :------------------------------------ | ---------------: | -----------: | -----: | --------: | -------: | ------: |
+| 0. Baseline (idle)                    |                — |            — |      7 |         0 | 0.53 MiB |       0 |
+| 1. Burst prepend (25,000 rows)        |  `11,232 rows/s` | `2225.85 ms` | 175008 |         0 | 1.09 MiB |       1 |
+| 2. async do(el) stream (100,000 rows) | `338,409 rows/s` |  `295.50 ms` |  35008 |         1 | 1.11 MiB |       2 |
+| 3. State + do() click (10,000x10)     |  `359,273 upd/s` |  `278.34 ms` |  20007 |     10001 | 7.02 MiB |       1 |
+| 4. Async race storm (2,500 ops)       |   `23,336 ops/s` |  `107.13 ms` |      8 |         3 | 0.97 MiB |       2 |
+| 5. Post-teardown + GC                 |                — |            — |      7 |         0 | 0.95 MiB |       1 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
@@ -108,41 +108,41 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 
 | Operation        |       lmnop |     Vanilla |   Ratio |
 | :--------------- | ----------: | ----------: | ------: |
-| `create1k`       |  `16.03 ms` |  `15.21 ms` | `1.05x` |
-| `replace1k`      |  `17.74 ms` |  `18.54 ms` | `0.96x` |
-| `partialUpdate`  |   `1.98 ms` |   `2.13 ms` | `1.00x` |
-| `selectRow`      |   `0.09 ms` |   `0.04 ms` | `1.00x` |
-| `swapRows`       |   `1.29 ms` |   `1.88 ms` | `0.69x` |
-| `removeRow`      |   `1.00 ms` |   `1.08 ms` | `1.00x` |
-| `append1k`       |  `17.47 ms` |  `16.01 ms` | `1.09x` |
-| `clear`          |   `3.39 ms` |   `3.30 ms` | `1.00x` |
-| `create10k`      | `185.55 ms` | `175.68 ms` | `1.06x` |
-| `Geometric mean` |           — |           — | `0.98x` |
+| `create1k`       |  `28.37 ms` |  `27.63 ms` | `1.03x` |
+| `replace1k`      |  `32.00 ms` |  `28.58 ms` | `1.12x` |
+| `partialUpdate`  |   `3.47 ms` |   `3.06 ms` | `1.14x` |
+| `selectRow`      |   `0.13 ms` |   `0.05 ms` | `1.00x` |
+| `swapRows`       |   `1.93 ms` |   `2.19 ms` | `0.88x` |
+| `removeRow`      |   `1.54 ms` |   `1.81 ms` | `0.85x` |
+| `append1k`       |  `30.28 ms` |  `27.61 ms` | `1.10x` |
+| `clear`          |   `4.95 ms` |   `4.95 ms` | `1.00x` |
+| `create10k`      | `385.35 ms` | `291.22 ms` | `1.32x` |
+| `Geometric mean` |           — |           — | `1.04x` |
 
 #### Keyed List & SSR Hydration
 
 | Workload                         |            lmnop |    Vanilla |   Ratio | Detail                                |
 | :------------------------------- | ---------------: | ---------: | ------: | :------------------------------------ |
-| lmn.list: mount1k                |       `13.84 ms` | `13.79 ms` | `1.00x` | `1,000 keyed rows (DocumentFragment)` |
-| lmn.list: swapEnds (1k)          |        `0.57 ms` |  `0.63 ms` | `0.90x` | `2-node outer swap fast-path`         |
-| lmn.list: reverse1k              |       `12.43 ms` | `15.34 ms` | `0.81x` | `worst-case LIS reorder`              |
-| lmn.list: shuffle1k (seeded)     |       `12.11 ms` | `17.06 ms` | `0.71x` | `LIS minimal insertBefore moves`      |
-| lmn.list: filter20% (1k -> 200)  |        `3.80 ms` |  `4.86 ms` | `0.78x` | `keyed node reuse verified`           |
-| lmn.list: clear                  |        `0.36 ms` |  `0.34 ms` | `1.09x` | `textContent fast-clear`              |
-| ssr -> lmn hydrate (2,000 cards) | `78,416 cards/s` |          — |       — | <code>25.50 ms &#124; Nodes=+0</code> |
+| lmn.list: mount1k                |       `23.01 ms` | `27.38 ms` | `0.84x` | `1,000 keyed rows (DocumentFragment)` |
+| lmn.list: swapEnds (1k)          |        `1.06 ms` |  `0.91 ms` | `1.17x` | `2-node outer swap fast-path`         |
+| lmn.list: reverse1k              |       `23.80 ms` | `27.00 ms` | `0.88x` | `worst-case LIS reorder`              |
+| lmn.list: shuffle1k (seeded)     |       `20.50 ms` | `26.45 ms` | `0.77x` | `LIS minimal insertBefore moves`      |
+| lmn.list: filter20% (1k -> 200)  |        `6.53 ms` |  `6.56 ms` | `0.99x` | `keyed node reuse verified`           |
+| lmn.list: clear                  |        `0.50 ms` |  `0.52 ms` | `0.97x` | `textContent fast-clear`              |
+| ssr -> lmn hydrate (2,000 cards) | `45,234 cards/s` |          — |       — | <code>44.22 ms &#124; Nodes=+0</code> |
 <!-- /bench-lmnop-lmn.md -->
 
 ### Stage (`lay` + `ar`) — CDP
 
 <!-- bench-layar-lay.md -->
-| Phase                        |       Throughput |    Elapsed | Nodes | Listeners |     Heap | Layouts |
-| :--------------------------- | ---------------: | ---------: | ----: | --------: | -------: | ------: |
-| 0. Baseline (idle)           |                — |          — |     6 |         0 | 0.67 MiB |       0 |
-| 1. Mount stage (1,000 panes) | `23,081 panes/s` | `43.32 ms` |  3008 |      2002 | 3.25 MiB |       1 |
-| 2. Scope fan-out (1,000x10)  |  `572,246 upd/s` | `17.47 ms` | 13007 |      2002 | 7.24 MiB |       1 |
-| 3. View morph (1,000 -> 500) | `93,853 panes/s` | `10.66 ms` | 13008 |      2502 | 8.89 MiB |       1 |
-| 4. ar race storm (500 ops)   |   `46,904 ops/s` | `10.66 ms` | 13011 |      4516 | 7.60 MiB |       1 |
-| 5. Post-teardown + GC        |                — |          — |     6 |         0 | 0.98 MiB |       1 |
+| Phase                        |       Throughput |     Elapsed | Nodes | Listeners |     Heap | Layouts |
+| :--------------------------- | ---------------: | ----------: | ----: | --------: | -------: | ------: |
+| 0. Baseline (idle)           |                — |           — |     6 |         0 | 0.72 MiB |       0 |
+| 1. Mount stage (1,000 panes) |  `4,682 panes/s` | `213.56 ms` |  3008 |      3004 | 3.47 MiB |       1 |
+| 2. Scope fan-out (1,000x10)  |  `159,426 upd/s` |  `62.73 ms` | 13007 |      3004 | 7.42 MiB |       1 |
+| 3. View morph (1,000 -> 500) | `29,542 panes/s` |  `33.85 ms` | 13008 |      3504 | 9.22 MiB |       1 |
+| 4. ar race storm (500 ops)   |   `10,036 ops/s` |  `49.82 ms` | 13011 |      5520 | 7.81 MiB |       2 |
+| 5. Post-teardown + GC        |                — |           — |     6 |         0 | 1.08 MiB |       0 |
 
 Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 <!-- /bench-layar-lay.md -->
@@ -150,54 +150,54 @@ Post-GC verdict: `StaleRaceCommits=0 | Nodes=+0 | JSEventListeners=+0`
 ### Node Microbenchmarks (`op`, `ssr`, `ar`)
 
 <!-- bench-lmnop-op.md -->
-| Workload                                         |          Throughput |    Elapsed | Detail                        |
-| :----------------------------------------------- | ------------------: | ---------: | :---------------------------- |
-| 1. Wide fan-out (1->1000 x 50)                   |   `4,970,296 upd/s` | `10.06 ms` | `sink=1275000`                |
-| 2. Diamond coalescing (4->1 x 2000)              |   `826,264 ticks/s` |  `2.42 ms` | `evals=2000/2000, last=20000` |
-| 3. Dynamic branch switch (5000 ticks)            | `1,430,815 ticks/s` |  `3.49 ms` | `last=5000`                   |
-| 4. Scope create/bind/abort (5000)                |     `209,073 ops/s` | `23.92 ms` | `heapDelta=15.24 MiB`         |
-| 5. Keyed race storm (5000 ops, 4 lanes)          |     `283,407 ops/s` | `17.64 ms` | `stale=0`                     |
-| 6. Derived memo skip (1000 x 100)                |   `4,846,932 chk/s` | `20.63 ms` | `applies=199/199`             |
-| 7. Standalone state/bind/dispose (10000)         |   `2,576,055 ops/s` |  `3.88 ms` | `heapDelta=-8.83 MiB`         |
-| 8. op.computed deep chain (100-deep x 1000)      |    `51,925 ticks/s` | `19.26 ms` | `last=1100`                   |
-| 9. op.computed diamond cutoff (4->1->100 x 1000) |    `50,575 ticks/s` | `19.77 ms` | `applies=4000`                |
+| Workload                                         |        Throughput |     Elapsed | Detail                        |
+| :----------------------------------------------- | ----------------: | ----------: | :---------------------------- |
+| 1. Wide fan-out (1->1000 x 50)                   |   `427,480 upd/s` | `116.96 ms` | `sink=1275000`                |
+| 2. Diamond coalescing (4->1 x 2000)              |  `42,528 ticks/s` |  `47.03 ms` | `evals=2000/2000, last=20000` |
+| 3. Dynamic branch switch (5000 ticks)            |  `81,628 ticks/s` |  `61.25 ms` | `last=5000`                   |
+| 4. Scope create/bind/abort (5000)                |    `14,104 ops/s` | `354.50 ms` | `heapDelta=-1.97 MiB`         |
+| 5. Keyed race storm (5000 ops, 4 lanes)          |    `85,230 ops/s` |  `58.66 ms` | `stale=0`                     |
+| 6. Derived memo skip (1000 x 100)                | `1,547,359 chk/s` |  `64.63 ms` | `applies=199/199`             |
+| 7. Standalone state/bind/dispose (10000)         |   `819,183 ops/s` |  `12.21 ms` | `heapDelta=4.85 MiB`          |
+| 8. op.computed deep chain (100-deep x 1000)      |  `15,678 ticks/s` |  `63.78 ms` | `last=1100`                   |
+| 9. op.computed diamond cutoff (4->1->100 x 1000) |  `19,570 ticks/s` |  `51.10 ms` | `applies=4000`                |
 <!-- /bench-lmnop-op.md -->
 
 <!-- bench-lmnop-ssr.md -->
-| Workload                                     |          Throughput |    Elapsed | Detail                      |
-| :------------------------------------------- | ------------------: | ---------: | :-------------------------- |
-| 1. Template table render (1000 rows x 10)    |  `1,240,715 rows/s` |  `8.06 ms` | `bytes=135,703`             |
-| 2. Clean text tree (10,000 nodes)            | `2,467,300 nodes/s` |  `4.05 ms` | `bytes=648,899`             |
-| 3. XSS-escaped tree (10,000 nodes)           |   `795,060 nodes/s` | `12.58 ms` | `bytes=1,238,899`           |
-| 4. Async op + ssr track() (2,000 reqs)       |     `283,616 req/s` |  `7.05 ms` | `bytes=105`                 |
-| 5. ssr.stream() progressive TTFB (1000 rows) |  `1,037,211 rows/s` |  `0.96 ms` | `ttfb=0.00ms, bytes=67,810` |
+| Workload                                     |        Throughput |    Elapsed | Detail                      |
+| :------------------------------------------- | ----------------: | ---------: | :-------------------------- |
+| 1. Template table render (1000 rows x 10)    |  `473,447 rows/s` | `21.12 ms` | `bytes=135,703`             |
+| 2. Clean text tree (10,000 nodes)            | `648,372 nodes/s` | `15.42 ms` | `bytes=648,899`             |
+| 3. XSS-escaped tree (10,000 nodes)           | `211,803 nodes/s` | `47.21 ms` | `bytes=1,238,899`           |
+| 4. Async op + ssr track() (2,000 reqs)       |    `53,502 req/s` | `37.38 ms` | `bytes=105`                 |
+| 5. ssr.stream() progressive TTFB (1000 rows) |  `238,122 rows/s` |  `4.20 ms` | `ttfb=0.02ms, bytes=67,810` |
 <!-- /bench-lmnop-ssr.md -->
 
 <!-- bench-layar-ar.md -->
-| Workload                                       |         Throughput |    Elapsed | Detail               |
-| :--------------------------------------------- | -----------------: | ---------: | :------------------- |
-| 1. Cold hydrate + commit (1,000 panes)         |   `59,494 panes/s` | `16.81 ms` | `last=999`           |
-| 2. Pool-shaped refresh (500 panes, limit=16)   |   `69,559 beats/s` |  `7.19 ms` | `peakInflight=16/16` |
-| 3. AsyncIterable stream (2,500 chunks)         | `923,554 chunks/s` |  `2.71 ms` | `final=2500`         |
-| 4. url extension parse & coerce (2,000 cycles) |     `75,207 ops/s` | `26.59 ms` | `limit=50`           |
+| Workload                                       |         Throughput |     Elapsed | Detail               |
+| :--------------------------------------------- | -----------------: | ----------: | :------------------- |
+| 1. Cold hydrate + commit (1,000 panes)         |    `3,832 panes/s` | `260.99 ms` | `last=999`           |
+| 2. Pool-shaped refresh (500 panes, limit=16)   |   `10,317 beats/s` |  `48.46 ms` | `peakInflight=16/16` |
+| 3. AsyncIterable stream (2,500 chunks)         | `281,507 chunks/s` |   `8.88 ms` | `final=2500`         |
+| 4. url extension parse & coerce (2,000 cycles) |     `24,587 ops/s` |  `81.34 ms` | `limit=50`           |
 <!-- /bench-layar-ar.md -->
 
 ### Davis (`da` + `vis`) — Stress & Leak Gates
 
 <!-- bench-davis-vis.md -->
-| Gate                                  | Status | Detail                                       |
-| :------------------------------------ | :----- | :------------------------------------------- |
-| 1. CDP 60x16 Compaction Teardown Race | PASS   | 720ms \| compactions=876 \| leaked=0         |
-| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 1754ms \| peak=9,369,138/10M \| tiers=12/6   |
-| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 534ms \| listeners=+0 \| heapDelta=0.06 MiB  |
-| 4. CDP Sliding Idle + Frame P95       | PASS   | 954ms \| idleRetained=300->300 \| p95=6.91ms |
+| Gate                                  | Status | Detail                                        |
+| :------------------------------------ | :----- | :-------------------------------------------- |
+| 1. CDP 60x16 Compaction Teardown Race | PASS   | 2538ms \| compactions=876 \| leaked=0         |
+| 2. CDP 14.04M -> 10M Global Cap       | PASS   | 5089ms \| peak=9,369,138/10M \| tiers=12/6    |
+| 3. CDP 50x Churn Post-GC Leak Gate    | PASS   | 928ms \| listeners=+0 \| heapDelta=0.12 MiB   |
+| 4. CDP Sliding Idle + Frame P95       | PASS   | 1153ms \| idleRetained=300->300 \| p95=4.34ms |
 <!-- /bench-davis-vis.md -->
 
 <!-- bench-davis-da.md -->
 | Gate                               | Status | Detail                                          |
 | :--------------------------------- | :----- | :---------------------------------------------- |
-| 1. Node 500k fixed:4 + Slab Stream | PASS   | 382ms \| sum=5000000.0000 \| heapDelta=2.58 MiB |
-| 2. Node Backpressure + 100x Abort  | PASS   | 37ms \| stalls=4 \| leaked=0                    |
+| 1. Node 500k fixed:4 + Slab Stream | PASS   | 816ms \| sum=5000000.0000 \| heapDelta=3.32 MiB |
+| 2. Node Backpressure + 100x Abort  | PASS   | 62ms \| stalls=4 \| leaked=0                    |
 <!-- /bench-davis-da.md -->
 
 ## 6. Test & Audit Matrix (Positive / Negative / Edge Cases)

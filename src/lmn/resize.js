@@ -40,6 +40,9 @@ function ensureRo() {
  * @returns {() => void}
  */
 export function resize(el, onResize, opts = {}) {
+  if (!el || typeof el !== "object" || el.nodeType !== 1 || typeof onResize !== "function") {
+    throw new TypeError("resize(el, onResize): expected DOM Element and callback");
+  }
   if (opts.signal?.aborted) return () => {};
   const prev = watched.get(el);
   if (prev) prev.stop();

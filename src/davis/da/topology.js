@@ -8,6 +8,11 @@
  * @returns {import("./topology.d.ts").TopologyLayout}
  */
 export function topology(input, opts = {}) {
+  if (opts.direction !== undefined && opts.direction !== "LR" && opts.direction !== "TB") {
+    throw new TypeError(
+      `topology({ direction }): expected "LR" or "TB", got "${String(opts.direction)}"`,
+    );
+  }
   const dir = opts.direction === "TB" ? "TB" : "LR";
   const defW = typeof opts.nodeWidth === "number" && opts.nodeWidth > 0 ? opts.nodeWidth : 160;
   const defH = typeof opts.nodeHeight === "number" && opts.nodeHeight > 0 ? opts.nodeHeight : 56;
@@ -17,7 +22,7 @@ export function topology(input, opts = {}) {
   const rawNodes = input?.nodes ?? [];
   const rawEdges = input?.edges ?? [];
 
-  /** @type {Map<string, { id: string, width: number, height: number, label?: string, dummy?: boolean }>} */
+  /** @type {Map<string, { id: string, width: number, height: number, label?: string, class?: string, attrs?: Readonly<Record<string, string | number | boolean | null>>, dummy?: boolean }>} */
   const nodeMap = new Map();
   for (let i = 0; i < rawNodes.length; i += 1) {
     const n = rawNodes[i];
@@ -27,6 +32,8 @@ export function topology(input, opts = {}) {
       width: typeof n.width === "number" && n.width > 0 ? n.width : defW,
       height: typeof n.height === "number" && n.height > 0 ? n.height : defH,
       ...(typeof n.label === "string" ? { label: n.label } : {}),
+      ...(typeof n.class === "string" ? { class: n.class } : {}),
+      ...(n.attrs ? { attrs: n.attrs } : {}),
     });
   }
 
@@ -34,8 +41,10 @@ export function topology(input, opts = {}) {
   const adj = new Map();
   for (const id of nodeMap.keys()) adj.set(id, []);
 
-  /** @type {Array<{ id: string, from: string, to: string, backEdge: boolean, selfLoop: boolean, label?: string }>} */
+  /** @type {Array<{ id: string, from: string, to: string, backEdge: boolean, selfLoop: boolean, label?: string, arrow?: import("./topology.d.ts").EdgeArrow, class?: string, attrs?: Readonly<Record<string, string | number | boolean | null>> }>} */
   const edges = [];
+  /** @type {Set<string>} */
+  const selfLoopNodes = new Set();
   for (let i = 0; i < rawEdges.length; i += 1) {
     const e = rawEdges[i];
     if (!e || !nodeMap.has(e.from) || !nodeMap.has(e.to)) continue;
@@ -47,8 +56,16 @@ export function topology(input, opts = {}) {
       backEdge: false,
       selfLoop,
       ...(typeof e.label === "string" ? { label: e.label } : {}),
+      ...(e.arrow ? { arrow: e.arrow } : {}),
+      ...(typeof e.class === "string" ? { class: e.class } : {}),
+      ...(e.attrs ? { attrs: e.attrs } : {}),
     });
-    if (!selfLoop) /** @type {string[]} */ (adj.get(e.from)).push(e.to);
+    if (selfLoop) {
+      selfLoopNodes.add(e.from);
+    } else {
+      const list = /** @type {string[]} */ (adj.get(e.from));
+      list.push(e.to);
+    }
   }
 
   // 1. Greedy DFS cycle breaking (marks back-edges so cyclic FSAs always terminate)
@@ -240,7 +257,7 @@ export function topology(input, opts = {}) {
     let realOrder = 0;
     for (let o = 0; o < ids.length; o += 1) {
       const meta =
-        /** @type {{ id: string, width: number, height: number, label?: string, dummy?: boolean }} */ (
+        /** @type {{ id: string, width: number, height: number, label?: string, class?: string, attrs?: Readonly<Record<string, string | number | boolean | null>>, dummy?: boolean }} */ (
           nodeMap.get(ids[o])
         );
       if (meta.dummy) {
@@ -250,6 +267,8 @@ export function topology(input, opts = {}) {
         crossCursor += Math.max(12, Math.round(nodeGap * 0.5));
         continue;
       }
+      const loopPad = selfLoopNodes.has(meta.id) ? 32 : 0;
+      if (dir === "LR") crossCursor += loopPad;
       const x = dir === "LR" ? primaryCursor : crossCursor;
       const y = dir === "LR" ? crossCursor : primaryCursor;
       const p = {
@@ -261,10 +280,13 @@ export function topology(input, opts = {}) {
         rank: r,
         order: realOrder++,
         ...(meta.label !== undefined ? { label: meta.label } : {}),
+        ...(meta.class !== undefined ? { class: meta.class } : {}),
+        ...(meta.attrs !== undefined ? { attrs: meta.attrs } : {}),
       };
       positioned.push(p);
       posMap.set(meta.id, p);
-      crossCursor += (dir === "LR" ? meta.height : meta.width) + nodeGap;
+      crossCursor +=
+        (dir === "LR" ? meta.height : meta.width) + nodeGap + (dir === "TB" ? loopPad : 0);
     }
     primaryCursor += layerDepth + rankGap;
   }
@@ -329,19 +351,34 @@ export function topology(input, opts = {}) {
   assignPorts(inByNode, inOffset, false);
 
   // 7. Route edge polylines through distributed ports & dummy waypoints
+  let backLane = 0;
   /** @type {import("./topology.d.ts").RoutedEdge[]} */
   const routedEdges = edges.map((e, i) => {
     const a = /** @type {import("./topology.d.ts").PositionedNode} */ (posMap.get(e.from));
     const b = /** @type {import("./topology.d.ts").PositionedNode} */ (posMap.get(e.to));
     if (e.selfLoop) {
-      const sx = a.x + a.width * 0.5;
-      const sy = a.y;
+      if (dir === "LR") {
+        const sx = a.x + a.width * 0.5;
+        const sy = a.y;
+        return {
+          ...e,
+          points: [
+            [sx - 12, sy],
+            [sx - 12, sy - 28],
+            [sx + 12, sy - 28],
+            [sx + 12, sy],
+          ],
+        };
+      }
+      const rx = a.x + a.width;
+      const sy = a.y + a.height * 0.5;
       return {
         ...e,
         points: [
-          [sx - 12, sy],
-          [sx, sy - 24],
-          [sx + 12, sy],
+          [rx, sy - 10],
+          [rx + 28, sy - 10],
+          [rx + 28, sy + 10],
+          [rx, sy + 10],
         ],
       };
     }
@@ -357,12 +394,33 @@ export function topology(input, opts = {}) {
         : /** @type {const} */ ([b.x + b.width * 0.5 + iOff, b.y]);
 
     if (e.backEdge) {
+      const lane = backLane++;
       if (dir === "LR") {
-        const arcY = Math.min(a.y, b.y) - 28;
-        return { ...e, points: [start, [start[0], arcY], [end[0], arcY], end] };
+        const arcY = -64 - lane * 22;
+        return {
+          ...e,
+          points: [
+            start,
+            [start[0] + 24, start[1]],
+            [start[0] + 24, arcY],
+            [end[0] - 24, arcY],
+            [end[0] - 24, end[1]],
+            end,
+          ],
+        };
       }
-      const arcX = Math.min(a.x, b.x) - 28;
-      return { ...e, points: [start, [arcX, start[1]], [arcX, end[1]], end] };
+      const arcX = -44 - lane * 22;
+      return {
+        ...e,
+        points: [
+          start,
+          [start[0], start[1] + 24],
+          [arcX, start[1] + 24],
+          [arcX, end[1] - 24],
+          [end[0], end[1] - 24],
+          end,
+        ],
+      };
     }
 
     const chain = edgeDummies.get(i);

@@ -1,4 +1,7 @@
 // @ts-check
+import { offSignalAbort, onSignalAbort } from "./_shared.js";
+
+const NOOP = () => {};
 
 const PRESSURE_TAG = Symbol.for("lmnop.pressure");
 const FRAME_RING = 64;
@@ -7,10 +10,13 @@ const DEFAULT_FRAME_BUDGET_MS = 6;
 /** @type {import("./scheduler.d.ts").PressureLevel} */
 let currentPressure = 0;
 
-/** @type {Array<{ task: () => void, prio: 0 | 1 | 2 }>} */
+/** @typedef {{ task: () => void, prio: 0 | 1 | 2, dead: boolean, done: () => void }} MeasureEntry */
+/** @typedef {{ task: (leftMs: number) => void, prio: 0 | 1 | 2, dead: boolean, done: () => void }} FrameEntry */
+/** @type {MeasureEntry[]} */
 const measureQueue = [];
-/** @type {Array<{ task: (leftMs: number) => void, prio: 0 | 1 | 2 }>} */
+/** @type {FrameEntry[]} */
 const frameQueue = [];
+let liveQueued = 0;
 let rafId = 0;
 let vsyncTick = 0;
 let lastFrameMs = 0;
@@ -44,7 +50,7 @@ export function pressure(level) {
         /** @type {unknown} */ (globalThis)
       );
       host[PRESSURE_TAG] = next;
-      if (next < 3 && (measureQueue.length > 0 || frameQueue.length > 0)) scheduleFlush();
+      if (next < 3 && liveQueued > 0) scheduleFlush();
     }
   }
   return currentPressure;
@@ -52,9 +58,10 @@ export function pressure(level) {
 
 /** @param {import("./scheduler.d.ts").FramePriority | undefined} p @returns {0 | 1 | 2} */
 function prioRank(p) {
+  if (p === undefined || p === "normal") return 1;
   if (p === "high") return 0;
   if (p === "low") return 2;
-  return 1;
+  throw new TypeError(`scheduler: invalid priority "${String(p)}"`);
 }
 
 /** @param {() => number} [clockFn] */
@@ -63,55 +70,67 @@ export function flush(clockFn = defaultNowMs) {
   vsyncTick += 1;
 
   if (currentPressure === 2 && vsyncTick % 2 === 1) {
-    if (measureQueue.length > 0 || frameQueue.length > 0) scheduleFlush();
+    if (liveQueued > 0) scheduleFlush();
     return;
   }
 
   const t0 = clockFn();
   const budgetMs = currentPressure >= 3 ? 4 : DEFAULT_FRAME_BUDGET_MS;
 
-  if (measureQueue.length > 0) {
-    const reads = measureQueue.splice(0);
-    reads.sort((a, b) => a.prio - b.prio);
-    for (let i = 0; i < reads.length; i += 1) reads[i].task();
-  }
+  const reads = measureQueue.splice(0);
+  if (reads.length > 1) reads.sort((a, b) => a.prio - b.prio);
 
-  frameQueue.sort((a, b) => a.prio - b.prio);
+  const batch = frameQueue.splice(0);
+  if (batch.length > 1) batch.sort((a, b) => a.prio - b.prio);
 
-  /** @type {Array<{ task: (leftMs: number) => void, prio: 0 | 1 | 2 }>} */
+  /** @type {FrameEntry[]} */
   const deferred = [];
   let ranAny = false;
 
-  while (frameQueue.length > 0) {
-    const item = /** @type {{ task: (leftMs: number) => void, prio: 0 | 1 | 2 }} */ (
-      frameQueue.shift()
-    );
-    if (currentPressure === 3 && item.prio === 2) {
-      deferred.push(item);
-      continue;
+  try {
+    while (reads.length > 0) {
+      const r = /** @type {MeasureEntry} */ (reads.shift());
+      if (r.dead) continue;
+      r.dead = true;
+      liveQueued -= 1;
+      r.done();
+      r.task();
     }
-    if (ranAny && clockFn() - t0 >= budgetMs) {
-      deferred.push(item, ...frameQueue.splice(0));
-      frameDeferred += deferred.length;
-      break;
+
+    while (batch.length > 0) {
+      const item = /** @type {FrameEntry} */ (batch.shift());
+      if (item.dead) continue;
+      if (currentPressure === 3 && item.prio === 2) {
+        deferred.push(item);
+        continue;
+      }
+      if (ranAny && clockFn() - t0 >= budgetMs) {
+        deferred.push(item, ...batch.splice(0));
+        frameDeferred += deferred.length;
+        break;
+      }
+      ranAny = true;
+      item.dead = true;
+      liveQueued -= 1;
+      item.done();
+      item.task(Math.max(0, budgetMs - (clockFn() - t0)));
     }
-    ranAny = true;
-    item.task(Math.max(0, budgetMs - (clockFn() - t0)));
+  } finally {
+    if (reads.length > 0) measureQueue.unshift(...reads);
+    if (deferred.length > 0 || batch.length > 0) frameQueue.push(...deferred, ...batch);
+
+    if (ranAny) {
+      lastFrameMs = clockFn() - t0;
+      frameTimes[frameIdx] = lastFrameMs;
+      frameIdx = (frameIdx + 1) % FRAME_RING;
+      if (frameCount < FRAME_RING) frameCount += 1;
+    }
+
+    const hasRunnable =
+      measureQueue.some((x) => !x.dead) ||
+      frameQueue.some((x) => !x.dead && !(currentPressure === 3 && x.prio === 2));
+    if (hasRunnable) scheduleFlush();
   }
-
-  for (let i = 0; i < deferred.length; i += 1) frameQueue.push(deferred[i]);
-
-  if (ranAny) {
-    lastFrameMs = clockFn() - t0;
-    frameTimes[frameIdx] = lastFrameMs;
-    frameIdx = (frameIdx + 1) % FRAME_RING;
-    if (frameCount < FRAME_RING) frameCount += 1;
-  }
-
-  const hasRunnable =
-    measureQueue.length > 0 ||
-    (frameQueue.length > 0 && !(currentPressure === 3 && frameQueue.every((x) => x.prio === 2)));
-  if (hasRunnable) scheduleFlush();
 }
 
 function scheduleFlush() {
@@ -121,15 +140,41 @@ function scheduleFlush() {
 }
 
 function cancelRafIfEmpty() {
-  if (
-    measureQueue.length === 0 &&
-    frameQueue.length === 0 &&
-    rafId !== 0 &&
-    typeof cancelAnimationFrame === "function"
-  ) {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
+  if (liveQueued === 0) {
+    measureQueue.length = 0;
+    frameQueue.length = 0;
+    if (rafId !== 0 && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
   }
+}
+
+/**
+ * @template TTask
+ * @param {Array<{ task: TTask, prio: 0 | 1 | 2, dead: boolean, done: () => void }>} queue
+ * @param {TTask} task
+ * @param {0 | 1 | 2} prio
+ * @param {AbortSignal | undefined} sig
+ */
+function pushTask(queue, task, prio, sig) {
+  const entry = { task, prio, dead: false, done: NOOP };
+  queue.push(entry);
+  liveQueued += 1;
+  scheduleFlush();
+  const cancel = () => {
+    if (!entry.dead) {
+      entry.dead = true;
+      liveQueued -= 1;
+      entry.done();
+      cancelRafIfEmpty();
+    }
+  };
+  if (sig) {
+    entry.done = () => offSignalAbort(sig, cancel);
+    onSignalAbort(sig, cancel);
+  }
+  return cancel;
 }
 
 /**
@@ -139,21 +184,15 @@ function cancelRafIfEmpty() {
  * @returns {() => void}
  */
 export function measure(task, opts = {}) {
-  if (opts.signal?.aborted) return () => {};
-  const entry = { task, prio: prioRank(opts.priority) };
+  if (typeof task !== "function")
+    throw new TypeError("scheduler.measure(task): task must be a function");
+  const prio = prioRank(opts.priority);
+  if (opts.signal?.aborted) return NOOP;
   if (typeof requestAnimationFrame !== "function") {
     task();
-    return () => {};
+    return NOOP;
   }
-  measureQueue.push(entry);
-  scheduleFlush();
-  const cancel = () => {
-    const idx = measureQueue.indexOf(entry);
-    if (idx !== -1) measureQueue.splice(idx, 1);
-    cancelRafIfEmpty();
-  };
-  opts.signal?.addEventListener("abort", cancel, { once: true });
-  return cancel;
+  return pushTask(measureQueue, task, prio, opts.signal);
 }
 
 /**
@@ -163,21 +202,15 @@ export function measure(task, opts = {}) {
  * @returns {() => void}
  */
 export function mutate(task, opts = {}) {
-  if (opts.signal?.aborted) return () => {};
-  const entry = { task, prio: prioRank(opts.priority) };
+  if (typeof task !== "function")
+    throw new TypeError("scheduler.mutate(task): task must be a function");
+  const prio = prioRank(opts.priority);
+  if (opts.signal?.aborted) return NOOP;
   if (typeof requestAnimationFrame !== "function") {
     task(DEFAULT_FRAME_BUDGET_MS);
-    return () => {};
+    return NOOP;
   }
-  frameQueue.push(entry);
-  scheduleFlush();
-  const cancel = () => {
-    const idx = frameQueue.indexOf(entry);
-    if (idx !== -1) frameQueue.splice(idx, 1);
-    cancelRafIfEmpty();
-  };
-  opts.signal?.addEventListener("abort", cancel, { once: true });
-  return cancel;
+  return pushTask(frameQueue, task, prio, opts.signal);
 }
 
 export const frame = mutate;
@@ -238,6 +271,9 @@ function ensureWatchEnvironment() {
  * @returns {() => void}
  */
 export function watch(el, onChange, opts = {}) {
+  if (!el || typeof el !== "object" || el.nodeType !== 1 || typeof onChange !== "function") {
+    throw new TypeError("scheduler.watch(el, onChange): expected DOM Element and callback");
+  }
   if (opts.signal?.aborted) return () => {};
   const prev = watched.get(el);
   if (prev) prev.stop();

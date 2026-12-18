@@ -2,7 +2,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import csvExt from "../extensions/davis/csv.js";
-import { formatTileUrl, normalizeGeoStream, syncMapCamera } from "../extensions/davis/geo.js";
+import {
+  chartToSvgString,
+  downloadBlob,
+  frameToCsv,
+  frameToJson,
+} from "../extensions/davis/export.js";
+import {
+  formatTileUrl,
+  greatCircleArc,
+  greatCircleDistanceKm,
+  greatCircleRoute,
+  normalizeGeoStream,
+  syncMapCamera,
+} from "../extensions/davis/geo.js";
 import {
   normalizeLoki,
   normalizePrometheus,
@@ -17,8 +30,10 @@ import {
 } from "../extensions/davis/media.js";
 import { governPressure, streamRum } from "../extensions/davis/rum.js";
 import sseExt from "../extensions/davis/sse.js";
+import { matchCommand } from "../extensions/layar/palette.js";
 import urlExt from "../extensions/layar/url.js";
 import { WM_THEMES } from "../extensions/layar/wm.js";
+import { frame, geo } from "../src/davis/da/frame.js";
 import { op } from "../src/op/op.js";
 import { cdpModule, runCdpUnits, withBrowser } from "./_lib.mjs";
 
@@ -31,9 +46,23 @@ import { cdpModule, runCdpUnits, withBrowser } from "./_lib.mjs";
  *   carousel: typeof import("../extensions/lmnop/carousel.js").carousel,
  *   carouselPane: typeof import("../extensions/lmnop/carousel.js").carouselPane,
  *   createTileUnderlay: typeof import("../extensions/davis/geo.js").createTileUnderlay,
+ *   stagePalette: typeof import("../extensions/layar/palette.js").stagePalette,
+ *   chartToSvgString: typeof import("../extensions/davis/export.js").chartToSvgString,
+ *   chartToPngBlob: typeof import("../extensions/davis/export.js").chartToPngBlob,
  * }} deps
  */
-function extBrowserUnit({ lay, lmn, wmTheme, wmKeys, carousel, carouselPane, createTileUnderlay }) {
+function extBrowserUnit({
+  lay,
+  lmn,
+  wmTheme,
+  wmKeys,
+  carousel,
+  carouselPane,
+  createTileUnderlay,
+  stagePalette,
+  chartToSvgString,
+  chartToPngBlob,
+}) {
   const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
   /** @param {unknown} a @param {unknown} b @param {string} [m] */
   const assertEq = (a, b, m = "") => {
@@ -179,6 +208,39 @@ function extBrowserUnit({ lay, lmn, wmTheme, wmKeys, carousel, carouselPane, cre
       offVs();
 
       assertEq(chords.length > 6, true, "chords recorded");
+
+      const palBox = {
+        current: /** @type {import("../extensions/layar/palette.js").PaletteHandle | null} */ (
+          null
+        ),
+      };
+      const offPal = stage.use(
+        stagePalette({
+          views: ["v1", "v2"],
+          target: keyBus,
+          onReady: (h) => {
+            palBox.current = h;
+          },
+        }),
+      );
+      keyBus.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+      const pal = palBox.current;
+      assertEq(Boolean(pal?.isOpen()), true, "Ctrl+K opened stage palette");
+      if (!pal) throw new Error("palette handle not ready");
+      const palInput = /** @type {HTMLInputElement} */ (pal.element.querySelector("input"));
+      palInput.value = "v2";
+      palInput.dispatchEvent(new Event("input", { bubbles: true }));
+      pal.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      assertEq(stage.view, "v2", "palette Enter switched stage view to v2");
+      offPal();
+
+      const svgEl = lmn("svg", { width: 40, height: 20 }, [lmn("rect", { width: 40, height: 20 })]);
+      const svgOut = chartToSvgString(svgEl);
+      assertEq(Boolean(svgOut?.includes("xmlns=")), true, "chartToSvgString adds xmlns");
+      const pngCvs = /** @type {HTMLCanvasElement} */ (lmn("canvas", { width: 16, height: 16 }));
+      const pngBlob = await chartToPngBlob(pngCvs);
+      assertEq(pngBlob?.type, "image/png", "chartToPngBlob returns image/png");
+
       stage.dispose();
       stage.remove();
     },
@@ -404,6 +466,24 @@ describe("extensions (unit + CDP)", () => {
     });
     assert.equal(geoPts[0].value, 55);
     assert.equal(singleGeo[0].value, 9);
+
+    const cgk = /** @type {const} */ ([106.6559, -6.1256]);
+    const sin = /** @type {const} */ ([103.9915, 1.3644]);
+    const lhr = /** @type {const} */ ([-0.4543, 51.47]);
+    const jfk = /** @type {const} */ ([-73.7787, 40.6398]);
+    const totalKm =
+      greatCircleDistanceKm(cgk, sin) +
+      greatCircleDistanceKm(sin, lhr) +
+      greatCircleDistanceKm(lhr, jfk);
+    assert.equal(totalKm > 17000 && totalKm < 17600, true);
+    const atlArc = greatCircleArc(lhr, jfk, 24);
+    assert.equal(atlArc.length, 25);
+    assert.equal(atlArc[12][1] > (lhr[1] + jfk[1]) * 0.5 + 4, true);
+    assert.equal(greatCircleArc(cgk, cgk, 8).length, 2);
+    const fullRoute = greatCircleRoute([cgk, sin, lhr, jfk], 16);
+    assert.equal(fullRoute.length, 16 * 3 + 1);
+    assert.equal(greatCircleRoute([]).length, 0);
+    assert.equal(greatCircleRoute([cgk]).length, 1);
     assert.equal(
       formatTileUrl("https://{s}.tile.osm.org/{z}/{x}/{y}.png", {
         z: 5.9,
@@ -569,6 +649,51 @@ describe("extensions (unit + CDP)", () => {
     assert.equal(scope.limit, 12);
     assert.equal(scope.live, true);
     urlAc.abort();
+
+    const fCols = frame(
+      [
+        [10, 20],
+        [1.2345, 2.5],
+      ],
+      { kind: "cols", cols: ["t", "v"] },
+    );
+    const csvCols = frameToCsv(fCols, { precision: 2 });
+    assert.equal(csvCols, "t,v\n10,1.23\n20,2.5");
+    assert.equal(JSON.parse(frameToJson(fCols, { precision: 1 })).length, 2);
+    assert.deepEqual(
+      JSON.parse(frameToJson(fCols, { shape: "columns", precision: 1 })).t,
+      [10, 20],
+    );
+    const fGrid = frame(
+      [
+        [1, 2],
+        [3, 4],
+      ],
+      { kind: "grid", cols: ["a", "b"] },
+    );
+    assert.equal(frameToCsv(fGrid), "a,b\n1,2\n3,4");
+    const fGeo = geo(
+      {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: { name: 'CGK, "ID"', v: 5 },
+            geometry: { type: "Point", coordinates: [106.65, -6.12] },
+          },
+        ],
+      },
+      { prop: "v", labelProp: "name" },
+    );
+    assert.equal(frameToCsv(fGeo, { precision: 2 }).includes('"CGK, ""ID"""'), true);
+    assert.equal(chartToSvgString(null), null);
+    assert.equal(downloadBlob("x", "x.txt"), false);
+    assert.equal(
+      matchCommand({ id: "1", label: "Switch to kiosk", group: "View", run() {} }, "kiosk") > 0,
+      true,
+    );
+    assert.equal(matchCommand({ id: "1", label: "Switch to kiosk", run() {} }, "stk") > 0, true);
+    assert.equal(matchCommand({ id: "1", label: "Switch to kiosk", run() {} }, "zzz"), -1);
   });
 
   it("browser extensions (CDP): layar/{chart-line,heartbeat-pill,wm}, lmnop/carousel & davis/geo tiles", async (t) => {
@@ -581,6 +706,8 @@ describe("extensions (unit + CDP)", () => {
         "/extensions/layar/wm.js": ["wmTheme", "wmKeys"],
         "/extensions/lmnop/carousel.js": ["carousel", "carouselPane"],
         "/extensions/davis/geo.js": ["createTileUnderlay"],
+        "/extensions/layar/palette.js": ["stagePalette"],
+        "/extensions/davis/export.js": ["chartToSvgString", "chartToPngBlob"],
       }),
     };
     await withBrowser(pages, async ({ openTab }) => {

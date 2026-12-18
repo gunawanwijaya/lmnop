@@ -105,6 +105,36 @@ function layBrowserUnit({ ar, lay, lmn, pane, sash, split }) {
       }
       assertEq(threwKillNull, true, "non-string/Error kill reason throws TypeError");
 
+      for (const badLay of [
+        () => lay({ views: { a: {} }, panes: {} }, {}, { view: "missingView" }),
+        () => {
+          emptyStage.view = "missingView";
+        },
+        () =>
+          lay({
+            views: { v: { a: {}, b: { split: /** @type {any} */ ("diag") } } },
+            panes: { a: {}, b: {} },
+          }),
+        () =>
+          lay({
+            views: { v: { a: {}, b: { split: "right", ratio: 1.5 } } },
+            panes: { a: {}, b: {} },
+          }),
+        () =>
+          lay({
+            views: { v: { a: {}, b: { split: "right", min: -5 } } },
+            panes: { a: {}, b: {} },
+          }),
+      ]) {
+        let badLayThrew = false;
+        try {
+          badLay();
+        } catch (e) {
+          badLayThrew = e instanceof Error;
+        }
+        assertEq(badLayThrew, true, "invalid lay view/split config throws");
+      }
+
       emptyStage.dispose();
       // morph after destroy is a safe no-op
       emptyStage.morph({ views: { a: {} }, panes: {} });
@@ -315,7 +345,15 @@ function layBrowserUnit({ ar, lay, lmn, pane, sash, split }) {
       reactAc.abort();
 
       // Unknown view is ignored; scope updates propagate to nested stage
-      app.view = "unknownView";
+      {
+        let unknownThrew = false;
+        try {
+          app.view = "unknownView";
+        } catch (e) {
+          unknownThrew = e instanceof RangeError;
+        }
+        assertEq(unknownThrew, true, "unknown view setter throws RangeError");
+      }
       app.scope.window = "1h";
       await wait(15);
       assertEq(app.querySelector("lay-ar em")?.textContent, "sub:1h");
@@ -540,11 +578,19 @@ function layBrowserUnit({ ar, lay, lmn, pane, sash, split }) {
         // Exercise announce view change, view transitions, and lanesRo teardown branches
         const docWithVt = /** @type {any} */ (document);
         const origVt = docWithVt.startViewTransition;
+        let vtCount = 0;
         docWithVt.startViewTransition = (/** @type {() => void} */ cb) => {
           cb();
+          vtCount += 1;
           return {
-            finished: Promise.resolve(),
-            ready: Promise.resolve(),
+            finished:
+              vtCount > 1
+                ? Promise.reject(new DOMException("Skipped", "AbortError"))
+                : Promise.resolve(),
+            ready:
+              vtCount > 1
+                ? Promise.reject(new DOMException("Skipped", "AbortError"))
+                : Promise.resolve(),
             updateCallbackDone: Promise.resolve(),
             skipTransition() {},
             types: new Set(),
@@ -570,7 +616,10 @@ function layBrowserUnit({ ar, lay, lmn, pane, sash, split }) {
           box.append(animStage);
           await wait(30);
           animStage.view = "v2";
-          await wait(30);
+          animStage.view = "v2";
+          await wait(20);
+          animStage.view = "v1";
+          await wait(20);
           animStage.dispose();
           animStage.remove();
         } finally {
@@ -1283,6 +1332,7 @@ function layBrowserUnit({ ar, lay, lmn, pane, sash, split }) {
       );
       box.append(modStage);
       window.dispatchEvent(new Event("resize"));
+      window.dispatchEvent(new Event("resize"));
       await wait(20);
       assertEq(modStage.style.getPropertyValue("--lay-fit-w"), "-16px", "custom width modifier");
       assertEq(modStage.style.getPropertyValue("--lay-fit-h"), "-24px", "custom height modifier");
@@ -1407,6 +1457,10 @@ test("layar (unit)", async (t) => {
         assert.throws(() => ar(/** @type {any} */ (null)), TypeError);
         assert.throws(() => ar.limit(0), TypeError);
         assert.throws(() => ar.limit(-1), TypeError);
+        assert.throws(() => ar(() => 1, { every: 0 }), RangeError);
+        assert.throws(() => ar(() => 1, { timeout: -10 }), RangeError);
+        assert.throws(() => ar(() => 1, { debounce: -1 }), RangeError);
+        assert.throws(() => ar(() => 1, { jitter: 1.5 }), RangeError);
         assert.equal(ar.limit(), Number.POSITIVE_INFINITY);
         assert.deepEqual(ar.inspect(), {
           limit: Number.POSITIVE_INFINITY,
@@ -2008,6 +2062,14 @@ test("layar (unit)", async (t) => {
         await sleep(30);
         assert.equal(/** @type {any} */ (hHar.inspectEngines().ar).hibernated, true);
         hAc.abort();
+
+        const wAc = new AbortController();
+        const wHar = arHarness(wAc.signal);
+        ar(() => ({ plain: 1 }), { every: 60_000, background: false })(wHar.ctx);
+        wHar.setVisible(false);
+        wHar.setVisible(true);
+        assert.equal(/** @type {any} */ (wHar.inspectEngines().ar).hibernated, false);
+        wAc.abort();
 
         // 2. AsyncIterable aborted mid-stream hits post-finally runSig.aborted return (ar.js 386)
         const sAc = new AbortController();

@@ -13,7 +13,15 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
-import { renderMarkdownTable, syncFileMarkers, writeFragment } from "../.exert.mjs";
+import {
+  renderMarkdownTable,
+  sweepTempArtifacts,
+  syncFileMarkers,
+  writeFragment,
+} from "../.exert.mjs";
+
+export { sweepTempArtifacts };
+
 import { op } from "../src/op/op.js";
 
 export const ON_REFRESH = Symbol.for("layar.onRefresh");
@@ -474,6 +482,10 @@ function mimeFor(pathname) {
   if (ext === ".json") return "application/json; charset=utf-8";
   if (ext === ".js" || ext === ".mjs") return "text/javascript; charset=utf-8";
   if (ext === ".html") return "text/html; charset=utf-8";
+  if (ext === ".css") return "text/css; charset=utf-8";
+  if (ext === ".svg") return "image/svg+xml";
+  if (ext === ".png") return "image/png";
+  if (ext === ".ico") return "image/x-icon";
   return "text/plain; charset=utf-8";
 }
 
@@ -482,9 +494,15 @@ function mimeFor(pathname) {
  * @param {Record<string, string>} pages
  */
 export function startLocalServer(projectRoot, pages) {
-  const allowedRoots = ["src", "extensions", "schemas", "tests", "node_modules"].map((d) =>
-    resolve(projectRoot, d),
-  );
+  const allowedRoots = [
+    "src",
+    "extensions",
+    "schemas",
+    "tests",
+    "examples",
+    "assets",
+    "node_modules",
+  ].map((d) => resolve(projectRoot, d));
   const server = createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     if (Object.hasOwn(pages, reqUrl.pathname)) {
@@ -539,6 +557,8 @@ export async function connectCdp(wsUrl) {
   let nextId = 1;
   /** @type {Map<number, { resolve: (v: Record<string, unknown>) => void, reject: (e: Error) => void }>} */
   const pending = new Map();
+  /** @type {Set<(msg: { method?: string, params?: Record<string, any>, sessionId?: string }) => void>} */
+  const eventListeners = new Set();
 
   await new Promise((ok, bad) => {
     ws.addEventListener("open", () => ok(undefined), { once: true });
@@ -547,10 +567,13 @@ export async function connectCdp(wsUrl) {
 
   ws.addEventListener("message", (ev) => {
     const msg =
-      /** @type {{ id?: number, result?: Record<string, unknown>, error?: { message?: string } }} */ (
+      /** @type {{ id?: number, method?: string, params?: Record<string, any>, sessionId?: string, result?: Record<string, unknown>, error?: { message?: string } }} */ (
         JSON.parse(String(ev.data))
       );
-    if (typeof msg.id !== "number") return;
+    if (typeof msg.id !== "number") {
+      for (const fn of eventListeners) fn(msg);
+      return;
+    }
     const entry = pending.get(msg.id);
     if (!entry) return;
     pending.delete(msg.id);
@@ -574,9 +597,17 @@ export async function connectCdp(wsUrl) {
         ws.send(JSON.stringify(payload));
       });
     },
+    /** @param {(msg: { method?: string, params?: Record<string, any>, sessionId?: string }) => void} fn */
+    onEvent(fn) {
+      eventListeners.add(fn);
+      return () => {
+        eventListeners.delete(fn);
+      };
+    },
     close() {
       for (const entry of pending.values()) entry.reject(new Error("CDP closed"));
       pending.clear();
+      eventListeners.clear();
       ws.close();
     },
   };
@@ -668,27 +699,10 @@ export function computeV8Coverage(sourceText, scriptCov) {
   };
 }
 
-/**
- * @template T
- * @param {Record<string, string>} pages
- * @param {(ctx: {
- *   chromeBin: string,
- *   origin: string,
- *   openTab: (entryPath: string, opts?: { coverage?: boolean, autoReport?: boolean, coverageInclude?: RegExp }) => Promise<{
- *     evalPage: <R>(expr: string) => Promise<R>,
- *     callModule: <R>(moduleUrl: string, exportName?: string, ...args: unknown[]) => Promise<R>,
- *     snapshotMetrics: (gc?: boolean) => Promise<CdpSnapshot>,
- *     takeCoverage: (urlSuffix: string) => Promise<any>,
- *     reportCoverage: (include?: RegExp) => Promise<Record<string, ReturnType<typeof computeV8Coverage>>>,
- *     closeTab: () => Promise<Record<string, ReturnType<typeof computeV8Coverage>>>
- *   }>
- * }) => Promise<T>} fn
- */
-export async function withBrowser(pages, fn) {
+/** @returns {Promise<{ chromeBin: string, wsUrl: string, close: () => Promise<void> }>} */
+export async function startSharedBrowser() {
   const chromeBin = findChromeBinary();
   const profileDir = mkdtempSync(resolve(tmpdir(), "lmnop-cdp-"));
-  const server = await startLocalServer(process.cwd(), pages);
-
   const args = [
     "--headless=new",
     "--remote-debugging-port=0",
@@ -702,14 +716,35 @@ export async function withBrowser(pages, fn) {
     "--disable-dev-shm-usage",
     "--mute-audio",
     "--js-flags=--expose-gc",
+    ...(process.env.BENCH_SUMMARY === "1"
+      ? []
+      : ["--disable-gpu-vsync", "--disable-frame-rate-limit"]),
   ];
   if (process.env.CI || process.env.CHROME_NO_SANDBOX === "1" || process.getuid?.() === 0) {
     args.push("--no-sandbox", "--disable-setuid-sandbox");
   }
 
-  const proc = spawn(chromeBin, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-  /** @type {Awaited<ReturnType<typeof connectCdp>> | null} */
-  let cdp = null;
+  const proc = spawn(chromeBin, [...args, "about:blank"], {
+    stdio: ["ignore", "ignore", "pipe"],
+    env: { ...process.env, TMPDIR: profileDir, TMP: profileDir, TEMP: profileDir },
+  });
+
+  const close = async () => {
+    if (proc.exitCode === null) {
+      proc.kill("SIGTERM");
+      await Promise.race([
+        new Promise((r) => proc.once("exit", r)),
+        new Promise((r) =>
+          setTimeout(() => {
+            if (proc.exitCode === null) proc.kill("SIGKILL");
+            r(undefined);
+          }, 250),
+        ),
+      ]);
+      if (proc.exitCode === null) await new Promise((r) => proc.once("exit", r));
+    }
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  };
 
   try {
     const wsUrl = await new Promise((ok, bad) => {
@@ -732,8 +767,47 @@ export async function withBrowser(pages, fn) {
         }
       });
     });
+    return { chromeBin, wsUrl: String(wsUrl), close };
+  } catch (err) {
+    await close();
+    throw err;
+  }
+}
 
-    cdp = await connectCdp(String(wsUrl));
+/**
+ * @template T
+ * @param {Record<string, string>} pages
+ * @param {(ctx: {
+ *   chromeBin: string,
+ *   origin: string,
+ *   openTab: (entryPath: string, opts?: { coverage?: boolean, autoReport?: boolean, coverageInclude?: RegExp }) => Promise<{
+ *     evalPage: <R>(expr: string) => Promise<R>,
+ *     callModule: <R>(moduleUrl: string, exportName?: string, ...args: unknown[]) => Promise<R>,
+ *     snapshotMetrics: (gc?: boolean) => Promise<CdpSnapshot>,
+ *     takeCoverage: (urlSuffix: string) => Promise<any>,
+ *     reportCoverage: (include?: RegExp) => Promise<Record<string, ReturnType<typeof computeV8Coverage>>>,
+ *     takeExceptions: () => string[],
+ *     closeTab: () => Promise<Record<string, ReturnType<typeof computeV8Coverage>>>
+ *   }>
+ * }) => Promise<T>} fn
+ */
+export async function withBrowser(pages, fn) {
+  const server = await startLocalServer(process.cwd(), pages);
+  const sharedWs = process.env.LMNOP_CDP_WS_URL || "";
+  const chrome = sharedWs
+    ? { chromeBin: "shared", wsUrl: sharedWs, close: async () => {} }
+    : await startSharedBrowser();
+  const chromeBin = chrome.chromeBin;
+  /** @type {Awaited<ReturnType<typeof connectCdp>> | null} */
+  let cdp = null;
+  let browserContextId = "";
+
+  try {
+    cdp = await connectCdp(chrome.wsUrl);
+    if (sharedWs) {
+      const ctxRes = await cdp.send("Target.createBrowserContext", {});
+      browserContextId = String(ctxRes.browserContextId ?? "");
+    }
     const client = cdp;
     const flagInclude = process.argv.find((a) => a.startsWith("--cdp-cov-include="))?.slice(18);
     const defaultInclude = flagInclude ? new RegExp(flagInclude) : /^\/src\/.*\.js$/;
@@ -747,11 +821,21 @@ export async function withBrowser(pages, fn) {
         opts.coverage !== false &&
         !process.argv.includes("--no-cdp-cov") &&
         process.env.CDP_COV !== "0";
-      const created = await client.send("Target.createTarget", { url: "about:blank" });
+      const created = await client.send(
+        "Target.createTarget",
+        browserContextId ? { url: "about:blank", browserContextId } : { url: "about:blank" },
+      );
       const targetId = String(created.targetId);
       const attached = await client.send("Target.attachToTarget", { targetId, flatten: true });
       const sessionId = String(attached.sessionId);
 
+      /** @type {string[]} */
+      const exceptions = [];
+      const offEvents = client.onEvent((msg) => {
+        if (msg.sessionId !== sessionId || msg.method !== "Runtime.exceptionThrown") return;
+        const det = msg.params?.exceptionDetails;
+        exceptions.push(String(det?.exception?.description ?? det?.text ?? JSON.stringify(det)));
+      });
       await client.send("Runtime.enable", {}, sessionId);
       await client.send("Page.enable", {}, sessionId);
       if (covEnabled) {
@@ -908,25 +992,34 @@ export async function withBrowser(pages, fn) {
         return out;
       };
 
+      const takeExceptions = () => exceptions.splice(0);
       const closeTab = async () => {
+        offEvents();
         const cov =
           covEnabled && opts.autoReport !== false && !reported ? await reportCoverage() : {};
         await client.send("Target.closeTarget", { targetId });
         return cov;
       };
 
-      return { evalPage, callModule, snapshotMetrics, takeCoverage, reportCoverage, closeTab };
+      return {
+        evalPage,
+        callModule,
+        snapshotMetrics,
+        takeCoverage,
+        reportCoverage,
+        takeExceptions,
+        closeTab,
+      };
     };
 
     return await fn({ chromeBin, origin: server.origin, openTab });
   } finally {
-    cdp?.close();
-    if (proc.exitCode === null) {
-      proc.kill("SIGKILL");
-      await new Promise((r) => proc.once("exit", r));
+    if (cdp && browserContextId) {
+      await cdp.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
     }
+    cdp?.close();
+    await chrome.close();
     await server.close();
-    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 
@@ -953,6 +1046,7 @@ function formatLineRanges(nums) {
 if (process.argv.includes("--clean")) {
   rmSync(CDP_COV_DIR, { recursive: true, force: true });
   rmSync(REPORT_DIR, { recursive: true, force: true });
+  sweepTempArtifacts();
 }
 
 if (process.argv.includes("--report")) {
@@ -1053,6 +1147,7 @@ if (process.argv.includes("--report")) {
     }
     rmSync(REPORT_DIR, { recursive: true, force: true });
   }
+  sweepTempArtifacts();
 }
 
 if (process.argv.includes("--tee-node-cov")) {

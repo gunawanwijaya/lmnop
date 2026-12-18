@@ -492,12 +492,13 @@ function syncNodeBuiltins() {
   const cp = /** @type {typeof import("node:child_process")} */ (getMod("node:child_process"));
   const root = process.cwd();
   const cacheRoot = path.resolve(root, "node_modules/.cache/lmnop");
+  const binDir = path.resolve(root, "node_modules/.bin");
   const fragmentsDir = path.resolve(cacheRoot, "fragments");
   const bundleDir = path.resolve(cacheRoot, "bundle");
   const binExt = process.platform === "win32" ? ".cmd" : "";
-  const biomeBin = path.resolve(root, `node_modules/.bin/biome${binExt}`);
-  const tscBin = path.resolve(root, `node_modules/.bin/tsc${binExt}`);
-  return { fs, path, cp, root, cacheRoot, fragmentsDir, bundleDir, biomeBin, tscBin };
+  const biomeBin = path.resolve(binDir, `biome${binExt}`);
+  const tscBin = path.resolve(binDir, `tsc${binExt}`);
+  return { fs, path, cp, root, cacheRoot, binDir, fragmentsDir, bundleDir, biomeBin, tscBin };
 }
 
 async function loadNodeDeps() {
@@ -623,22 +624,38 @@ export function syncFileMarkers(filePath, blocks) {
  * @param {string[]} args
  * @param {{ env?: NodeJS.ProcessEnv, input?: string }} [opts]
  */
-function runCapture(bin, args, opts = {}) {
+function runCaptureAsync(bin, args, opts = {}) {
   const { cp, root } = syncNodeBuiltins();
-  const res = cp.spawnSync(bin, args, {
-    cwd: root,
-    env: opts.env ?? process.env,
-    input: opts.input,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
+  return new Promise((resolve) => {
+    const child = cp.spawn(bin, args, {
+      cwd: root,
+      env: opts.env ?? process.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    if (opts.input !== undefined) child.stdin.write(opts.input);
+    child.stdin.end();
+    child.on("close", (code) => {
+      if (!quietStdout && opts.input === undefined) {
+        if (stdout) process.stdout.write(stdout);
+        if (stderr) process.stderr.write(stderr);
+      }
+      resolve({ status: code ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}`.trim() });
+    });
+    child.on("error", (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      resolve({ status: 1, stdout, stderr: msg, combined: msg });
+    });
   });
-  const stdout = res.stdout ?? "";
-  const stderr = res.stderr ?? "";
-  if (!quietStdout && opts.input === undefined) {
-    if (stdout) process.stdout.write(stdout);
-    if (stderr) process.stderr.write(stderr);
-  }
-  return { status: res.status ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}`.trim() };
 }
 
 /** @param {string} text */
@@ -712,7 +729,7 @@ function parseStageErrors(stage, code, output) {
 async function stageLint(write) {
   const { biomeBin } = syncNodeBuiltins();
   const args = ["check", "--error-on-warnings", ...(write ? ["--write"] : []), ".", ".exert.mjs"];
-  const res = runCapture(biomeBin, args);
+  const res = await runCaptureAsync(biomeBin, args);
   return {
     ok: res.status === 0,
     data: { ok: res.status === 0, mode: write ? "write" : "check" },
@@ -726,7 +743,7 @@ async function stageTypecheck() {
   /** @type {ExertErrorItem[]} */
   const errors = [];
   for (const cfg of configs) {
-    const res = runCapture(tscBin, ["-p", cfg]);
+    const res = await runCaptureAsync(tscBin, ["-p", cfg]);
     if (res.status !== 0) errors.push(...parseStageErrors("typecheck", "X05", res.combined));
   }
   return {
@@ -743,7 +760,7 @@ async function stageTest() {
     .filter((f) => f.endsWith("-unit.test.mjs"))
     .sort()
     .map((f) => `tests/${f}`);
-  const res = runCapture(process.execPath, ["--test", ...files]);
+  const res = await runCaptureAsync(process.execPath, ["--test", ...files]);
   return {
     ok: res.status === 0,
     data: { ok: res.status === 0, suites: files.length, files },
@@ -772,7 +789,7 @@ async function stageCov() {
     .sort()
     .map((f) => `tests/${f}`);
 
-  runCapture(process.execPath, ["tests/_lib.mjs", "--clean"]);
+  await runCaptureAsync(process.execPath, ["tests/_lib.mjs", "--clean"]);
   const covArgs = [
     "--test",
     "--experimental-test-coverage",
@@ -782,13 +799,19 @@ async function stageCov() {
     `--test-coverage-branches=${nodeCfg.branches}`,
     ...files,
   ];
-  const res = runCapture(process.execPath, covArgs, {
-    env: { ...process.env, CDP_COV_SUMMARY: "1", ...(quietStdout ? {} : { FORCE_COLOR: "1" }) },
+  const res = await runCaptureAsync(process.execPath, covArgs, {
+    env: {
+      ...process.env,
+      CDP_COV_SUMMARY: "1",
+      ...(quietStdout ? {} : { FORCE_COLOR: "1" }),
+    },
   });
-  runCapture(process.execPath, ["tests/_lib.mjs", "--tee-node-cov"], {
-    input: `${res.stdout}\n${res.stderr}`,
-  });
-  runCapture(process.execPath, ["tests/_lib.mjs", "--report"]);
+  await Promise.all([
+    runCaptureAsync(process.execPath, ["tests/_lib.mjs", "--tee-node-cov"], {
+      input: `${res.stdout}\n${res.stderr}`,
+    }),
+    runCaptureAsync(process.execPath, ["tests/_lib.mjs", "--report"]),
+  ]);
 
   return {
     ok: res.status === 0,
@@ -802,32 +825,43 @@ async function stageCov() {
 }
 
 async function stageBench() {
-  const { fs, path, root } = syncNodeBuiltins();
+  const { fs, os, path, root } = await loadNodeDeps();
   const files = fs
     .readdirSync(path.resolve(root, "tests"))
     .filter((f) => f.endsWith("-bench.test.mjs"))
     .sort()
     .map((f) => `tests/${f}`);
+  const envConc = Number.parseInt(process.env.BENCH_CONCURRENCY ?? "", 10);
+  const conc =
+    Number.isFinite(envConc) && envConc > 0
+      ? envConc
+      : Math.max(1, Math.min(files.length, Math.floor(os.availableParallelism() / 2)));
 
-  runCapture(process.execPath, ["tests/_lib.mjs", "--clean"]);
-  const res = runCapture(process.execPath, ["--test", "--test-concurrency=1", ...files], {
-    env: { ...process.env, BENCH_SUMMARY: "1" },
-  });
-  runCapture(process.execPath, ["tests/_lib.mjs", "--report"]);
+  await runCaptureAsync(process.execPath, ["tests/_lib.mjs", "--clean"]);
+  const res = await runCaptureAsync(
+    process.execPath,
+    ["--test", `--test-concurrency=${conc}`, ...files],
+    { env: { ...process.env, BENCH_SUMMARY: "1" } },
+  );
+  await runCaptureAsync(process.execPath, ["tests/_lib.mjs", "--report"]);
 
   return {
     ok: res.status === 0,
-    data: { ok: res.status === 0, suites: files.length, files },
+    data: { ok: res.status === 0, suites: files.length, concurrency: conc, files },
     errors: res.status === 0 ? [] : parseStageErrors("bench", "X08", res.combined),
   };
 }
 
 /** @param {string} [customOutDir] */
 export async function buildBundles(customOutDir) {
-  const { cp, crypto, fs, path, zlib, root, cacheRoot, bundleDir } = await loadNodeDeps();
+  const { cp, crypto, fs, fsp, path, util, zlib, root, cacheRoot, bundleDir } =
+    await loadNodeDeps();
+  const execFileAsync = util.promisify(cp.execFile);
+  const gzipAsync = util.promisify(zlib.gzip);
+  const brotliAsync = util.promisify(zlib.brotliCompress);
   const { bundles } = loadExertConfig();
   const outDir = customOutDir ? path.resolve(customOutDir) : bundleDir;
-  const binDir = path.join(cacheRoot, "bin");
+  const binDir = path.resolve(root, "node_modules/.bin");
   const stageDir = path.join(cacheRoot, "stage");
 
   const ensureEsbuild = async () => {
@@ -909,38 +943,48 @@ export async function buildBundles(customOutDir) {
   stageTree(path.join(root, "src/layar"), path.join(stageDir, "src/layar"));
   stageTree(path.join(root, "src/davis"), path.join(stageDir, "src/davis"));
 
-  /** @param {string} entry @param {string} outfile @param {boolean} [useStage] */
-  const runEsbuild = (entry, outfile, useStage = false) => {
-    const actualEntry = useStage ? path.join(stageDir, entry) : path.join(root, entry);
+  /** @param {Array<{ entry: string, out: string }>} items @param {boolean} [useStage] */
+  const runEsbuildBatch = async (items, useStage = false) => {
+    if (items.length === 0) return;
+    const entryArgs = items.map((it) => {
+      const actualEntry = useStage ? path.join(stageDir, it.entry) : path.join(root, it.entry);
+      const outName = it.out.replace(/\.(?:js|css)$/, "");
+      return `${outName}=${actualEntry}`;
+    });
     const args = [
-      actualEntry,
+      ...entryArgs,
       "--bundle",
       "--minify",
       "--sourcemap=external",
       "--format=esm",
       "--target=esnext",
-      `--outfile=${outfile}`,
+      `--outdir=${outDir}`,
       ...(useStage ? KERNEL_EXTERNALS : []),
     ];
-    cp.execFileSync(esbuildBin, args, { stdio: quietStdout ? "pipe" : "inherit" });
+    await execFileAsync(esbuildBin, args, { cwd: root, maxBuffer: 16 * 1024 * 1024 });
 
     if (useStage) {
-      const mapPath = `${outfile}.map`;
-      const mapJson = JSON.parse(fs.readFileSync(mapPath, "utf8"));
-      if (Array.isArray(mapJson.sources)) {
-        mapJson.sources = mapJson.sources.map(
-          (/** @type {string} */ s, /** @type {number} */ i) => {
-            const abs = path.resolve(path.dirname(outfile), s);
-            if (!abs.startsWith(stageDir)) return s;
-            const origAbs = path.join(root, path.relative(stageDir, abs));
-            if (Array.isArray(mapJson.sourcesContent) && fs.existsSync(origAbs)) {
-              mapJson.sourcesContent[i] = fs.readFileSync(origAbs, "utf8");
-            }
-            return path.relative(path.dirname(outfile), origAbs).replaceAll("\\", "/");
-          },
-        );
-        fs.writeFileSync(mapPath, JSON.stringify(mapJson), "utf8");
-      }
+      await Promise.all(
+        items.map(async (it) => {
+          const outfile = path.join(outDir, it.out);
+          const mapPath = `${outfile}.map`;
+          const mapJson = JSON.parse(await fsp.readFile(mapPath, "utf8"));
+          if (Array.isArray(mapJson.sources)) {
+            mapJson.sources = mapJson.sources.map(
+              (/** @type {string} */ srcRel, /** @type {number} */ i) => {
+                const abs = path.resolve(path.dirname(outfile), srcRel);
+                if (!abs.startsWith(stageDir)) return srcRel;
+                const origAbs = path.join(root, path.relative(stageDir, abs));
+                if (Array.isArray(mapJson.sourcesContent) && fs.existsSync(origAbs)) {
+                  mapJson.sourcesContent[i] = fs.readFileSync(origAbs, "utf8");
+                }
+                return path.relative(path.dirname(outfile), origAbs).replaceAll("\\", "/");
+              },
+            );
+            await fsp.writeFile(mapPath, JSON.stringify(mapJson), "utf8");
+          }
+        }),
+      );
     }
   };
 
@@ -953,22 +997,54 @@ export async function buildBundles(customOutDir) {
   const failures = [];
 
   try {
-    for (const item of bundles) {
-      if (!fs.existsSync(path.join(root, item.entry))) continue;
-      const outfile = path.join(outDir, item.out);
-      runEsbuild(item.entry, outfile, Boolean(item.sibling));
+    const activeBundles = bundles.filter((item) => fs.existsSync(path.join(root, item.entry)));
+    const kernelJs = activeBundles.filter((b) => !b.sibling && b.entry.endsWith(".js"));
+    const siblingJs = activeBundles.filter((b) => Boolean(b.sibling) && b.entry.endsWith(".js"));
+    const cssItems = activeBundles.filter((b) => b.entry.endsWith(".css"));
+    /** @type {Array<{ entry: string, out: string }>} */
+    const extItems = [];
+    for (const dir of ["extensions/lmnop", "extensions/layar", "extensions/davis"]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const f of fs
+        .readdirSync(dir)
+        .filter((x) => x.endsWith(".js"))
+        .sort()) {
+        const base = path.basename(f, ".js");
+        extItems.push({ entry: path.join(dir, f), out: `${base}.min.js` });
+      }
+    }
 
-      const minBuf = fs.readFileSync(outfile);
-      const mapBuf = fs.readFileSync(`${outfile}.map`);
-      const gz = zlib.gzipSync(minBuf, { level: 9 }).byteLength;
-      const br = zlib.brotliCompressSync(minBuf, {
-        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 },
-      }).byteLength;
+    await runEsbuildBatch(kernelJs, false);
+    await runEsbuildBatch(siblingJs, true);
+    await runEsbuildBatch(cssItems, false);
+    await runEsbuildBatch(extItems, false);
 
+    const builtBundles = await Promise.all(
+      activeBundles.map(async (item) => {
+        const outfile = path.join(outDir, item.out);
+        const [minBuf, mapBuf] = await Promise.all([
+          fsp.readFile(outfile),
+          fsp.readFile(`${outfile}.map`),
+        ]);
+        const [gzBuf, brBuf] = await Promise.all([
+          gzipAsync(minBuf, { level: 9 }),
+          brotliAsync(minBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }),
+        ]);
+        return {
+          item,
+          minLen: minBuf.byteLength,
+          mapLen: mapBuf.byteLength,
+          gz: gzBuf.byteLength,
+          br: brBuf.byteLength,
+        };
+      }),
+    );
+
+    for (const { item, minLen, mapLen, gz, br } of builtBundles) {
       metrics.push({
         name: item.name,
         spec: item.spec,
-        minified: minBuf.byteLength,
+        minified: minLen,
         gzip: gz,
         brotli: br,
         budget: item.budget,
@@ -977,10 +1053,10 @@ export async function buildBundles(customOutDir) {
 
       tableRows.push({
         Bundle: `\`${item.spec}\` (\`${item.entry}\`)`,
-        Minified: `\`${fmt(minBuf.byteLength)}\``,
+        Minified: `\`${fmt(minLen)}\``,
         "Gzip (L9)": `\`${fmt(gz)}\``,
         "Brotli (Q11)": `**\`${fmt(br)}\`**`,
-        "Source Map": `\`${fmt(mapBuf.byteLength)}\``,
+        "Source Map": `\`${fmt(mapLen)}\``,
         Budget: `\`<= ${fmt(item.budget)}\``,
       });
 
@@ -990,17 +1066,6 @@ export async function buildBundles(customOutDir) {
           path: ["size", item.name],
           extensions: { code: "X03", brotli: br, budget: item.budget },
         });
-      }
-    }
-
-    for (const dir of ["extensions/lmnop", "extensions/layar", "extensions/davis"]) {
-      if (!fs.existsSync(dir)) continue;
-      for (const f of fs
-        .readdirSync(dir)
-        .filter((x) => x.endsWith(".js"))
-        .sort()) {
-        const base = path.basename(f, ".js");
-        runEsbuild(path.join(dir, f), path.join(outDir, `${base}.min.js`), false);
       }
     }
   } finally {
@@ -1073,6 +1138,12 @@ export async function buildBundles(customOutDir) {
 export async function syncReadme({ write, requireAllBenchmarks }) {
   const { cp, fs, path, root, fragmentsDir, biomeBin } = await loadNodeDeps();
   fs.mkdirSync(fragmentsDir, { recursive: true });
+  /** @type {Array<{ name: string, md: string }>} */
+  const batchFrags = [];
+  /** @param {string} name @param {string} md */
+  const stageFragment = (name, md) => {
+    batchFrags.push({ name, md: md.trim() });
+  };
 
   const pkg = JSON.parse(fs.readFileSync(path.resolve(root, "package.json"), "utf8"));
   const exportRows = Object.entries(pkg.exports ?? {}).map(([subpath, target]) => {
@@ -1085,7 +1156,7 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
       "Type Declarations": `\`${types}\``,
     };
   });
-  writeFragment(
+  stageFragment(
     "doc-exports.md",
     renderMarkdownTable(["Import Specifier", "Runtime Entry", "Type Declarations"], exportRows),
   );
@@ -1115,7 +1186,7 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
       return fs.existsSync(full) ? parseDefinitions(fs.readFileSync(full, "utf8"), p) : [];
     });
     if (rows.length > 0) {
-      writeFragment(
+      stageFragment(
         frag,
         renderMarkdownTable(["Symbol", "Kind", "Signature", "Description"], rows),
       );
@@ -1204,11 +1275,32 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
       }
     }
     for (const [frag, rows] of Object.entries(buckets)) {
-      writeFragment(frag, renderMarkdownTable(["Runtime", "Category", "Verified Case"], rows));
+      stageFragment(frag, renderMarkdownTable(["Runtime", "Category", "Verified Case"], rows));
     }
   }
 
-  const docTargets = ["README.md", "QUALITY.md", "docs/layar.md", "docs/davis.md"]
+  if (batchFrags.length > 0) {
+    const combined = batchFrags
+      .map(({ name, md }) => `<!-- __FRAG__:${name} -->\n\n${md}\n\n<!-- /__FRAG__:${name} -->`)
+      .join("\n\n");
+    const formatted = cp.execFileSync(biomeBin, ["format", "--stdin-file-path=fragments.md"], {
+      input: `${combined}\n`,
+      encoding: "utf8",
+    });
+    for (const { name } of batchFrags) {
+      const open = `<!-- __FRAG__:${name} -->`;
+      const close = `<!-- /__FRAG__:${name} -->`;
+      const sIdx = formatted.indexOf(open);
+      const eIdx = formatted.indexOf(close, sIdx + open.length);
+      if (sIdx === -1 || eIdx === -1) {
+        throw new Error(`[exert:sync] Failed to extract formatted fragment "${name}"`);
+      }
+      const body = formatted.slice(sIdx + open.length, eIdx).trim();
+      fs.writeFileSync(path.resolve(fragmentsDir, name), `${body}\n`, "utf8");
+    }
+  }
+
+  const docTargets = ["README.md", "QUALITY.md", "docs/lmnop.md", "docs/layar.md", "docs/davis.md"]
     .filter((rel) => fs.existsSync(path.resolve(root, rel)))
     .map((rel) => ({
       name: rel,
@@ -1278,15 +1370,122 @@ export async function syncReadme({ write, requireAllBenchmarks }) {
   return { markersVerified: totalVerified, updatedDocs };
 }
 
-/** @param {boolean} [stagedOnly] @param {string} [onlyCheck] */
-export async function verifyExertRules(stagedOnly = false, onlyCheck) {
+/**
+ * Verify examples/ manifest parity, extension coverage, CSS imports, and relative import resolution.
+ * @param {typeof import("node:fs")} fs
+ * @param {typeof import("node:path")} path
+ * @param {string} root
+ */
+async function verifyExamplesFreshness(fs, path, root) {
+  const { pathToFileURL } = await import("node:url");
+  const exDir = path.resolve(root, "examples");
+  const demosDir = path.resolve(exDir, "demos");
+  const manifestPath = path.resolve(demosDir, "manifest.js");
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error("[X01] Missing examples/demos/manifest.js.");
+  }
+  const rootEntries = fs
+    .readdirSync(exDir)
+    .filter((f) => !f.startsWith("."))
+    .sort();
+  if (rootEntries.join(",") !== "demos,index.css,index.html,index.js") {
+    throw new Error(
+      `[X01] examples/ root must contain only index.html, index.js, index.css, and demos/ (found: ${rootEntries.join(", ")}).`,
+    );
+  }
+  const { AREAS } =
+    /** @type {{ AREAS: readonly import("./examples/demos/manifest.js").DemoArea[] }} */ (
+      await import(`${pathToFileURL(manifestPath).href}?t=${Date.now()}`)
+    );
+  const indexCss = fs.readFileSync(path.resolve(exDir, "index.css"), "utf8");
+  /** @type {Set<string>} */
+  const expectedJs = new Set(["manifest.js"]);
+  /** @type {Set<string>} */
+  const expectedCss = new Set();
+
+  for (const area of AREAS) {
+    for (const tab of area.tabs) {
+      const jsFile = `${tab.id}.js`;
+      expectedJs.add(jsFile);
+      const jsAbs = path.resolve(demosDir, jsFile);
+      if (!fs.existsSync(jsAbs)) {
+        throw new Error(
+          `[X01] Manifest tab "${area.id}/${tab.id}" missing examples/demos/${jsFile}.`,
+        );
+      }
+      const src = fs.readFileSync(jsAbs, "utf8");
+      if (!/export\s+(?:async\s+)?function\s+mount\b/.test(src)) {
+        throw new Error(`[X01] examples/demos/${jsFile} must export function mount(host, signal).`);
+      }
+      if (tab.css) {
+        expectedCss.add(tab.css);
+        if (!fs.existsSync(path.resolve(demosDir, tab.css))) {
+          throw new Error(
+            `[X01] Manifest tab "${area.id}/${tab.id}" missing examples/demos/${tab.css}.`,
+          );
+        }
+        if (!indexCss.includes(`./demos/${tab.css}`)) {
+          throw new Error(`[X01] examples/index.css must @import "./demos/${tab.css}".`);
+        }
+      }
+    }
+  }
+
+  for (const file of fs.readdirSync(demosDir)) {
+    if (file.endsWith(".js") && !expectedJs.has(file)) {
+      throw new Error(
+        `[X01] Orphan demo module examples/demos/${file} not registered in manifest.js.`,
+      );
+    }
+    if (file.endsWith(".css") && !expectedCss.has(file)) {
+      throw new Error(
+        `[X01] Orphan demo stylesheet examples/demos/${file} not referenced in manifest.js.`,
+      );
+    }
+  }
+
+  /** @type {Set<string>} */
+  const usedExtensions = new Set();
+  const jsToCheck = [
+    path.resolve(exDir, "index.js"),
+    ...Array.from(expectedJs, (f) => path.resolve(demosDir, f)),
+  ];
+  for (const abs of jsToCheck) {
+    const clean = fs.readFileSync(abs, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of clean.matchAll(/(?:^|\n)\s*import\s+[\s\S]*?\s+from\s+["'](\.[^"']+)["']/g)) {
+      const resolved = path.resolve(path.dirname(abs), m[1]);
+      if (!fs.existsSync(resolved)) {
+        throw new Error(`[X01] Broken relative import "${m[1]}" in ${path.relative(root, abs)}.`);
+      }
+      const rel = path.relative(root, resolved).split(path.sep).join("/");
+      if (rel.startsWith("extensions/")) usedExtensions.add(rel);
+    }
+  }
+
+  for (const extSub of ["extensions/lmnop", "extensions/layar", "extensions/davis"]) {
+    const extDir = path.resolve(root, extSub);
+    if (!fs.existsSync(extDir)) continue;
+    for (const file of fs.readdirSync(extDir)) {
+      if (!file.endsWith(".js")) continue;
+      const rel = `${extSub}/${file}`;
+      if (!usedExtensions.has(rel)) {
+        throw new Error(
+          `[X01] Extension "${rel}" is not exercised by any demo in examples/demos/.`,
+        );
+      }
+    }
+  }
+}
+
+/** @param {boolean} [stagedOnly] @param {string} [onlyCheck] @param {{ skipDocMarkers?: boolean }} [opts] */
+export async function verifyExertRules(stagedOnly = false, onlyCheck, opts = {}) {
   const { cp, fs, path, root } = await loadNodeDeps();
   const { rules } = loadExertConfig();
   const pkg = JSON.parse(fs.readFileSync(path.resolve(root, "package.json"), "utf8"));
 
   /** @type {Record<string, () => Promise<void> | void>} */
   const handlers = {
-    dag() {
+    async dag() {
       if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
         throw new Error("[X01] Runtime dependencies are forbidden in lmnop.");
       }
@@ -1346,6 +1545,7 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
           }
         }
       }
+      await verifyExamplesFreshness(fs, path, root);
       /** @param {string} relDir */
       const scanQuotaBoundary = (relDir) => {
         const abs = path.resolve(root, relDir);
@@ -1455,7 +1655,9 @@ export async function verifyExertRules(stagedOnly = false, onlyCheck) {
       }
     },
     async "doc-markers"() {
-      if (!stagedOnly) await syncReadme({ write: false, requireAllBenchmarks: false });
+      if (!stagedOnly && !opts.skipDocMarkers) {
+        await syncReadme({ write: false, requireAllBenchmarks: false });
+      }
     },
     "code-health"() {
       const { codeHealth } = loadExertConfig();
@@ -2259,41 +2461,91 @@ async function checkActions(writeMode) {
 // 6. Unified `{ data, errors, extensions }` Pipeline Executor
 // ----------------------------------------------------------------------------
 
+export function sweepTempArtifacts() {
+  const getMod = /** @type {any} */ (globalThis).process?.getBuiltinModule;
+  if (typeof getMod !== "function") return;
+  const fs = /** @type {typeof import("node:fs")} */ (getMod("node:fs"));
+  const os = /** @type {typeof import("node:os")} */ (getMod("node:os"));
+  const path = /** @type {typeof import("node:path")} */ (getMod("node:path"));
+  const base = os.tmpdir();
+  /** @type {string[]} */
+  let entries = [];
+  try {
+    entries = fs.readdirSync(base);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    if (/^(?:\.?org\.chromium\.Chromium|lmnop-cdp-|mcp-)/.test(name)) {
+      try {
+        fs.rmSync(path.join(base, name), {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 30,
+        });
+      } catch {
+        // Ignore entries owned by other OS users
+      }
+    }
+  }
+}
+
 /**
  * @param {string[]} stages
  * @param {{ write?: boolean, strict?: boolean, outDir?: string }} [opts]
  * @returns {Promise<ExertEnvelope>}
  */
 export async function executeStages(stages, opts = {}) {
+  try {
+    return await runStagesInternal(stages, opts);
+  } finally {
+    sweepTempArtifacts();
+  }
+}
+
+/**
+ * @param {string[]} stages
+ * @param {{ write?: boolean, strict?: boolean, outDir?: string }} [opts]
+ * @returns {Promise<ExertEnvelope>}
+ */
+async function runStagesInternal(stages, opts = {}) {
   const t0 = performance.now();
   /** @type {Record<string, unknown>} */
   const data = {};
   /** @type {ExertErrorItem[]} */
   const errors = [];
+  let ranSync = false;
+  /** @type {Record<string, number>} */
+  const stageMs = {};
 
-  for (const stage of stages) {
+  /** @param {string} stage */
+  const execOne = async (stage) => {
+    const st0 = performance.now();
+    /** @type {ExertErrorItem[]} */
+    const stageErrs = [];
     try {
       if (stage === "lint") {
         const r = await stageLint(Boolean(opts.write));
         data.lint = r.data;
-        errors.push(...r.errors);
+        stageErrs.push(...r.errors);
       } else if (stage === "typecheck") {
         const r = await stageTypecheck();
         data.typecheck = r.data;
-        errors.push(...r.errors);
+        stageErrs.push(...r.errors);
       } else if (stage === "test") {
         const r = await stageTest();
         data.test = r.data;
-        errors.push(...r.errors);
+        stageErrs.push(...r.errors);
       } else if (stage === "cov") {
         const r = await stageCov();
         data.cov = r.data;
-        errors.push(...r.errors);
+        stageErrs.push(...r.errors);
       } else if (stage === "build" || stage === "size") {
         const b = await buildBundles(opts.outDir);
         const v = stage === "size" ? await verifyBundles() : null;
         data[stage] = { emitted: b.emitted, verified: Boolean(v), bundles: b.bundles };
-        errors.push(...b.failures);
+        stageErrs.push(...b.failures);
       } else if (stage === "verify-bundles") {
         data.verifyBundles = await verifyBundles(
           opts.outDir ? new URL(`${opts.outDir.replace(/\/?$/, "/")}`, import.meta.url) : undefined,
@@ -2303,19 +2555,23 @@ export async function executeStages(stages, opts = {}) {
           write: Boolean(opts.write),
           requireAllBenchmarks: Boolean(opts.strict),
         });
+        ranSync = true;
       } else if (stage === "verify") {
         const exertBin = await ensureExert();
-        data.verify = { ...(await verifyExertRules(false)), exertBin };
+        data.verify = {
+          ...(await verifyExertRules(false, undefined, { skipDocMarkers: ranSync })),
+          exertBin,
+        };
       } else if (stage === "actions") {
         const r = await checkActions(Boolean(opts.write));
         data.actions = r.data;
-        errors.push(...r.errors);
+        stageErrs.push(...r.errors);
       } else if (stage === "bench") {
         const r = await stageBench();
         data.bench = r.data;
-        errors.push(...r.errors);
+        stageErrs.push(...r.errors);
       } else {
-        errors.push({
+        stageErrs.push({
           message: `Unknown stage "${stage}"`,
           path: [stage],
           extensions: { code: "E_STAGE" },
@@ -2324,13 +2580,54 @@ export async function executeStages(stages, opts = {}) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const codeMatch = msg.match(/\[(X\d+)\]/);
-      errors.push({
+      stageErrs.push({
         message: msg,
         path: [stage],
         extensions: { code: codeMatch?.[1] ?? "E_EXEC" },
       });
     }
+    stageMs[stage] = Math.round(performance.now() - st0);
+    return stageErrs;
+  };
+
+  const ordered = [...stages];
+  const canOverlapActions = !opts.write && ordered.length > 1 && ordered.includes("actions");
+  if (canOverlapActions) {
+    ordered.splice(ordered.indexOf("actions"), 1);
+  }
+
+  /** @type {string[][]} */
+  const waves = [];
+  if (!opts.write && ordered.includes("lint") && ordered.includes("size")) {
+    const rest = ordered.filter((st) => st !== "lint" && st !== "size");
+    waves.push(["lint", "size"], ...rest.map((st) => [st]));
+  } else {
+    for (const st of ordered) waves.push([st]);
+  }
+
+  /** @type {Promise<ExertErrorItem[]> | null} */
+  let actionsPromise = null;
+
+  for (const wave of waves) {
+    if (
+      canOverlapActions &&
+      actionsPromise === null &&
+      wave.some((st) => st === "bench" || st === "cov" || st === "test")
+    ) {
+      actionsPromise = execOne("actions");
+    }
+    const lists = await Promise.all(wave.map((st) => execOne(st)));
+    for (const list of lists) errors.push(...list);
     if (errors.length > 0) break;
+  }
+
+  if (canOverlapActions) {
+    if (errors.length === 0 && actionsPromise === null) {
+      actionsPromise = execOne("actions");
+    }
+    if (actionsPromise !== null) {
+      errors.push(...(await actionsPromise));
+    }
   }
 
   const runtime = /** @type {any} */ (globalThis).Deno
@@ -2346,6 +2643,7 @@ export async function executeStages(stages, opts = {}) {
       ok: errors.length === 0,
       runtime,
       elapsedMs: Math.round(performance.now() - t0),
+      stageMs,
     },
   };
 }
@@ -2463,7 +2761,7 @@ async function runMcpServer() {
         result: {
           protocolVersion: params?.protocolVersion ?? "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "lmnop-exert", version: "0.5.0" },
+          serverInfo: { name: "lmnop-exert", version: "0.6.0" },
         },
       });
       return;
@@ -2676,12 +2974,11 @@ async function runHooksSubcommand(/** @type {string[]} */ args) {
 
 /**
  * Auto-download and cache the native Rust `exert` binary + `admin.min.html` UI
- * into `node_modules/.cache/lmnop/bin/` (mirrors `ensureEsbuild()`).
+ * into `node_modules/.bin/` (mirrors `ensureEsbuild()`).
  */
 export async function ensureExert() {
-  const { cp, fs, path, cacheRoot } = syncNodeBuiltins();
+  const { cp, fs, path, binDir } = syncNodeBuiltins();
   const crypto = await import("node:crypto");
-  const binDir = path.join(cacheRoot, "bin");
   const isWin = process.platform === "win32";
   const key = `${process.platform}-${process.arch}`;
   const usingCustomBin = Boolean(
@@ -2906,143 +3203,148 @@ const isDirectMain = (() => {
 })();
 
 if (isDirectMain) {
-  const jsonMode = rawArgs.includes("--json");
-  quietStdout = jsonMode;
-  const cleanArgs = rawArgs.filter((/** @type {string} */ a) => a !== "--json");
-  const [cmd = "help", ...rest] = cleanArgs;
+  void (async () => {
+    const jsonMode = rawArgs.includes("--json");
+    quietStdout = jsonMode;
+    const cleanArgs = rawArgs.filter((/** @type {string} */ a) => a !== "--json");
+    const [cmd = "help", ...rest] = cleanArgs;
 
-  /** @param {ExertEnvelope} env */
-  const finish = (env) => {
-    if (jsonMode) {
-      process.stdout.write(`${JSON.stringify(env)}\n`);
-    } else if (env.errors?.length) {
-      for (const err of env.errors) {
-        const loc = err.extensions?.file
-          ? ` (${err.extensions.file}:${err.extensions.line}:${err.extensions.col})`
-          : "";
-        console.error(`✖ [${err.extensions?.code ?? "ERR"}]${loc} ${err.message}`);
+    /** @param {ExertEnvelope} env */
+    const finish = (env) => {
+      if (jsonMode) {
+        process.stdout.write(`${JSON.stringify(env)}\n`);
+      } else if (env.errors?.length) {
+        for (const err of env.errors) {
+          const loc = err.extensions?.file
+            ? ` (${err.extensions.file}:${err.extensions.line}:${err.extensions.col})`
+            : "";
+          console.error(`✖ [${err.extensions?.code ?? "ERR"}]${loc} ${err.message}`);
+        }
+      } else {
+        console.info(
+          `✔ [exert] ${Array.isArray(env.extensions.stages) ? env.extensions.stages.join(" -> ") : cmd} (${env.extensions.elapsedMs}ms)`,
+        );
       }
-    } else {
-      console.info(
-        `✔ [exert] ${Array.isArray(env.extensions.stages) ? env.extensions.stages.join(" -> ") : cmd} (${env.extensions.elapsedMs}ms)`,
-      );
-    }
-    if (env.errors?.length) process.exitCode = 1;
-  };
+      if (env.errors?.length) process.exitCode = 1;
+    };
 
-  if (cmd === "mcp") {
-    await runExertBin(["serve", "--stdio", ...rest]);
-  } else if (cmd === "mcp-local") {
-    await runMcpServer();
-  } else if (cmd === "admin") {
-    await runExertBin(["serve", "--http", ...rest]);
-  } else if (cmd === "exert") {
-    await runExertBin(rest);
-  } else if (cmd === "rule") {
-    const checkName = rest.find((/** @type {string} */ a) => !a.startsWith("-"));
-    const t0 = performance.now();
-    try {
-      const res = await verifyExertRules(false, checkName);
-      finish({
-        data: res,
-        extensions: {
-          stages: [`rule:${checkName ?? "all"}`],
-          ok: true,
-          elapsedMs: Math.round(performance.now() - t0),
-        },
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const codeMatch = msg.match(/\[(X\d+)\]/);
-      finish({
-        errors: [
-          {
-            message: msg,
-            path: ["rule", checkName ?? "all"],
-            extensions: { code: codeMatch?.[1] ?? "E_RULE" },
+    if (cmd === "mcp") {
+      await runExertBin(["serve", "--stdio", ...rest]);
+    } else if (cmd === "mcp-local") {
+      await runMcpServer();
+    } else if (cmd === "admin") {
+      await runExertBin(["serve", "--http", ...rest]);
+    } else if (cmd === "exert") {
+      await runExertBin(rest);
+    } else if (cmd === "rule") {
+      const checkName = rest.find((/** @type {string} */ a) => !a.startsWith("-"));
+      const t0 = performance.now();
+      try {
+        const res = await verifyExertRules(false, checkName);
+        finish({
+          data: res,
+          extensions: {
+            stages: [`rule:${checkName ?? "all"}`],
+            ok: true,
+            elapsedMs: Math.round(performance.now() - t0),
           },
-        ],
-        extensions: {
-          stages: [`rule:${checkName ?? "all"}`],
-          ok: false,
-          elapsedMs: Math.round(performance.now() - t0),
-        },
-      });
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const codeMatch = msg.match(/\[(X\d+)\]/);
+        finish({
+          errors: [
+            {
+              message: msg,
+              path: ["rule", checkName ?? "all"],
+              extensions: { code: codeMatch?.[1] ?? "E_RULE" },
+            },
+          ],
+          extensions: {
+            stages: [`rule:${checkName ?? "all"}`],
+            ok: false,
+            elapsedMs: Math.round(performance.now() - t0),
+          },
+        });
+      }
+    } else if (cmd === "serve") {
+      await runServe();
+    } else if (cmd === "query") {
+      const topic = rest.find((/** @type {string} */ a) => !a.startsWith("-")) ?? "rules";
+      const filterArg = rest.find((/** @type {string} */ a) => a.startsWith("--filter="));
+      const env = executeQuery({ topic, filter: filterArg?.slice(9) });
+      if (jsonMode) process.stdout.write(`${JSON.stringify(env)}\n`);
+      else console.log(JSON.stringify(env, null, 2));
+    } else if (cmd === "hooks") {
+      const t0 = performance.now();
+      try {
+        const res = await runHooksSubcommand(rest);
+        finish({
+          data: { hooks: res },
+          extensions: {
+            stages: [`hooks:${rest[0] ?? "verify"}`],
+            ok: true,
+            elapsedMs: Math.round(performance.now() - t0),
+          },
+        });
+      } catch (err) {
+        finish({
+          data: null,
+          errors: [{ message: err instanceof Error ? err.message : String(err), path: ["hooks"] }],
+          extensions: {
+            stages: [`hooks:${rest[0] ?? "verify"}`],
+            ok: false,
+            elapsedMs: Math.round(performance.now() - t0),
+          },
+        });
+      }
+    } else if (cmd === "check") {
+      finish(
+        await executeStages(["lint", "typecheck", "cov", "size", "sync", "verify"], {
+          write: rest.includes("--write"),
+        }),
+      );
+    } else if (cmd === "ci") {
+      finish(
+        await executeStages(
+          ["actions", "bench", "lint", "typecheck", "cov", "size", "sync", "verify"],
+          {
+            write: false,
+            strict: true,
+          },
+        ),
+      );
+    } else if (
+      [
+        "lint",
+        "typecheck",
+        "test",
+        "cov",
+        "build",
+        "size",
+        "verify-bundles",
+        "bench",
+        "sync",
+        "verify",
+        "actions",
+      ].includes(cmd)
+    ) {
+      const posDir = rest.find((/** @type {string} */ a) => !a.startsWith("-"));
+      finish(
+        await executeStages([cmd], {
+          write: rest.includes("--write"),
+          strict: rest.includes("--strict"),
+          outDir: posDir,
+        }),
+      );
+    } else {
+      console.log(
+        "Usage: node .exert.mjs <lint|typecheck|test|cov|build|size|verify-bundles|bench|sync|verify|actions|check|ci|query|hooks|serve|mcp> [--write] [--json]",
+      );
+      if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
     }
-  } else if (cmd === "serve") {
-    await runServe();
-  } else if (cmd === "query") {
-    const topic = rest.find((/** @type {string} */ a) => !a.startsWith("-")) ?? "rules";
-    const filterArg = rest.find((/** @type {string} */ a) => a.startsWith("--filter="));
-    const env = executeQuery({ topic, filter: filterArg?.slice(9) });
-    if (jsonMode) process.stdout.write(`${JSON.stringify(env)}\n`);
-    else console.log(JSON.stringify(env, null, 2));
-  } else if (cmd === "hooks") {
-    const t0 = performance.now();
-    try {
-      const res = await runHooksSubcommand(rest);
-      finish({
-        data: { hooks: res },
-        extensions: {
-          stages: [`hooks:${rest[0] ?? "verify"}`],
-          ok: true,
-          elapsedMs: Math.round(performance.now() - t0),
-        },
-      });
-    } catch (err) {
-      finish({
-        data: null,
-        errors: [{ message: err instanceof Error ? err.message : String(err), path: ["hooks"] }],
-        extensions: {
-          stages: [`hooks:${rest[0] ?? "verify"}`],
-          ok: false,
-          elapsedMs: Math.round(performance.now() - t0),
-        },
-      });
-    }
-  } else if (cmd === "check") {
-    finish(
-      await executeStages(["lint", "typecheck", "cov", "size", "sync", "verify"], {
-        write: rest.includes("--write"),
-      }),
-    );
-  } else if (cmd === "ci") {
-    finish(
-      await executeStages(
-        ["actions", "bench", "lint", "typecheck", "cov", "size", "sync", "verify"],
-        {
-          write: false,
-          strict: true,
-        },
-      ),
-    );
-  } else if (
-    [
-      "lint",
-      "typecheck",
-      "test",
-      "cov",
-      "build",
-      "size",
-      "verify-bundles",
-      "bench",
-      "sync",
-      "verify",
-      "actions",
-    ].includes(cmd)
-  ) {
-    const posDir = rest.find((/** @type {string} */ a) => !a.startsWith("-"));
-    finish(
-      await executeStages([cmd], {
-        write: rest.includes("--write"),
-        strict: rest.includes("--strict"),
-        outDir: posDir,
-      }),
-    );
-  } else {
-    console.log(
-      "Usage: node .exert.mjs <lint|typecheck|test|cov|build|size|verify-bundles|bench|sync|verify|actions|check|ci|query|hooks|serve|mcp> [--write] [--json]",
-    );
-    if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
-  }
+  })().catch((err) => {
+    console.error(err instanceof Error ? err.stack || err.message : String(err));
+    process.exitCode = 1;
+  });
 }

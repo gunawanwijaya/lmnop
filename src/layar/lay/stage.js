@@ -250,6 +250,7 @@ export function lay(sources, wiring = {}, options = {}) {
     emitLayout,
   });
   const fitOpt = options.fit;
+  let lastFitKey = "";
   const syncFit = () => {
     if (!fitOpt || fitOpt === "contain" || rootCtrl.signal.aborted) return;
     const rect = root.getBoundingClientRect();
@@ -258,6 +259,9 @@ export function lay(sources, wiring = {}, options = {}) {
     const delta = typeof fitOpt === "function" ? fitOpt({ top, left }) : undefined;
     const dw = typeof delta?.w === "number" && Number.isFinite(delta.w) ? Math.round(delta.w) : 0;
     const dh = typeof delta?.h === "number" && Number.isFinite(delta.h) ? Math.round(delta.h) : 0;
+    const fitKey = `${top}:${dw}:${dh}`;
+    if (fitKey === lastFitKey) return;
+    lastFitKey = fitKey;
     root.dataset.fit = "viewport";
     root.style.setProperty("--lay-top", `${top}px`);
     root.style.setProperty("--lay-fit-w", `${dw}px`);
@@ -374,15 +378,19 @@ export function lay(sources, wiring = {}, options = {}) {
 
   /** @param {string} nextView */
   const transitionView = (nextView) => {
-    const doc = /** @type {Document & { startViewTransition?: (cb: () => void) => unknown }} */ (
-      globalThis.document
-    );
+    const doc =
+      /** @type {Document & { startViewTransition?: (cb: () => void) => { ready?: Promise<unknown>, finished?: Promise<unknown> } }} */ (
+        globalThis.document
+      );
     if (
       options.transitions &&
       typeof doc?.startViewTransition === "function" &&
       !hintsFeatures().reducedMotion
     ) {
-      doc.startViewTransition(() => applyView(nextView));
+      const vt = doc.startViewTransition(() => applyView(nextView));
+      const onSkip = () => {};
+      Promise.resolve(vt.ready).catch(onSkip);
+      Promise.resolve(vt.finished).catch(onSkip);
       return;
     }
     applyView(nextView);
@@ -486,11 +494,15 @@ export function lay(sources, wiring = {}, options = {}) {
 
   root._teardown = dispose;
 
+  if (activeView && !spec.views[activeView]) {
+    throw new RangeError(`lay: unknown view "${activeView}"`);
+  }
+
   // Synchronous boot
   if (!rootCtrl.signal.aborted) {
     syncResizeObserver();
     const viewNames = Object.keys(spec.views);
-    const firstView = activeView && spec.views[activeView] ? activeView : viewNames[0];
+    const firstView = activeView || viewNames[0];
     if (!options.layout || !restoreLayout(options.layout)) {
       if (firstView) applyView(firstView);
     }
@@ -502,7 +514,9 @@ export function lay(sources, wiring = {}, options = {}) {
     view: {
       get: () => activeView,
       set: (v) => {
-        transitionView(String(v));
+        const next = String(v);
+        if (!spec.views[next]) throw new RangeError(`lay: unknown view "${next}"`);
+        if (next !== activeView) transitionView(next);
       },
       enumerable: true,
     },

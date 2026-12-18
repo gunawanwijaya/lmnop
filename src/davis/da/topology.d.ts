@@ -1,9 +1,13 @@
+export type EdgeArrow = "forward" | "reverse" | "both" | "none";
+
 /** Graph node input for `topology()`. */
 export interface TopologyNodeInput {
   readonly id: string;
   readonly width?: number;
   readonly height?: number;
   readonly label?: string;
+  readonly class?: string;
+  readonly attrs?: Readonly<Record<string, string | number | boolean | null>>;
 }
 
 /** Directed graph edge input for `topology()`. */
@@ -12,6 +16,9 @@ export interface TopologyEdgeInput {
   readonly to: string;
   readonly id?: string;
   readonly label?: string;
+  readonly arrow?: EdgeArrow;
+  readonly class?: string;
+  readonly attrs?: Readonly<Record<string, string | number | boolean | null>>;
 }
 
 /** Positioned node output from `topology()`. */
@@ -24,6 +31,8 @@ export interface PositionedNode {
   readonly rank: number;
   readonly order: number;
   readonly label?: string;
+  readonly class?: string;
+  readonly attrs?: Readonly<Record<string, string | number | boolean | null>>;
 }
 
 /** Routed edge output from `topology()`. */
@@ -35,6 +44,9 @@ export interface RoutedEdge {
   readonly selfLoop: boolean;
   readonly points: ReadonlyArray<readonly [number, number]>;
   readonly label?: string;
+  readonly arrow?: EdgeArrow;
+  readonly class?: string;
+  readonly attrs?: Readonly<Record<string, string | number | boolean | null>>;
 }
 
 /** Spatial hash grid for O(1) hit-testing against positioned graph nodes. */

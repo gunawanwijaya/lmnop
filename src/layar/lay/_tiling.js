@@ -130,7 +130,25 @@ export function createTiling(ctx) {
       Object.entries(viewDef).filter(([k, v]) => !UNSAFE_KEYS.has(k) && v !== undefined)
     ).sort((a, b) => (a[1].index ?? 9999) - (b[1].index ?? 9999));
 
-    if (!entries.some(([, v]) => typeof v.split === "string" && SPLIT_DIRS.has(v.split))) {
+    for (const [id, p] of entries) {
+      if (p.split !== undefined && (typeof p.split !== "string" || !SPLIT_DIRS.has(p.split))) {
+        throw new TypeError(`lay: invalid split direction "${String(p.split)}" on pane "${id}"`);
+      }
+      if (
+        p.ratio !== undefined &&
+        (typeof p.ratio !== "number" || !Number.isFinite(p.ratio) || p.ratio <= 0 || p.ratio >= 1)
+      ) {
+        throw new RangeError(`lay: split ratio on pane "${id}" must be between 0 and 1`);
+      }
+      if (
+        p.min !== undefined &&
+        (typeof p.min !== "number" || !Number.isFinite(p.min) || p.min < 0)
+      ) {
+        throw new RangeError(`lay: min size on pane "${id}" must be >= 0`);
+      }
+    }
+
+    if (!entries.some(([, v]) => v.split !== undefined)) {
       return null;
     }
 
@@ -529,6 +547,8 @@ export function createTiling(ctx) {
     let hasFixed = false;
     /** @type {Set<string>} */
     const pinnedIds = new Set();
+    const rootW = Math.max(1, root.clientWidth);
+    const rootH = Math.max(1, root.clientHeight);
 
     /**
      * @param {SplitNode | null} node
@@ -566,8 +586,7 @@ export function createTiling(ctx) {
       }
       const spanPx = Math.max(
         1,
-        (node.axis === "x" ? root.clientWidth : root.clientHeight) *
-          ((node.axis === "x" ? w : h) / 100),
+        (node.axis === "x" ? rootW : rootH) * ((node.axis === "x" ? w : h) / 100),
       );
       const r = resolveRatio(node, spanPx);
 
@@ -614,8 +633,6 @@ export function createTiling(ctx) {
       }
     }
 
-    const rootW = Math.max(1, root.clientWidth);
-    const rootH = Math.max(1, root.clientHeight);
     /** @type {import("../ar/model.d.ts").SashDescriptor[]} */
     const sashDescs = [];
     for (const [k, s] of sashes.entries()) {

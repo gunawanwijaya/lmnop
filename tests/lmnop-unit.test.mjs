@@ -217,11 +217,67 @@ function kernelBrowserUnit({ hints, scheduler: loop, gesture }) {
       // Cover measure/mutate cancel, pre-aborted signal, default flush(), and 6ms time-slice deferral
       loop.measure(() => {}, { signal: preAb.signal })();
       loop.mutate(() => {}, { signal: preAb.signal })();
+      for (const badCall of [
+        () => loop.measure(/** @type {any} */ (null)),
+        () => loop.mutate(/** @type {any} */ (null)),
+        () => loop.mutate(() => {}, /** @type {any} */ ({ priority: "urgent" })),
+        () => loop.watch(/** @type {any} */ (null), () => {}),
+        () => loop.watch(document.body, /** @type {any} */ (null)),
+      ]) {
+        let threw = false;
+        try {
+          badCall();
+        } catch (e) {
+          threw = e instanceof TypeError;
+        }
+        assertEq(threw, true, "scheduler invalid argument throws TypeError");
+      }
+
+      const liveAb = new AbortController();
+      loop.measure(() => mmOrder.push("ab-meas"), { signal: liveAb.signal });
+      loop.mutate(() => mmOrder.push("ab-mut"), { signal: liveAb.signal });
+      const keepMeas = loop.measure(() => mmOrder.push("kept-meas"));
+      void keepMeas;
+      liveAb.abort();
       const cancelMeas = loop.measure(() => mmOrder.push("no-meas"));
       const cancelMut = loop.mutate(() => mmOrder.push("no-mut"));
       cancelMeas();
       cancelMut();
       loop.flush();
+      assertEq(mmOrder.pop(), "kept-meas");
+
+      // Fault isolation: throwing measure or mutate preserves subsequent queued tasks
+      let survivedMeas = false;
+      let survivedMut = false;
+      loop.measure(() => {
+        throw new Error("meas-boom");
+      });
+      loop.measure(() => {
+        survivedMeas = true;
+      });
+      let measErr = false;
+      try {
+        loop.flush();
+      } catch {
+        measErr = true;
+      }
+      loop.flush();
+      assertEq(measErr && survivedMeas, true, "surviving measure runs after throw");
+
+      loop.mutate(() => {
+        throw new Error("mut-boom");
+      });
+      loop.mutate(() => {
+        survivedMut = true;
+      });
+      let mutErr = false;
+      try {
+        loop.flush();
+      } catch {
+        mutErr = true;
+      }
+      loop.flush();
+      assertEq(mutErr && survivedMut, true, "surviving mutate runs after throw");
       let clk = 0;
       loop.measure(() => {
         clk += 7;
@@ -408,6 +464,44 @@ function kernelBrowserUnit({ hints, scheduler: loop, gesture }) {
       const pad = document.createElement("div");
       pad.style.cssText = "position:fixed;left:0;top:0;width:240px;height:160px;";
       document.body.append(pad);
+      for (const badGesture of [
+        () => gesture(/** @type {any} */ (null), {}),
+        () => gesture(/** @type {any} */ ({}), {}),
+        () => gesture(pad, {}, /** @type {any} */ ({ pinchMode: "bogus" })),
+        () => gesture(pad, {}, { zoomBounds: { min: -1, max: 2 } }),
+        () => gesture(pad, {}, { zoomBounds: { min: 0, max: 0 } }),
+        () => gesture(pad, {}, { zoomBounds: { min: 4, max: 2 } }),
+        () =>
+          gesture(
+            pad,
+            {},
+            {
+              zoomBounds: { min: Number.POSITIVE_INFINITY, max: Number.POSITIVE_INFINITY },
+            },
+          ),
+      ]) {
+        let gThrew = false;
+        try {
+          badGesture();
+        } catch (e) {
+          gThrew = e instanceof Error;
+        }
+        assertEq(gThrew, true, "invalid gesture config throws");
+      }
+      gesture(pad, {}, { zoomBounds: { min: 0.5 } })();
+      gesture(pad, {}, { zoomBounds: { max: 2 } })();
+      const noMoveDispose = gesture(pad, { onPan() {} });
+      pad.dispatchEvent(
+        new PointerEvent("pointermove", { pointerId: 77, clientX: 20, clientY: 20 }),
+      );
+      pad.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: 12, clientX: 20, clientY: 20, cancelable: true }),
+      );
+      pad.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: 12, clientX: 22, clientY: 20, cancelable: true }),
+      );
+      await raf();
+      noMoveDispose();
       gesture(pad, {}, { signal: preAb.signal })();
 
       let activated = 0;
@@ -836,7 +930,7 @@ function kernelBrowserUnit({ hints, scheduler: loop, gesture }) {
       const dZero = gesture(
         pad3,
         { onPan: () => {}, onZoom: () => {} },
-        { deadzone: 0, wheelPan: true, zoomBounds: { min: 0, max: 0 } },
+        { deadzone: 0, wheelPan: true, zoomBounds: { min: 0, max: 2 } },
       );
       // 1-finger 0-delta move (dx === 0 && dy === 0 with deadzone 0 -> L261 RHS false)
       pad3.dispatchEvent(
@@ -1257,6 +1351,18 @@ function lmnBrowserUnit({ lmn, op }) {
         badThrew = e instanceof TypeError;
       }
       assertEq(badThrew, true, "lmn.list null parent throws TypeError");
+      let dupThrew = false;
+      try {
+        lmn.list(
+          lmn("ul"),
+          [{ id: 1 }, { id: 1 }],
+          (x) => x.id,
+          () => lmn("li"),
+        );
+      } catch {
+        dupThrew = true;
+      }
+      assertEq(dupThrew, true, "lmn.list duplicate keys throw Error");
 
       const ul = lmn("ul", null, "seed");
       /** @param {{ id: number, v: string }} it */
@@ -1695,6 +1801,14 @@ test("lmnop (unit)", async (t) => {
             }),
           /tracked-boom/,
         );
+        await assert.rejects(() => op(/** @type {any} */ ("bad-opts")), TypeError);
+        await assert.rejects(() => op(/** @type {any} */ ([]), () => 1), TypeError);
+        await assert.rejects(() => op({ key: "k" }, /** @type {any} */ (123)), TypeError);
+        await assert.rejects(() => op({ key: "" }, () => 1), TypeError);
+        await assert.rejects(() => op({ key: /** @type {any} */ (42) }, () => 1), TypeError);
+        await assert.rejects(() => op({ timeout: -5 }, () => 1), RangeError);
+        await assert.rejects(() => op({ timeout: Number.NaN }, () => 1), RangeError);
+        await assert.rejects(() => op({ timeout: /** @type {any} */ ("50") }, () => 1), RangeError);
       },
     );
 
@@ -2269,9 +2383,22 @@ test("lmnop (unit)", async (t) => {
         assert.equal(st.health, "closed");
         assert.deepEqual(events, ["data:1", "stale", "gap", "closed"]);
 
+        assert.throws(() => stream(/** @type {any} */ ([1, 2])), TypeError);
+        assert.throws(() => stream(null, { staleAfter: -1 }), RangeError);
+        assert.throws(() => stream(null).pipe(/** @type {any} */ (null)), TypeError);
+        const { resize: resizeFn } = await import("../src/lmn/resize.js");
+        assert.throws(() => resizeFn(/** @type {any} */ (null), () => {}), TypeError);
+        assert.throws(
+          () => resizeFn(/** @type {any} */ ({ nodeType: 1 }), /** @type {any} */ (null)),
+          TypeError,
+        );
         assert.throws(
           () => template(/** @type {any} */ (null)),
           (e) => /** @type {any} */ (e).code === "E_BLUEPRINT",
+        );
+        assert.throws(
+          () => template(() => /** @type {any} */ ({}), { maxIdle: -1 }),
+          (e) => /** @type {any} */ (e).code === "E_BOUNDS",
         );
         let created = 0;
         const pool = template(

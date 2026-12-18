@@ -21,7 +21,13 @@ export function template(blueprint, opts = {}) {
     throw fail("E_BLUEPRINT", "template(blueprint): expected HTMLTemplateElement or () => Element");
   }
 
-  const maxIdle = typeof opts.maxIdle === "number" && opts.maxIdle >= 0 ? opts.maxIdle : 128;
+  if (
+    opts.maxIdle !== undefined &&
+    (typeof opts.maxIdle !== "number" || !Number.isFinite(opts.maxIdle) || opts.maxIdle < 0)
+  ) {
+    throw fail("E_BOUNDS", "template({ maxIdle }): maxIdle must be a non-negative finite number");
+  }
+  const maxIdle = opts.maxIdle ?? 128;
   /** @type {Map<string, T>} */
   const activeMap = new Map();
   /** @type {T[]} */

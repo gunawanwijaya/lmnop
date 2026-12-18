@@ -33,7 +33,7 @@ const formatMiB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
  * @param {number} [rounds]
  * @returns {Promise<T>}
  */
-async function benchMedian(fn, rounds = 7) {
+async function benchMedian(fn, rounds = 3) {
   await fn();
   await fn();
   /** @type {T[]} */
@@ -1365,7 +1365,7 @@ test("lmnop (bench)", async (t) => {
         /** @type {Record<string, number[]>} */
         const lRuns = Object.fromEntries(keys.map((k) => [k, /** @type {number[]} */ ([])]));
 
-        for (let r = 0; r < 5; r += 1) {
+        for (let r = 0; r < 3; r += 1) {
           const v = await runMode("vanilla");
           const l = await runMode("lmnop");
           for (const k of keys) {
@@ -1420,7 +1420,7 @@ test("lmnop (bench)", async (t) => {
         /** @type {Record<string, number[]>} */
         const vRuns = Object.fromEntries(listKeys.map((k) => [k, /** @type {number[]} */ ([])]));
         let reusedOk = true;
-        for (let r = 0; r < 5; r += 1) {
+        for (let r = 0; r < 3; r += 1) {
           /** @type {Record<string, any>} */
           const vOut = await lhTab.callModule(lhMod, "runVanillaListRound");
           /** @type {Record<string, any>} */

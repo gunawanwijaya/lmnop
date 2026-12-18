@@ -143,6 +143,20 @@ function arCore(job, options = {}) {
     onError,
   } = options;
 
+  if (
+    (every !== undefined &&
+      every !== false &&
+      typeof every !== "function" &&
+      !(Number.isFinite(every) && every > 0)) ||
+    (timeout !== undefined && !(Number.isFinite(timeout) && timeout > 0)) ||
+    (debounce !== undefined && !(Number.isFinite(debounce) && debounce >= 0)) ||
+    !(Number.isFinite(jitter) && jitter >= 0 && jitter <= 1)
+  ) {
+    throw new RangeError(
+      "ar(job, options): expected finite every/timeout > 0, debounce >= 0, and 0 <= jitter <= 1",
+    );
+  }
+
   return (ctx) => {
     const paneSig = ctx.signal;
     if (paneSig.aborted) return;

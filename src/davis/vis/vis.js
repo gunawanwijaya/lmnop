@@ -42,6 +42,16 @@ function ensureCustomElement() {
   lmn.define("da-vis");
 }
 
+/** @param {readonly [number, number] | null | undefined} d */
+function assertDomain(d) {
+  if (
+    d != null &&
+    (!Array.isArray(d) || d.length !== 2 || !Number.isFinite(d[0]) || !Number.isFinite(d[1]))
+  ) {
+    throw new RangeError("vis: domain must be a finite [min, max] tuple");
+  }
+}
+
 /** @param {unknown} v */
 function isLayarContext(v) {
   if (!v || typeof v !== "object") return false;
@@ -80,9 +90,28 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     return slot;
   }
 
+  const hostEl =
+    options.host && options.host.nodeType === 1 ? /** @type {HTMLElement} */ (options.host) : null;
+  const chrome = options.chrome !== false && hostEl?.dataset?.chrome !== "false";
+  const interactiveOpt = options.interactive !== false;
+  const geoProjection = /** @type {import("../davis.d.ts").GeoProjection | undefined} */ (
+    options.projection ?? hostEl?.dataset?.projection
+  );
+  if (requestedMode === "geo") assertGeoProjection(geoProjection);
+  assertDomain(options.domainX);
+  assertDomain(options.domainY);
+  if (
+    options.windowX !== undefined &&
+    (typeof options.windowX !== "number" ||
+      !Number.isFinite(options.windowX) ||
+      options.windowX <= 0)
+  ) {
+    throw new RangeError("vis: windowX must be a positive finite number");
+  }
+  const baseWindowX = options.windowX ?? null;
+
   const id = allocChartId();
   const ctrl = new AbortController();
-
   const initTier = claimChartSlot();
 
   /** @type {Exclude<import("./gov.js").VisMode, "auto">} */
@@ -95,24 +124,12 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
   });
   if (modeLocked) resolveMode?.(initMode);
 
-  const hostEl =
-    options.host && options.host.nodeType === 1 ? /** @type {HTMLElement} */ (options.host) : null;
-  const chrome = options.chrome !== false && hostEl?.dataset?.chrome !== "false";
-  const interactiveOpt = options.interactive !== false;
-  const geoProjection = /** @type {import("../davis.d.ts").GeoProjection | undefined} */ (
-    options.projection ?? hostEl?.dataset?.projection
-  );
-  if (requestedMode === "geo") assertGeoProjection(geoProjection);
-
   /** @param {import("./gov.js").VisFrame} f */
   const cloneGeoFrame = (f) => ({
     ...f,
     data: f.data.slice(),
     origins: f.origins ? f.origins.slice() : new Float64Array(f.shape[0]),
   });
-
-  const baseWindowX =
-    typeof options.windowX === "number" && options.windowX > 0 ? options.windowX : null;
 
   /** @type {import("./_paint.js").VisState} */
   const st = {
@@ -530,6 +547,8 @@ function mountVis(requestedMode, inputOrCtx, options = {}) {
     },
     viewport: {
       value: (/** @type {import("../davis.d.ts").ViewportPatch | undefined} */ patch) => {
+        assertDomain(patch?.domainX);
+        assertDomain(patch?.domainY);
         if (patch?.domainX) {
           st.customDomainX = patch.domainX;
           st.lastDomainX = patch.domainX;

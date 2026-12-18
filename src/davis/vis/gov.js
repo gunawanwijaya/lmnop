@@ -175,8 +175,7 @@ export function notifyTelemetry() {
 
 function flushGlobalFrame() {
   globalRaf = 0;
-  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  const t0 = now();
+  const t0 = performance.now();
 
   const ordered = [...dirtyQueue].sort((a, b) => {
     if (a.hovered !== b.hovered) return a.hovered ? -1 : 1;
@@ -189,30 +188,32 @@ function flushGlobalFrame() {
   }
 
   let paintedAppChart = false;
-  for (let i = 0; i < ordered.length; i += 1) {
-    const inst = ordered[i];
-    if (i > 0 && now() - t0 + inst.estMs() > localCfg.frameBudget) {
-      deferredFramesTotal += dirtyQueue.size;
-      break;
+  try {
+    for (let i = 0; i < ordered.length; i += 1) {
+      const inst = ordered[i];
+      if (i > 0 && performance.now() - t0 + inst.estMs() > localCfg.frameBudget) {
+        deferredFramesTotal += dirtyQueue.size;
+        break;
+      }
+      dirtyQueue.delete(inst);
+      if (!inst.isSelf()) paintedAppChart = true;
+      inst.paint();
+      if (performance.now() - t0 >= localCfg.frameBudget && dirtyQueue.size > 0) {
+        deferredFramesTotal += dirtyQueue.size;
+        break;
+      }
     }
-    dirtyQueue.delete(inst);
-    if (!inst.isSelf()) paintedAppChart = true;
-    inst.paint();
-    if (now() - t0 >= localCfg.frameBudget && dirtyQueue.size > 0) {
-      deferredFramesTotal += dirtyQueue.size;
-      break;
+  } finally {
+    lastFrameMs = performance.now() - t0;
+    frameTimes[frameIdx] = lastFrameMs;
+    frameIdx = (frameIdx + 1) % FRAME_RING;
+    if (frameCount < FRAME_RING) frameCount += 1;
+
+    if (paintedAppChart) notifyTelemetry();
+
+    if (dirtyQueue.size > 0 && typeof requestAnimationFrame === "function") {
+      globalRaf = /** @type {any} */ (loopFrame(flushGlobalFrame, { priority: "normal" }));
     }
-  }
-
-  lastFrameMs = now() - t0;
-  frameTimes[frameIdx] = lastFrameMs;
-  frameIdx = (frameIdx + 1) % FRAME_RING;
-  if (frameCount < FRAME_RING) frameCount += 1;
-
-  if (paintedAppChart) notifyTelemetry();
-
-  if (dirtyQueue.size > 0 && typeof requestAnimationFrame === "function") {
-    globalRaf = /** @type {any} */ (loopFrame(flushGlobalFrame, { priority: "normal" }));
   }
 }
 
@@ -340,17 +341,19 @@ export function budget(patch) {
       if (c.tier === "interactive") actualInter += 1;
     }
     setInteractiveCharts(actualInter, atomics);
-    const capInter = getInteractiveChartCap(atomics);
-    while (getInteractiveCharts(atomics) > capInter) {
-      const oldest = [...registry.values()]
+    const excess = getInteractiveCharts(atomics) - getInteractiveChartCap(atomics);
+    if (excess > 0) {
+      const victims = [...registry.values()]
         .filter((c) => c.tier === "interactive")
-        .sort((a, b) => a.lastTouch - b.lastTouch)[0];
-      if (!oldest) break;
-      oldest.setTier("passive");
-      releaseInteractiveSlot(atomics);
-      oldest.compact(localCfg.passivePoints);
-      demotionsTotal += 1;
-      schedulePaint(oldest);
+        .sort((a, b) => a.lastTouch - b.lastTouch);
+      for (let i = 0; i < excess; i += 1) {
+        const oldest = victims[i];
+        oldest.setTier("passive");
+        releaseInteractiveSlot(atomics);
+        oldest.compact(localCfg.passivePoints);
+        demotionsTotal += 1;
+        schedulePaint(oldest);
+      }
     }
     backfillInteractiveSlots();
     reclaimGlobalHeadroom(0);
@@ -375,34 +378,27 @@ export const telemetry = Object.assign(telemetryBus, {
     const queue = [readTelemetrySnapshot()];
     /** @type {((v?: undefined) => void) | null} */
     let wake = null;
+    const wakeUp = () => {
+      const w = wake;
+      wake = null;
+      w?.();
+    };
 
     const onSample = (/** @type {Event} */ ev) => {
       queue.push(/** @type {CustomEvent} */ (ev).detail);
       if (queue.length > 128) queue.shift();
-      const w = wake;
-      wake = null;
-      w?.();
+      wakeUp();
     };
     telemetryBus.addEventListener("sample", onSample);
 
     const hb = setInterval(() => {
       if (queue.length === 0) {
         queue.push(readTelemetrySnapshot());
-        const w = wake;
-        wake = null;
-        w?.();
+        wakeUp();
       }
     }, heartbeatMs);
 
-    opts.signal?.addEventListener(
-      "abort",
-      () => {
-        const w = wake;
-        wake = null;
-        w?.();
-      },
-      { once: true },
-    );
+    opts.signal?.addEventListener("abort", wakeUp, { once: true });
 
     try {
       while (!opts.signal?.aborted) {
@@ -437,6 +433,7 @@ export const telemetry = Object.assign(telemetryBus, {
     } finally {
       clearInterval(hb);
       telemetryBus.removeEventListener("sample", onSample);
+      opts.signal?.removeEventListener("abort", wakeUp);
     }
   },
 
@@ -467,8 +464,8 @@ export function inspect() {
     stalls: raw.gov_backpressure_stalls_total,
     promotions: raw.vis_governor_promotions_total,
     demotions: raw.vis_governor_demotions_total,
-    frameLastMs: a.frameLastMs || raw.vis_frame_last_ms,
-    frameP95Ms: a.frameP95Ms || raw.vis_frame_p95_ms,
+    frameLastMs: Math.max(a.frameLastMs, raw.vis_frame_last_ms),
+    frameP95Ms: Math.max(a.frameP95Ms, raw.vis_frame_p95_ms),
     frameDeferred: a.frameDeferred,
     pressure: loopPressure(),
     sharedMemory: raw.sharedMemory,

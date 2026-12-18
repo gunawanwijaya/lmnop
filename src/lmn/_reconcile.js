@@ -66,6 +66,17 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
     return parent;
   }
 
+  const nextKeys = new Array(nextLen);
+  const seenKeys = new Set();
+  for (let i = 0; i < nextLen; i += 1) {
+    const k = keyFn(items[i], i);
+    if (seenKeys.has(k)) {
+      throw new Error(`lmn.list: duplicate key "${String(k)}" at index ${i}`);
+    }
+    seenKeys.add(k);
+    nextKeys[i] = k;
+  }
+
   if (!prev || prev.length === 0) {
     if (parent.firstChild !== null) parent.textContent = "";
     /** @type {Array<{ key: unknown, el: Element, item: any }>} */
@@ -73,7 +84,7 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
     const frag = doc.createDocumentFragment();
     for (let i = 0; i < nextLen; i += 1) {
       const item = items[i];
-      const key = keyFn(item, i);
+      const key = nextKeys[i];
       const el = createFn(item, i);
       fresh[i] = { key, el, item };
       frag.appendChild(el);
@@ -94,7 +105,7 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
 
   while (oldStart <= oldEnd && newStart <= newEnd) {
     const item = items[newStart];
-    const key = keyFn(item, newStart);
+    const key = nextKeys[newStart];
     const oldRec = prev[oldStart];
     if (!Object.is(oldRec.key, key)) break;
     if (updateFn && !Object.is(oldRec.item, item)) {
@@ -107,7 +118,7 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
 
   while (oldStart <= oldEnd && newStart <= newEnd) {
     const item = items[newEnd];
-    const key = keyFn(item, newEnd);
+    const key = nextKeys[newEnd];
     const oldRec = prev[oldEnd];
     if (!Object.is(oldRec.key, key)) break;
     if (updateFn && !Object.is(oldRec.item, item)) {
@@ -124,7 +135,7 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
       const frag = doc.createDocumentFragment();
       for (let i = newStart; i <= newEnd; i += 1) {
         const item = items[i];
-        const key = keyFn(item, i);
+        const key = nextKeys[i];
         const el = createFn(item, i);
         next[i] = { key, el, item };
         frag.appendChild(el);
@@ -143,8 +154,8 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
 
   if (
     oldEnd - oldStart === newEnd - newStart &&
-    Object.is(prev[oldStart].key, keyFn(items[newEnd], newEnd)) &&
-    Object.is(prev[oldEnd].key, keyFn(items[newStart], newStart))
+    Object.is(prev[oldStart].key, nextKeys[newEnd]) &&
+    Object.is(prev[oldEnd].key, nextKeys[newStart])
   ) {
     const aRec = prev[oldStart];
     const bRec = prev[oldEnd];
@@ -166,7 +177,7 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
     newEnd -= 1;
     while (oldStart <= oldEnd) {
       const it = items[newStart];
-      const ky = keyFn(it, newStart);
+      const ky = nextKeys[newStart];
       const rc = prev[oldStart];
       if (!Object.is(rc.key, ky)) break;
       if (updateFn && !Object.is(rc.item, it)) updateFn(/** @type {TRow} */ (rc.el), it, newStart);
@@ -194,7 +205,7 @@ export function reconcileList(parent, items, keyFn, createFn, updateFn) {
   for (let i = 0; i < midLen; i += 1) {
     const newIdx = newStart + i;
     const item = items[newIdx];
-    const key = keyFn(item, newIdx);
+    const key = nextKeys[newIdx];
     const oldIdx = oldKeyToIdx.get(key);
     if (oldIdx !== undefined) {
       oldKeyToIdx.delete(key);

@@ -22,15 +22,31 @@ export const FRAME_TAG = Symbol.for("davis.frame");
  * @returns {VisFrame}
  */
 export function frameFromArrays(colsOrRows, opts = {}) {
+  if (!Array.isArray(colsOrRows)) {
+    throw new TypeError("da.frame(colsOrRows): expected an Array of columns or rows");
+  }
   const kind = opts.kind ?? "cols";
+  if (kind !== "cols" && kind !== "grid") {
+    throw new TypeError(`da.frame({ kind }): invalid kind "${String(kind)}"`);
+  }
+  if (opts.precision !== undefined && opts.precision !== "f32" && opts.precision !== "f64") {
+    throw new TypeError(`da.frame({ precision }): invalid precision "${String(opts.precision)}"`);
+  }
   const A = colsOrRows.length;
-  const B = A > 0 ? colsOrRows[0].length : 0;
+  const first = A > 0 ? colsOrRows[0] : null;
+  if (A > 0 && (!first || typeof first.length !== "number")) {
+    throw new TypeError("da.frame: expected ArrayLike columns or rows");
+  }
+  const B = first ? first.length : 0;
   const useF32 = opts.precision === "f32";
   const origins = new Float64Array(kind === "cols" ? A : B);
   const data = useF32 ? new Float32Array(A * B) : new Float64Array(A * B);
 
   for (let i = 0; i < A; i += 1) {
     const row = colsOrRows[i];
+    if (!row || typeof row.length !== "number" || row.length !== B) {
+      throw new RangeError("da.frame: all columns/rows must have identical length");
+    }
     if (useF32 && kind === "cols" && B > 0 && Number.isFinite(row[0])) origins[i] = row[0];
     for (let j = 0; j < B; j += 1) {
       const base = kind === "cols" ? origins[i] : 0;
@@ -59,6 +75,9 @@ export function frameFromArrays(colsOrRows, opts = {}) {
 export function frameFromGeoJson(geojson, opts = {}) {
   if (!geojson || typeof geojson !== "object") {
     throw new TypeError("da.geo(geojson): expected a GeoJSON object");
+  }
+  if (opts.precision !== undefined && opts.precision !== "f32" && opts.precision !== "f64") {
+    throw new TypeError(`da.geo({ precision }): invalid precision "${String(opts.precision)}"`);
   }
   const prop = opts.prop;
   const labelProp = opts.labelProp;

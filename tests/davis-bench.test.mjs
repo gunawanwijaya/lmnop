@@ -191,8 +191,8 @@ function visBrowserStress({ da, vis }) {
       const self = vis.line(
         vis.telemetry.stream({
           metric: "points",
-          sample: 50,
-          heartbeatMs: 150,
+          sampleMs: 16,
+          heartbeatMs: 35,
           signal: ctrl.signal,
         }),
         { windowX: 1.0 },
@@ -202,7 +202,7 @@ function visBrowserStress({ da, vis }) {
       await wait(100);
 
       const r0 = vis.telemetry.snapshot().vis_points_retained;
-      await wait(750);
+      await wait(850);
       const end = vis.telemetry.snapshot();
 
       ctrl.abort();

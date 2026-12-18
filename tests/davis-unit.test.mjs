@@ -445,6 +445,22 @@ function visBrowserUnit({ da, vis, lmn }) {
         badInputThrew = e instanceof TypeError;
       }
       if (!badInputThrew) throw new Error("Expected TypeError on invalid vis() input");
+      for (const badVisCfg of [
+        () => vis.line(null, { windowX: 0 }),
+        () => vis.line(null, { windowX: Number.NaN }),
+        () => vis.line(null, { domainX: /** @type {any} */ ("bad") }),
+        () => vis.line(null, { domainX: /** @type {any} */ ([0]) }),
+        () => vis.line(null, { domainX: [Number.NaN, 10] }),
+        () => cNull.viewport({ domainY: [0, Number.POSITIVE_INFINITY] }),
+      ]) {
+        let vThrew = false;
+        try {
+          badVisCfg();
+        } catch (e) {
+          vThrew = e instanceof RangeError;
+        }
+        if (!vThrew) throw new Error("Expected RangeError on invalid vis domain/windowX");
+      }
 
       async function* slowAsync() {
         yield da.frame([[0], [1]]);
@@ -3775,6 +3791,38 @@ function visBrowserUnit({ da, vis, lmn }) {
         await raf();
         govMod.unschedulePaint(cPreSecond);
         await raf();
+        // Fault isolation: a throwing chart paint() still re-schedules remaining dirtyQueue siblings
+        let siblingPainted = false;
+        const cBoom = {
+          ...cFirst,
+          id: 980005,
+          hovered: true,
+          paint() {
+            throw new Error("underlay-boom");
+          },
+        };
+        const cSurvivor = {
+          ...cSecond,
+          id: 980006,
+          hovered: false,
+          estMs: () => 0.1,
+          paint() {
+            siblingPainted = true;
+          },
+        };
+        govMod.schedulePaint(cBoom);
+        govMod.schedulePaint(cSurvivor);
+        const { scheduler: loop } = await import("../src/op/scheduler.js");
+        let caughtBoom = false;
+        try {
+          loop.flush();
+        } catch {
+          caughtBoom = true;
+        }
+        loop.flush();
+        if (!caughtBoom || !siblingPainted) {
+          throw new Error("Expected gov.js flushGlobalFrame to recover and paint sibling chart");
+        }
         govMod.localCfg.frameBudget = prevFb;
       }
 
@@ -3820,16 +3868,51 @@ function visBrowserUnit({ da, vis, lmn }) {
       root.append(host);
 
       const sampleInput = {
-        nodes: [{ id: "a", label: "Alpha" }, { id: "b" }, { id: "c" }, { id: "d" }],
+        nodes: [
+          {
+            id: "a",
+            label: "Alpha",
+            class: "styled",
+            attrs: { "data-kind": "src", "data-hot": true, style: "color:red" },
+          },
+          { id: "b" },
+          { id: "c" },
+          { id: "d" },
+        ],
         edges: [
-          { from: "a", to: "b", label: "next" },
-          { from: "b", to: "c" },
-          { from: "c", to: "d" },
+          {
+            from: "a",
+            to: "b",
+            label: "next",
+            arrow: /** @type {const} */ ("both"),
+            class: "dashed",
+            attrs: { "data-rel": "next" },
+          },
+          { from: "b", to: "c", arrow: /** @type {const} */ ("reverse"), class: "dashed" },
+          { from: "c", to: "d", arrow: /** @type {const} */ ("none") },
           { from: "a", to: "d" },
           { from: "d", to: "a", label: "loop" },
           { from: "b", to: "b", label: "retry" },
         ],
       };
+
+      for (const badGraph of [
+        () => graph(sampleInput, { direction: /** @type {any} */ ("DIAG") }),
+        () => graph(sampleInput, { lodScale: Number.NaN }),
+        () => graph(sampleInput, { maxDomNodes: -1 }),
+        () => graph(sampleInput, { minScale: 0 }),
+        () => graph(sampleInput, { minScale: 3, maxScale: 1 }),
+        () => graph(sampleInput, { maxScale: Number.POSITIVE_INFINITY }),
+        () => graph(sampleInput, { cullMargin: -2 }),
+      ]) {
+        let bgThrew = false;
+        try {
+          badGraph();
+        } catch (e) {
+          bgThrew = e instanceof RangeError;
+        }
+        must(bgThrew, "invalid vis.graph option throws RangeError");
+      }
 
       const g = graph(sampleInput, {
         lodScale: 0.5,
@@ -3845,6 +3928,13 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       must(g.data.nodes.length === 4, "g.data getter exposes layout");
       must(g.querySelector('[data-node-id="a"]')?.textContent === "Alpha", "node label renders");
+      const gNodeA = g.querySelector('[data-node-id="a"]');
+      must(gNodeA?.classList.contains("styled") === true, "node class applied");
+      must(gNodeA?.getAttribute("data-kind") === "src", "node data attr applied");
+      must(
+        gNodeA?.getAttribute("style")?.includes("color:red") !== true,
+        "blocked style attr not applied",
+      );
       must(g.querySelectorAll('[data-davis="edge-label"]').length === 3, "edge labels render");
       must(g.inspect().lod === "dom", "starts in DOM LOD mode");
       must(g.focus("b") === true, "focus existing node returns true");
@@ -4019,13 +4109,16 @@ function visBrowserUnit({ da, vis, lmn }) {
       );
       await raf();
       await raf();
+      document.documentElement.setAttribute("data-theme", "dark");
+      await raf();
+      document.documentElement.removeAttribute("data-theme");
+      await raf();
 
-      g.fit();
-      await raf();
-      await raf();
       host.style.width = "520px";
       host.style.height = "300px";
       await wait(35);
+      await raf();
+      g.fit();
       await raf();
       await raf();
       must(g.inspect().lod === "dom", "fit() transitions back to DOM LOD");
@@ -4240,18 +4333,28 @@ function visBrowserUnit({ da, vis, lmn }) {
       kHost.style.position = "fixed";
       kHost.style.top = "0";
       kHost.style.left = "0";
-      kHost.style.setProperty("--davis-bg", "#111827");
-      kHost.style.setProperty("--davis-surface", "#1f2937");
-      kHost.style.setProperty("--davis-edge", "#94a3b8");
-      kHost.style.setProperty("--davis-ink", "#f8fafc");
-      kHost.style.setProperty("--davis-accent", "#f59e0b");
+      kHost.style.setProperty("--vis-bg", "#111827");
+      kHost.style.setProperty("--vis-surface", "#1f2937");
+      kHost.style.setProperty("--vis-axis", "#94a3b8");
+      kHost.style.setProperty("--vis-fg", "#f8fafc");
+      kHost.style.setProperty("--vis-accent", "#f59e0b");
+      const kStyle = document.createElement("style");
+      kStyle.textContent =
+        '[data-davis~="node"].styled{background:#1e293b;border-right:1.5px solid #38bdf8;border-top:3px solid #38bdf8;color:#f8fafc}[data-davis="edge"].dashed [data-davis="edge-line"]{stroke:#f472b6;stroke-dasharray:4px 3px}';
+      kHost.append(kStyle);
       root.append(kHost);
 
       const gKbd = graph(
         {
-          nodes: [{ id: "a", label: "Alpha" }, { id: "b" }, { id: "b2" }, { id: "c" }, { id: "d" }],
+          nodes: [
+            { id: "a", label: "Alpha", class: "styled", attrs: { "data-kind": "src" } },
+            { id: "b" },
+            { id: "b2" },
+            { id: "c" },
+            { id: "d" },
+          ],
           edges: [
-            { from: "a", to: "b", label: "next" },
+            { from: "a", to: "b", label: "next", class: "dashed" },
             { from: "a", to: "b2" },
             { from: "b", to: "c" },
             { from: "b2", to: "c" },
@@ -4425,11 +4528,11 @@ function visBrowserUnit({ da, vis, lmn }) {
       must(gKbd.inspect().culled === 5, "all nodes culled when panned off-screen in Canvas LOD");
 
       // TB Canvas LOD with unthemed fallback + Escape clears active/selected state
-      kHost.style.removeProperty("--davis-bg");
-      kHost.style.removeProperty("--davis-surface");
-      kHost.style.removeProperty("--davis-edge");
-      kHost.style.removeProperty("--davis-ink");
-      kHost.style.removeProperty("--davis-accent");
+      kHost.style.removeProperty("--vis-bg");
+      kHost.style.removeProperty("--vis-surface");
+      kHost.style.removeProperty("--vis-axis");
+      kHost.style.removeProperty("--vis-fg");
+      kHost.style.removeProperty("--vis-accent");
       gKbd.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       must(
         gKbd.inspect().activeId === null && gKbd.inspect().selectedId === null,
@@ -4448,12 +4551,26 @@ function visBrowserUnit({ da, vis, lmn }) {
             to: "t1",
             backEdge: false,
             selfLoop: false,
+            arrow: /** @type {const} */ ("both"),
             points: [
               [50, 60],
               [50, 120],
             ],
           },
           { id: "te1", from: "t0", to: "t0", backEdge: false, selfLoop: false, points: [] },
+          {
+            id: "te2",
+            from: "t0",
+            to: "t1",
+            backEdge: false,
+            selfLoop: false,
+            points: [
+              [50, 60],
+              [50, 60],
+              [50, 120],
+            ],
+            label: "deg",
+          },
         ],
         bounds: { width: 100, height: 180 },
         hitGrid: { query: () => null },
@@ -4853,6 +4970,29 @@ test("davis (unit)", async (t) => {
         assert.equal(totalColsPts, 80);
 
         assert.throws(() => diamond.stream("missingOutput"), /unknown output/);
+        assert.throws(
+          () => da({ version: 1, nodes: {}, outputs: {} }, /** @type {any} */ (null)),
+          TypeError,
+        );
+        assert.throws(
+          () => da({ version: 1, nodes: {}, outputs: {} }, /** @type {any} */ ({})),
+          TypeError,
+        );
+        assert.throws(() => diamond.peek("colsOut", 0), RangeError);
+        assert.throws(() => diamond.collect("colsOut", { maxRows: 0 }), RangeError);
+        assert.throws(() => diamond.all(["colsOut"], { maxRows: -5 }), RangeError);
+        await assert.rejects(
+          async () => await diamond.collect("colsOut").with({ batchRows: 0 }),
+          RangeError,
+        );
+        await assert.rejects(
+          async () => await diamond.collect("colsOut").with({ maxRamBytes: 0 }),
+          RangeError,
+        );
+        await assert.rejects(
+          async () => await diamond.collect("colsOut").with({ maxRecordBytes: Number.NaN }),
+          RangeError,
+        );
 
         const maxRowsPlan = da(
           {
@@ -5670,6 +5810,19 @@ test("davis (unit)", async (t) => {
         assert.equal(rawGeom.shape[1], 1);
         const emptyFrame = da.frame([]);
         assert.deepEqual(emptyFrame.shape, [0, 0]);
+        assert.throws(() => da.frame(/** @type {any} */ (null)), TypeError);
+        assert.throws(() => da.frame(/** @type {any} */ ([null])), TypeError);
+        assert.throws(() => da.frame([[1, 2], [3]]), RangeError);
+        assert.throws(() => da.frame([[1]], { kind: /** @type {any} */ ("bogus") }), TypeError);
+        assert.throws(() => da.frame([[1]], { precision: /** @type {any} */ ("f16") }), TypeError);
+        assert.throws(
+          () =>
+            da.geo(
+              { type: "Point", coordinates: [0, 0] },
+              { precision: /** @type {any} */ ("f16") },
+            ),
+          TypeError,
+        );
 
         // 3. Columnar invalid fixed/i32/bool masks + string/fixed null expression branches + empty sortBy
         const maskPlan = da(
@@ -6236,6 +6389,10 @@ test("davis (unit)", async (t) => {
     await t.test(
       "positive/edge: topology multi-rank dummies, ports, TB direction, guards & hitGrid cell miss",
       () => {
+        assert.throws(
+          () => topology({ nodes: [], edges: [] }, { direction: /** @type {any} */ ("DIAG") }),
+          TypeError,
+        );
         const empty = topology(/** @type {any} */ ({}));
         assert.deepEqual(empty.nodes, []);
         assert.deepEqual(empty.edges, []);
@@ -6263,7 +6420,14 @@ test("davis (unit)", async (t) => {
         const lr = topology(
           {
             nodes: [
-              { id: "a", width: 120, height: 48, label: "Start" },
+              {
+                id: "a",
+                width: 120,
+                height: 48,
+                label: "Start",
+                class: "styled",
+                attrs: { "data-kind": "start" },
+              },
               { id: "a" },
               /** @type {any} */ (null),
               /** @type {any} */ ({ id: 42 }),
@@ -6276,7 +6440,15 @@ test("davis (unit)", async (t) => {
             edges: [
               /** @type {any} */ (null),
               { from: "a", to: "ghost" },
-              { id: "a-b", from: "a", to: "b", label: "next" },
+              {
+                id: "a-b",
+                from: "a",
+                to: "b",
+                label: "next",
+                arrow: "both",
+                class: "dashed",
+                attrs: { "data-kind": "flow" },
+              },
               { from: "a", to: "b2" },
               { from: "a", to: "d" },
               { from: "b", to: "c" },
@@ -6300,7 +6472,7 @@ test("davis (unit)", async (t) => {
         assert.equal(lr.direction, "LR");
         assert.equal(na.label, "Start");
         assert.equal(lr.edges.find((e) => e.id === "a-b")?.label, "next");
-        assert.equal(lr.edges.find((e) => e.backEdge)?.points.length, 4);
+        assert.equal(lr.edges.find((e) => e.backEdge)?.points.length, 6);
         for (const n of lr.nodes) {
           assert.ok(
             n.x >= 0 &&
@@ -6346,9 +6518,9 @@ test("davis (unit)", async (t) => {
         const tbR0 = tb.nodes.find((n) => n.id === "r0");
         const tbR3 = tb.nodes.find((n) => n.id === "r3");
         const tbBack = tb.edges.find((e) => e.backEdge);
-        assert.ok(tbR0 && tbR3 && tbBack && tbBack.points.length === 4);
-        assert.ok(tbBack.points[1][0] < Math.min(tbR0.x, tbR3.x));
-        assert.equal(tbBack.points[1][0], tbBack.points[2][0]);
+        assert.ok(tbR0 && tbR3 && tbBack && tbBack.points.length === 6);
+        assert.ok(tbBack.points[2][0] < Math.min(tbR0.x, tbR3.x));
+        assert.equal(tbBack.points[2][0], tbBack.points[3][0]);
         for (const e of tb.edges) {
           for (const [px, py] of e.points) {
             assert.ok(px >= 0 && py >= 0 && px <= tb.bounds.width && py <= tb.bounds.height);

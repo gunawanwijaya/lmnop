@@ -115,6 +115,14 @@ function makeDeferredQuery(execFn, baseOpts) {
   return Object.freeze(query);
 }
 
+/** @param {unknown} n @param {string} label */
+function assertRowLimit(n, label) {
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 1) {
+    throw new RangeError(`da.${label}: row limit must be >= 1`);
+  }
+  return Math.trunc(n);
+}
+
 /**
  * Compile and bind a declarative `plan.json` DAG (`PlanSpec`) without starting I/O until pulled or `await`ed.
  * @param {string | Record<string, any>} planInput
@@ -122,6 +130,9 @@ function makeDeferredQuery(execFn, baseOpts) {
  * @param {{ key?: string, abort?: boolean, signal?: AbortSignal, timeout?: number, batchRows?: number, maxRamBytes?: number, maxRecordBytes?: number }} [options]
  */
 function createPlanHandle(planInput, bindings, options = {}) {
+  if (!bindings?.sources || typeof bindings.sources !== "object") {
+    throw new TypeError("da(plan, bindings): bindings.sources object is required");
+  }
   const report = validate(planInput);
   if (!report.ok || !report.spec) {
     const summary = report.diagnostics
@@ -146,13 +157,24 @@ function createPlanHandle(planInput, bindings, options = {}) {
   };
 
   /** @param {Record<string, any>} runOpts @param {AbortSignal} signal */
-  const makeRunCtx = (runOpts, signal) => ({
-    signal,
-    batchRows: Math.max(16, Math.trunc(runOpts.batchRows ?? options.batchRows ?? 2048)),
-    maxRamBytes: runOpts.maxRamBytes ?? options.maxRamBytes ?? 128 * 1024 * 1024,
-    maxRecordBytes: runOpts.maxRecordBytes ?? options.maxRecordBytes ?? 4 * 1024 * 1024,
-    atomics,
-  });
+  const makeRunCtx = (runOpts, signal) => {
+    const rawBatch = runOpts.batchRows ?? options.batchRows ?? 2048;
+    const maxRamBytes = runOpts.maxRamBytes ?? options.maxRamBytes ?? 128 * 1024 * 1024;
+    const maxRecordBytes = runOpts.maxRecordBytes ?? options.maxRecordBytes ?? 4 * 1024 * 1024;
+    if (
+      !(rawBatch >= 1 && maxRamBytes > 0 && maxRecordBytes > 0) ||
+      !Number.isFinite(rawBatch + maxRamBytes + maxRecordBytes)
+    ) {
+      throw new RangeError("da: batchRows, maxRamBytes, and maxRecordBytes must be finite and > 0");
+    }
+    return {
+      signal,
+      batchRows: Math.max(16, Math.trunc(rawBatch)),
+      maxRamBytes,
+      maxRecordBytes,
+      atomics,
+    };
+  };
 
   /**
    * @param {string} outputName
@@ -269,14 +291,14 @@ function createPlanHandle(planInput, bindings, options = {}) {
 
     /** @param {string} outputName @param {number} [rows] */
     peek(outputName, rows = 10) {
-      return runBoundedQuery(outputName, Math.max(1, Math.trunc(rows)), true);
+      return runBoundedQuery(outputName, assertRowLimit(rows, "peek"), true);
     },
 
     /** @param {string} outputName @param {{ maxRows?: number }} [collectOpts] */
     collect(outputName, collectOpts = {}) {
       return runBoundedQuery(
         outputName,
-        Math.max(1, Math.trunc(collectOpts.maxRows ?? 50_000)),
+        assertRowLimit(collectOpts.maxRows ?? 50_000, "collect"),
         false,
       );
     },
@@ -289,7 +311,7 @@ function createPlanHandle(planInput, bindings, options = {}) {
     all(outputNames = Object.keys(spec.outputs), allOpts = {}) {
       const names = [...outputNames];
       const targets = names.map(resolveTargetId);
-      const maxRows = Math.max(1, Math.trunc(allOpts.maxRows ?? 50_000));
+      const maxRows = assertRowLimit(allOpts.maxRows ?? 50_000, "all");
       return makeDeferredQuery(
         (runOpts) =>
           op(

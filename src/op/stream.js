@@ -8,10 +8,20 @@
  * @returns {import("./stream.d.ts").StreamHandle<T>}
  */
 export function stream(source = null, opts = {}) {
+  if (source !== null && (typeof source !== "object" || !(Symbol.asyncIterator in source))) {
+    throw new TypeError("stream(source): source must be an AsyncIterable or null");
+  }
+  if (
+    opts.staleAfter !== undefined &&
+    (typeof opts.staleAfter !== "number" ||
+      !Number.isFinite(opts.staleAfter) ||
+      opts.staleAfter < 0)
+  ) {
+    throw new RangeError("stream({ staleAfter }): staleAfter must be a non-negative finite number");
+  }
   const ctrl = new AbortController();
   const sig = opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal;
-  const staleAfter =
-    typeof opts.staleAfter === "number" && opts.staleAfter > 0 ? opts.staleAfter : 0;
+  const staleAfter = opts.staleAfter ?? 0;
 
   /** @type {import("./stream.d.ts").StreamHealth} */
   let health = sig.aborted ? "closed" : "live";
@@ -90,6 +100,9 @@ export function stream(source = null, opts = {}) {
     push,
     markGap,
     pipe(onData, pipeOpts = {}) {
+      if (typeof onData !== "function") {
+        throw new TypeError("stream.pipe(onData): onData must be a function");
+      }
       if (sig.aborted) return () => {};
       const rec = {
         onData,

@@ -72,6 +72,7 @@ function ensureCarouselStyles() {
   transition: none;
 }
 .lmn-carousel-slide {
+  color: #f8fafc;
   flex: 0 0 100%;
   width: 100%;
   position: relative;
@@ -101,7 +102,7 @@ function ensureCarouselStyles() {
 .lmn-carousel-sub {
   margin: 0;
   font-size: 0.82rem;
-  opacity: 0.88;
+  color: rgb(248 250 252 / 0.88);
 }
 .lmn-carousel-hud {
   position: absolute;

@@ -7,6 +7,7 @@
   :root[data-theme],
   body[data-theme] {
     --vis-bg: light-dark(#ffffff, #0b0f19);
+    --vis-surface: light-dark(#f1f5f9, #1e293b);
     --vis-fg: light-dark(#111827, #f3f4f6);
     --vis-muted: light-dark(#6b7280, #9ca3af);
     --vis-grid: light-dark(#e5e7eb, #1f2937);
@@ -132,7 +133,7 @@
     .davis-vis-live[data-live="false"] {
       border-color: var(--vis-scrub);
       background: var(--vis-scrub);
-      color: #0b0f19;
+      color: light-dark(#111827, #0b0f19);
     }
 
     .davis-vis-live[hidden] {

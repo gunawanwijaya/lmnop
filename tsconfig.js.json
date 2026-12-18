@@ -1,5 +1,11 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/**/*.js", "extensions/**/*.js", ".exert.mjs", "tests/**/*.mjs"],
+  "include": [
+    "examples/**/*.js",
+    "extensions/**/*.js",
+    "src/**/*.js",
+    "tests/**/*.mjs",
+    ".exert.mjs"
+  ],
   "exclude": ["src/**/*.d.ts"]
 }
