@@ -2462,15 +2462,18 @@ async function checkActions(writeMode) {
 // ----------------------------------------------------------------------------
 
 export function sweepTempArtifacts() {
-  const getMod = /** @type {any} */ (globalThis).process?.getBuiltinModule;
+  const g = /** @type {any} */ (globalThis);
+  if (g.Deno) return;
+  const getMod = g.process?.getBuiltinModule;
   if (typeof getMod !== "function") return;
   const fs = /** @type {typeof import("node:fs")} */ (getMod("node:fs"));
   const os = /** @type {typeof import("node:os")} */ (getMod("node:os"));
   const path = /** @type {typeof import("node:path")} */ (getMod("node:path"));
-  const base = os.tmpdir();
+  let base = "";
   /** @type {string[]} */
   let entries = [];
   try {
+    base = os.tmpdir();
     entries = fs.readdirSync(base);
   } catch {
     return;
@@ -2500,7 +2503,9 @@ export async function executeStages(stages, opts = {}) {
   try {
     return await runStagesInternal(stages, opts);
   } finally {
-    sweepTempArtifacts();
+    if (stages.some((st) => st === "test" || st === "cov" || st === "bench")) {
+      sweepTempArtifacts();
+    }
   }
 }
 
