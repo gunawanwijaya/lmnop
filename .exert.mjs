@@ -3012,10 +3012,12 @@ export async function ensureExert() {
   if (hasBin && hasUi) return { binPath, uiPath };
 
   fs.mkdirSync(binDir, { recursive: true });
+  const ghToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  /** @type {Record<string, string>} */
+  const relHeaders = { Accept: "application/vnd.github+json", "User-Agent": "lmnop-exert" };
+  if (ghToken) relHeaders.Authorization = `Bearer ${ghToken}`;
   const relUrl = `https://api.github.com/repos/${EXERT_REPO}/releases/tags/v${EXERT_VERSION}`;
-  const relRes = await fetch(relUrl, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "lmnop-exert" },
-  });
+  const relRes = await fetch(relUrl, { headers: relHeaders });
   if (!relRes.ok) {
     throw new Error(
       `[exert:bin] Failed to query release v${EXERT_VERSION} (HTTP ${relRes.status})`,
