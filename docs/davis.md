@@ -1,7 +1,7 @@
 # <img src="../assets/davis-icon.svg" width="28" height="28" valign="middle" alt=""> davis (`da` + `vis`)
 
 [![Part of lmnop](https://img.shields.io/badge/lmnop-Layer%202%20Data%20%26%20Vis-3178C6)](../README.md)
-[![Brotli](https://img.shields.io/badge/brotli-11.88KB%20da%20%7C%2020.18KB%20vis%20%7C%2030.82KB%20davis-brightgreen)](../QUALITY.md)
+[![Brotli](https://img.shields.io/badge/brotli-11.88KB%20da%20%7C%2020.40KB%20vis%20%7C%2030.97KB%20davis-brightgreen)](../QUALITY.md)
 [![V8 Coverage](https://img.shields.io/badge/V8%20coverage-100.0%25%20lines%20%26%20funcs-brightgreen)](../QUALITY.md)
 
 Zero-DOM streaming columnar DAG & TSDB/topology engine (**`da`**) paired with a multi-tier SVG/Canvas visual governor & hybrid graph renderer (**`vis`**), exported together from `lmnop/davis` with **zero cross-imports** between `da` and `vis` (`X01`).
@@ -23,21 +23,21 @@ Back to overview: [`README.md`](../README.md) · Kernel manual: [`docs/lmnop.md`
 
 ## Subpath Imports & Extensions
 
-| Specifier                     | Entry                        | Zero-DOM Safe? | Role                                                                                                                             |
-| :---------------------------- | :--------------------------- | :------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| `lmnop/davis`                 | `./src/davis/davis.js`       | Browser DOM    | Combined `{ da, vis }` + protocol symbols (`<= 36 KB` Brotli)                                                                    |
-| `lmnop/davis/da`              | `./src/davis/da/da.js`       | **Yes**        | `da()` `PlanSpec` engine, `validate`, `quota`, `inspect`, `frame`, `geo`                                                         |
-| `lmnop/davis/da/frame`        | `./src/davis/da/frame.js`    | **Yes**        | Standalone `da.frame()` & `da.geo()` typed slab builders                                                                         |
-| `lmnop/davis/da/ring`         | `./src/davis/da/ring.js`     | **Yes**        | Fixed-capacity monotonic TSDB ring buffer                                                                                        |
-| `lmnop/davis/da/align`        | `./src/davis/da/align.js`    | **Yes**        | `O(N)` k-way multi-series timestamp aligner                                                                                      |
-| `lmnop/davis/da/decimate`     | `./src/davis/da/decimate.js` | **Yes**        | `O(N)` M4 pixel bucketer preserving peaks, troughs & `NaN` gaps                                                                  |
-| `lmnop/davis/da/topology`     | `./src/davis/da/topology.js` | **Yes**        | Cyclic-safe Sugiyama-lite DAG/FSA layout (`LR`/`TB`) + `HitGrid`                                                                 |
-| `lmnop/davis/vis`             | `./src/davis/vis/vis.js`     | Browser DOM    | `<da-vis>` 9-mode governor (`line`, `area`, `bar`/`bins`, `pie`, `scatter`, `spans`, `candle`, `grid`, `geo`, `spark`, `cursor`) |
-| `lmnop/davis/vis/graph`       | `./src/davis/vis/graph.js`   | Browser DOM    | Hybrid SVG/Canvas LOD + `template()` pooled DOM graph renderer                                                                   |
-| `lmnop/davis/vis/cursor`      | `./src/davis/vis/cursor.js`  | **Yes** (math) | Shared cross-chart scrub hub & mobile thumb-safe tooltip placement                                                               |
-| `lmnop/davis/vis/spark`       | `./src/davis/vis/spark.js`   | Browser DOM    | Compact `chrome: false, interactive: false` sparkline preset                                                                     |
-| `lmnop/davis/davis.css`       | `./src/davis/davis.css`      | CSS            | Scoped `@layer lmnop` + `@scope (da-vis)` layout & `light-dark()` `--vis-*` tokens                                               |
-| `lmnop/schemas/davis.v1.json` | `./schemas/davis.v1.json`    | JSON Schema    | Schema for declarative `PlanSpec` DAGs                                                                                           |
+| Specifier                     | Entry                        | Zero-DOM Safe? | Role                                                                                                                                |
+| :---------------------------- | :--------------------------- | :------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| `lmnop/davis`                 | `./src/davis/davis.js`       | Browser DOM    | Combined `{ da, vis }` + protocol symbols (`<= 36 KB` Brotli)                                                                       |
+| `lmnop/davis/da`              | `./src/davis/da/da.js`       | **Yes**        | `da()` `PlanSpec` engine, `validate`, `quota`, `inspect`, `frame`, `geo`                                                            |
+| `lmnop/davis/da/frame`        | `./src/davis/da/frame.js`    | **Yes**        | Standalone `da.frame()` & `da.geo()` typed slab builders                                                                            |
+| `lmnop/davis/da/ring`         | `./src/davis/da/ring.js`     | **Yes**        | Fixed-capacity monotonic TSDB ring buffer                                                                                           |
+| `lmnop/davis/da/align`        | `./src/davis/da/align.js`    | **Yes**        | `O(N)` k-way multi-series timestamp aligner                                                                                         |
+| `lmnop/davis/da/decimate`     | `./src/davis/da/decimate.js` | **Yes**        | `O(N)` M4 pixel bucketer preserving peaks, troughs & `NaN` gaps                                                                     |
+| `lmnop/davis/da/topology`     | `./src/davis/da/topology.js` | **Yes**        | Cyclic-safe Sugiyama-lite DAG/FSA layout (`LR`/`TB`) + `HitGrid`                                                                    |
+| `lmnop/davis/vis`             | `./src/davis/vis/vis.js`     | Browser DOM    | `<da-vis>` 9-mode governor (`line`, `area`, `bar`/`bins`, `pie`, `scatter`, `spans`, `candle`, `grid`, `geo`, `spark`, `cursor`)    |
+| `lmnop/davis/vis/graph`       | `./src/davis/vis/graph.js`   | Browser DOM    | Hybrid SVG/Canvas LOD + `template()` pooled DOM graph renderer                                                                      |
+| `lmnop/davis/vis/cursor`      | `./src/davis/vis/cursor.js`  | **Yes** (math) | Shared cross-chart scrub hub & mobile thumb-safe tooltip placement                                                                  |
+| `lmnop/davis/vis/spark`       | `./src/davis/vis/spark.js`   | Browser DOM    | Compact `chrome: false, interactive: false` sparkline preset (tree-shakeable; shares `_mount.js` with `line`/`area`/`bar`/`candle`) |
+| `lmnop/davis/davis.css`       | `./src/davis/davis.css`      | CSS            | Scoped `@layer lmnop` + `@scope (da-vis)` layout & `light-dark()` `--vis-*` tokens                                                  |
+| `lmnop/schemas/davis.v1.json` | `./schemas/davis.v1.json`    | JSON Schema    | Schema for declarative `PlanSpec` DAGs                                                                                              |
 
 **Zero-import extensions (`extensions/davis/`):** `csv.js` (streaming RFC 4180 CSV), `sse.js` (SSE JSON framing), `geo.js` (`createTileUnderlay`, great-circle arcs, Tile38 normalizer), `lgtm.js` (Prometheus/Loki/Tempo/Pyroscope), `media.js` (Web Audio EQ/spectrum), `rum.js` (`streamRum`, `governPressure`), and `export.js` (CSV/JSON/SVG export).
 

@@ -540,7 +540,9 @@ function visBrowserUnit({ da, vis, lmn }) {
       vis.budget({ maxInteractiveCharts: 32, maxInteractivePoints: 250_000, svgCeiling: 512 });
       /** @type {string} */
       const xyUrl = "/src/davis/vis/xy.js";
+      const lineUrl = "/src/davis/vis/line.js";
       const { buildXySvg, paintXyCanvas } = /** @type {any} */ (await import(xyUrl));
+      const { buildLineSvg, paintLineCanvas } = /** @type {any} */ (await import(lineUrl));
       /**
        * @param {number} dimsCount
        * @param {(col: number, i: number) => number} yFn
@@ -571,6 +573,7 @@ function visBrowserUnit({ da, vis, lmn }) {
           accent: "#38bdf8",
           scrub: "#fbbf24",
         },
+        driver: { lineSvg: buildLineSvg, lineCanvas: paintLineCanvas },
         ols: null,
         scrub: { idx: 2, dataX: (hxVal - 40) / 26, dataY: 50, label: "x=2" },
         valAt: (/** @type {number} */ col, /** @type {number} */ i) =>
@@ -1000,9 +1003,14 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       /** @type {string} */
       const xyModUrl = "/src/davis/vis/xy.js";
+      const candleModUrl = "/src/davis/vis/candle.js";
+      const lineModUrl = "/src/davis/vis/line.js";
       const { buildXySvg } = /** @type {any} */ (await import(xyModUrl));
+      const { buildCandleSvg } = /** @type {any} */ (await import(candleModUrl));
+      const { buildLineSvg } = /** @type {any} */ (await import(lineModUrl));
       buildXySvg({
         mode: "candle",
+        driver: { candleSvg: buildCandleSvg },
         cw: 240,
         ch: 80,
         x0: 30,
@@ -1027,6 +1035,7 @@ function visBrowserUnit({ da, vis, lmn }) {
       });
       buildXySvg({
         mode: "line",
+        driver: { lineSvg: buildLineSvg },
         cw: 240,
         ch: 40,
         x0: 30,
@@ -2985,6 +2994,11 @@ function visBrowserUnit({ da, vis, lmn }) {
 
       // --- vis-xy.js: non-finite & zero-span ticks, null scrub, seriesCount fallback, bearish/NaN candle & area scrub, Canvas out-of-bounds hx & right-edge pill flip
       const { buildXySvg: xySvg, paintXyCanvas: xyCvs } = await import("../src/davis/vis/xy.js");
+      if (hitTestPart(/** @type {any} */ ({ mode: "line" })) !== null)
+        throw new Error("expected null for non-part mode");
+      const { buildLineSvg, paintLineCanvas } = await import("../src/davis/vis/line.js");
+      const { buildAreaSvg, paintAreaCanvas } = await import("../src/davis/vis/area.js");
+      const { buildCandleSvg, paintCandleCanvas } = await import("../src/davis/vis/candle.js");
       const cEl = document.createElement("canvas");
       cEl.width = 260;
       cEl.height = 120;
@@ -3002,6 +3016,14 @@ function visBrowserUnit({ da, vis, lmn }) {
         visEnd: 1,
         len: 2,
         yb: { lo: 0, hi: 100, step: 50, ticks: [0, 50, 100] },
+        driver: {
+          lineSvg: buildLineSvg,
+          lineCanvas: paintLineCanvas,
+          areaSvg: buildAreaSvg,
+          areaCanvas: paintAreaCanvas,
+          candleSvg: buildCandleSvg,
+          candleCanvas: paintCandleCanvas,
+        },
         sx: (/** @type {number} */ v) => 36 + (v / 10) * 208,
         sy: (/** @type {number} */ v) => 96 - (v / 100) * 86,
       };
@@ -6605,5 +6627,147 @@ test("davis (unit)", async (t) => {
         );
       }
     });
+  });
+});
+
+/**
+ * @param {{
+ *   da: typeof import("../src/davis/da/da.js").da,
+ *   spark: typeof import("../src/davis/vis/spark.js").spark,
+ *   line: typeof import("../src/davis/vis/line.js").line,
+ *   area: typeof import("../src/davis/vis/area.js").area,
+ *   bar: typeof import("../src/davis/vis/bar.js").bar,
+ *   candle: typeof import("../src/davis/vis/candle.js").candle,
+ * }} deps
+ */
+function visLeafStandaloneUnit({ da, spark, line, area, bar, candle }) {
+  return {
+    async visLeafStandaloneUnit() {
+      const raf = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      const root = document.getElementById("root");
+      if (!root) throw new Error("Missing #root");
+      const host = document.createElement("div");
+      host.style.cssText = "display:grid;grid-template-columns:repeat(4,180px);gap:6px;";
+      root.append(host);
+
+      const nSmall = 24;
+      const xs = Array.from({ length: nSmall }, (_, i) => i);
+      const ys = xs.map((i) => 10 + (i % 7) * 5);
+      const lo = ys.map((v) => v - 3);
+      const hi = ys.map((v) => v + 4);
+      const ohlc = [
+        xs,
+        xs.map((i) => 90 + (i % 5)),
+        xs.map((i) => 95 + (i % 5)),
+        xs.map((i) => 100 + (i % 5)),
+        xs.map((i) => 105 + (i % 5)),
+        xs.map((i) => 110 + (i % 5)),
+      ];
+
+      const nBig = 5000;
+      const bxs = Array.from({ length: nBig }, (_, i) => i);
+      const bys = bxs.map((i) => (i * 17) % 100);
+      const bohlc = [
+        bxs,
+        bxs.map((i) => 90 + (i % 5)),
+        bxs.map((i) => 95 + (i % 5)),
+        bxs.map((i) => 100 + (i % 5)),
+        bxs.map((i) => 105 + (i % 5)),
+        bxs.map((i) => 110 + (i % 5)),
+      ];
+
+      const charts = /** @type {Array<{ name: string, el: any, expectCanvas?: boolean }>} */ ([
+        { name: "spark", el: spark(da.frame([xs, ys]), { chrome: false, interactive: false }) },
+        { name: "line", el: line(da.frame([xs, ys]), { label: "leaf-line" }) },
+        { name: "area", el: area(da.frame([xs, lo, hi]), { label: "leaf-area" }) },
+        { name: "bar-svg", el: bar(da.frame([ys]), { label: "leaf-bar" }) },
+        { name: "candle-svg", el: candle(da.frame(ohlc), { label: "leaf-candle" }) },
+        {
+          name: "bar-cvs",
+          el: bar(da.frame([bys]), { label: "leaf-bar-cvs" }),
+          expectCanvas: true,
+        },
+        {
+          name: "candle-cvs",
+          el: candle(da.frame(bohlc), { label: "leaf-candle-cvs" }),
+          expectCanvas: true,
+        },
+      ]);
+
+      try {
+        for (const c of charts) {
+          c.el.style.cssText = "width:180px;height:110px;display:block;";
+          host.append(c.el);
+        }
+        for (const c of charts) {
+          if (c.el.done) await c.el.done;
+        }
+        for (let f = 0; f < 30; f += 1) {
+          await raf();
+          const ready = charts.every((c) => {
+            const scope = c.el.shadowRoot ?? c.el;
+            return Boolean(scope.querySelector(c.expectCanvas ? "canvas" : "svg, canvas"));
+          });
+          if (ready) break;
+        }
+
+        for (const c of charts) {
+          const scope = c.el.shadowRoot ?? c.el;
+          const surf = scope.querySelector(c.expectCanvas ? "canvas" : "svg, canvas");
+          if (!surf) {
+            throw new Error(`Standalone ${c.name} failed to mount surface`);
+          }
+          if (c.name === "bar-svg") {
+            const r = surf.getBoundingClientRect();
+            surf.dispatchEvent(
+              new PointerEvent("pointermove", {
+                clientX: r.left + r.width * 0.5,
+                clientY: r.top + r.height * 0.5,
+                bubbles: true,
+              }),
+            );
+          }
+        }
+        await raf();
+        await raf();
+
+        const leaked = performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .filter((u) => /\/src\/davis\/vis\/(vis|part|geo)\.js(\?|$)/.test(u));
+        if (leaked.length > 0) {
+          throw new Error(
+            `Standalone leaf mounts fetched forbidden module(s): ${leaked.join(", ")}`,
+          );
+        }
+      } finally {
+        for (const c of charts) c.el.dispose?.();
+        host.remove();
+      }
+    },
+  };
+}
+
+test("davis/vis standalone leaf mounts operate without loading vis.js, part.js, or geo.js", async (t) => {
+  const pages = {
+    "/__vis_leaf.html": '<!doctype html><meta charset="utf-8"><div id="root"></div>',
+    "/__cdp/vis-leaf.mjs": cdpModule(visLeafStandaloneUnit, {
+      "/src/davis/da/da.js": ["da"],
+      "/src/davis/vis/spark.js": ["spark"],
+      "/src/davis/vis/line.js": ["line"],
+      "/src/davis/vis/area.js": ["area"],
+      "/src/davis/vis/bar.js": ["bar"],
+      "/src/davis/vis/candle.js": ["candle"],
+    }),
+  };
+  await withBrowser(pages, async ({ openTab }) => {
+    const tab = await openTab("/__vis_leaf.html", { coverage: false });
+    await runCdpUnits(t, tab, "/__cdp/vis-leaf.mjs", [
+      [
+        "standalone leaf mounts render SVG/Canvas and hit-test without barrel",
+        "visLeafStandaloneUnit",
+      ],
+    ]);
+    await tab.closeTab();
   });
 });

@@ -1,6 +1,6 @@
 // @ts-check
 import { createTimeNormalizer } from "./_shared.js";
-import { FRAME_TAG } from "./col.js";
+import { FRAME_TAG } from "./frame.js";
 
 /**
  * O(N) k-way multi-series timestamp join merging unaligned streams into a single planar Frame.

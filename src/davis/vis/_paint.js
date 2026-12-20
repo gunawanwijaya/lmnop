@@ -2,9 +2,7 @@
 
 import { lmn } from "../../lmn/lmn.js";
 import { pressure as loopPressure } from "../../op/scheduler.js";
-import { renderGeoCanvas } from "./geo.js";
 import { localCfg, schedulePaint } from "./gov.js";
-import { buildPartSvg, hitTestPart, paintPartCanvas } from "./part.js";
 import { bisectNearest, fmtNum } from "./store.js";
 import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } from "./xy.js";
 
@@ -31,9 +29,34 @@ import { buildXySvg, computeXyViewport, paintXyCanvas, resolveVisThemeColor } fr
  *   windowed: boolean,
  * }} PlotBox
  * @typedef {{
+ *   candleSvg?: (g: any, th: any, ink: string) => Element[],
+ *   candleCanvas?: (c: CanvasRenderingContext2D, g: any, th: any, ink: string, stride: number) => void,
+ *   binsSvg?: (g: any, colors: any) => Element[],
+ *   binsCanvas?: (c: CanvasRenderingContext2D, g: any, colors: any) => void,
+ *   binsHit?: (h: any) => any,
+ *   partSvg?: (g: any) => Element[],
+ *   partCanvas?: (c: CanvasRenderingContext2D, g: any) => void,
+ *   partHit?: (h: any) => any,
+ *   geoAssert?: (projection: any) => void,
+ *   geoRender?: (c: CanvasRenderingContext2D, frame: any, opts: any) => any,
+ *   geoHit?: (c: CanvasRenderingContext2D, targets: any, x: number, y: number, r?: number) => any,
+ * }} VisDriver
+ * @typedef {{
+ *   ink: string,
+ *   muted: string,
+ *   grid: string,
+ *   accent: string,
+ *   scrub: string,
+ *   up: string,
+ *   down: string,
+ *   bg: string,
+ * }} VisTheme
+ * @typedef {{
  *   destroyed: boolean,
  *   tier: import("./gov.js").VisTier,
  *   mode: Exclude<import("./gov.js").VisMode, "auto">,
+ *   driver: VisDriver,
+ *   theme: VisTheme | null,
  *   lastGeoFrame: import("./gov.js").VisFrame | null,
  *   geoTargets: import("./geo.js").GeoHitTarget[],
  *   geoHoverFeatId: number,
@@ -128,7 +151,12 @@ export function createPaintController(ctx) {
         c.save();
         c.scale(dpr, dpr);
         c.clearRect(0, 0, gw, gh);
-        const res = renderGeoCanvas(c, geoFrame, {
+        const geoRender = st.driver.geoRender;
+        if (!geoRender) {
+          c.restore();
+          return;
+        }
+        const res = geoRender(c, geoFrame, {
           projection: /** @type {import("../davis.d.ts").GeoProjection} */ (geoProjection),
           width: gw,
           height: gh,
@@ -166,16 +194,20 @@ export function createPaintController(ctx) {
     const { minX, maxX, minY, maxY } = store.bounds();
     const len = store.len();
     const dims = store.dims();
-    const theme = {
-      ink: resolveVisThemeColor(root, "--vis-fg", "#f8fafc"),
-      muted: resolveVisThemeColor(root, "--vis-muted", "#94a3b8"),
-      grid: resolveVisThemeColor(root, "--vis-grid", "rgba(148,163,184,0.15)"),
-      accent: resolveVisThemeColor(root, "--vis-accent", "#38bdf8"),
-      scrub: resolveVisThemeColor(root, "--vis-scrub", "#fbbf24"),
-      up: resolveVisThemeColor(root, "--vis-up", "#34d399"),
-      down: resolveVisThemeColor(root, "--vis-down", "#f87171"),
-      bg: resolveVisThemeColor(root, "--vis-bg", "#090e1a"),
-    };
+    let theme = st.theme;
+    if (!theme) {
+      theme = {
+        ink: resolveVisThemeColor(root, "--vis-fg", "#f8fafc"),
+        muted: resolveVisThemeColor(root, "--vis-muted", "#94a3b8"),
+        grid: resolveVisThemeColor(root, "--vis-grid", "rgba(148,163,184,0.15)"),
+        accent: resolveVisThemeColor(root, "--vis-accent", "#38bdf8"),
+        scrub: resolveVisThemeColor(root, "--vis-scrub", "#fbbf24"),
+        up: resolveVisThemeColor(root, "--vis-up", "#34d399"),
+        down: resolveVisThemeColor(root, "--vis-down", "#f87171"),
+        bg: resolveVisThemeColor(root, "--vis-bg", "#090e1a"),
+      };
+      if (root.isConnected) st.theme = theme;
+    }
     const vp = computeXyViewport({
       mode: st.mode,
       len,
@@ -274,6 +306,7 @@ export function createPaintController(ctx) {
         len,
         dims,
         theme,
+        driver: st.driver,
         minX,
         maxX,
         minY,
@@ -287,9 +320,11 @@ export function createPaintController(ctx) {
         sy,
       };
       const nodes =
-        st.mode === "pie" || st.mode === "bins" || st.mode === "spans"
-          ? buildPartSvg(geo)
-          : buildXySvg(geo);
+        st.mode === "pie" || st.mode === "spans"
+          ? (st.driver.partSvg?.(geo) ?? [])
+          : st.mode === "bins"
+            ? (st.driver.partSvg?.(geo) ?? st.driver.binsSvg?.(geo, geo.theme) ?? [])
+            : buildXySvg(geo);
 
       st.lastRenderer = "svg";
       if (!svgEl) {
@@ -337,6 +372,7 @@ export function createPaintController(ctx) {
           len,
           dims,
           theme,
+          driver: st.driver,
           minX,
           maxX,
           minY,
@@ -350,8 +386,11 @@ export function createPaintController(ctx) {
           sy,
         };
 
-        if (st.mode === "grid" || st.mode === "pie" || st.mode === "bins" || st.mode === "spans") {
-          paintPartCanvas(c, geo);
+        if (st.mode === "grid" || st.mode === "pie" || st.mode === "spans") {
+          st.driver.partCanvas?.(c, geo);
+        } else if (st.mode === "bins") {
+          if (st.driver.partCanvas) st.driver.partCanvas(c, geo);
+          else if (geo.len > 0) st.driver.binsCanvas?.(c, geo, geo.theme);
         } else {
           paintXyCanvas(c, geo);
         }
@@ -447,26 +486,27 @@ export function createPaintController(ctx) {
     const cw = Math.max(200, Math.round(st.cachedW));
     const ch = Math.max(130, Math.round(st.cachedH - 24));
 
-    const partHit = hitTestPart({
-      mode: st.mode,
-      mousePx,
-      mousePy,
-      pw,
-      ph,
-      plotBox,
-      cw,
-      ch,
-      len,
-      labels: st.sliceLabels,
-      minX,
-      maxX,
-      minY,
-      maxY,
-      grid: store.grid(),
-      valAt: store.valAt,
-      targetDataX,
-      svgBinsCount: !st.streaming && !plotBox.windowed && len <= localCfg.svgCeiling ? 20 : 24,
-    });
+    const partHit =
+      (st.driver.partHit ?? (st.mode === "bins" ? st.driver.binsHit : null))?.({
+        mode: st.mode,
+        mousePx,
+        mousePy,
+        pw,
+        ph,
+        plotBox,
+        cw,
+        ch,
+        len,
+        labels: st.sliceLabels,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        grid: store.grid(),
+        valAt: store.valAt,
+        targetDataX,
+        svgBinsCount: !st.streaming && !plotBox.windowed && len <= localCfg.svgCeiling ? 20 : 24,
+      }) ?? null;
 
     if (partHit) {
       if (partHit.clear) {

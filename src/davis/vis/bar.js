@@ -1,6 +1,6 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
-import { mountVisMode } from "./_shared.js";
+import { mountVis } from "./_mount.js";
 import { fmtNum } from "./store.js";
 
 /**
@@ -171,6 +171,12 @@ export function hitTestBins(h) {
   };
 }
 
+const BAR_DRIVER = {
+  binsSvg: buildBinsSvg,
+  binsCanvas: paintBinsCanvas,
+  binsHit: hitTestBins,
+};
+
 /**
  * Mount a `<da-vis>` binned bar / histogram visual.
  * @param {unknown} input
@@ -178,5 +184,5 @@ export function hitTestBins(h) {
  * @returns {import("../davis.d.ts").Visual}
  */
 export function bar(input, opts = {}) {
-  return mountVisMode("bins", input, opts);
+  return mountVis("bins", input, opts, BAR_DRIVER);
 }

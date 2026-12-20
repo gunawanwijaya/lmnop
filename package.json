@@ -1,6 +1,6 @@
 {
   "name": "lmnop",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Lightweight zero-VDOM DOM, SSR, reactive op, spatial stage (layar), and streaming columnar data/vis (davis) library",
   "type": "module",
   "sideEffects": false,

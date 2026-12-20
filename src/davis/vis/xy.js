@@ -2,9 +2,6 @@
 
 import { lmn } from "../../lmn/lmn.js";
 import { SERIES_PALETTE } from "./_shared.js";
-import { buildAreaSvg, paintAreaCanvas } from "./area.js";
-import { buildCandleSvg, paintCandleCanvas } from "./candle.js";
-import { buildLineSvg, paintLineCanvas } from "./line.js";
 import { bisectNearest, fmtNum, fmtTick, niceAxis } from "./store.js";
 
 const TAU = Math.PI * 2;
@@ -369,7 +366,7 @@ export function buildXySvg(g) {
       );
     }
   } else if (g.mode === "candle") {
-    nodes.push(...buildCandleSvg(g, th, ink));
+    nodes.push(...g.driver.candleSvg(g, th, ink));
   }
 
   if (g.scrub) {
@@ -587,7 +584,7 @@ export function paintXyCanvas(c, g) {
       c.setLineDash([]);
     }
   } else if (g.mode === "candle" && g.len > 0) {
-    paintCandleCanvas(c, g, th, ink, stride);
+    g.driver.candleCanvas(c, g, th, ink, stride);
   }
 
   if (g.scrub) {
@@ -685,4 +682,119 @@ export function paintXyCanvas(c, g) {
   }
 
   c.restore();
+}
+
+/**
+ * Build SVG `<path>` strokes for 1..N line series (or midline of an area band).
+ * @param {any} g
+ * @param {string} accent
+ * @returns {Element[]}
+ */
+export function buildLineSvg(g, accent) {
+  /** @type {Element[]} */
+  const out = [];
+  const seriesCount = g.mode === "line" && (g.dims ?? 2) > 2 ? g.dims - 1 : 1;
+  for (let sIdx = 0; sIdx < seriesCount; sIdx += 1) {
+    const colIdx = sIdx + 1;
+    const strokeCol = sIdx === 0 ? accent : SERIES_PALETTE[sIdx % SERIES_PALETTE.length];
+    let lineD = "";
+    let penDown = false;
+    for (let i = g.visStart; i <= g.visEnd; i += 1) {
+      const xv = g.valAt(0, i);
+      const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(colIdx, i);
+      if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
+        penDown = false;
+        continue;
+      }
+      lineD += `${penDown ? "L" : "M"}${g.sx(xv).toFixed(1)},${g.sy(yv).toFixed(1)}`;
+      penDown = true;
+    }
+    out.push(
+      lmn("path", {
+        d: lineD,
+        fill: "none",
+        stroke: strokeCol,
+        "stroke-width": 1.8,
+        "stroke-linejoin": "round",
+      }),
+    );
+  }
+  return out;
+}
+
+/**
+ * Paint Canvas 2D polyline strokes for 1..N line series (or midline of an area band).
+ * @param {CanvasRenderingContext2D} c
+ * @param {any} g
+ * @param {string} accent
+ * @param {number} stride
+ */
+export function paintLineCanvas(c, g, accent, stride) {
+  const seriesCount = g.mode === "line" && (g.dims ?? 2) > 2 ? g.dims - 1 : 1;
+  for (let sIdx = 0; sIdx < seriesCount; sIdx += 1) {
+    const colIdx = sIdx + 1;
+    c.strokeStyle = sIdx === 0 ? accent : SERIES_PALETTE[sIdx % SERIES_PALETTE.length];
+    c.lineWidth = 1.65;
+    c.beginPath();
+    let penDown = false;
+    for (let i = g.visStart; i <= g.visEnd; i += stride) {
+      const xv = g.valAt(0, i);
+      const yv = g.mode === "area" ? (g.valAt(1, i) + g.valAt(2, i)) * 0.5 : g.valAt(colIdx, i);
+      if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
+        penDown = false;
+        continue;
+      }
+      const px = g.sx(xv);
+      const py = g.sy(yv);
+      if (!penDown) c.moveTo(px, py);
+      else c.lineTo(px, py);
+      penDown = true;
+    }
+    c.stroke();
+  }
+}
+
+/**
+ * Build SVG shaded area polygon + midline stroke.
+ * @param {any} g
+ * @param {string} accent
+ * @returns {Element[]}
+ */
+export function buildAreaSvg(g, accent) {
+  let areaD = "";
+  for (let i = g.visStart; i <= g.visEnd; i += 1) {
+    areaD += `${i === g.visStart ? "M" : "L"}${g.sx(g.valAt(0, i)).toFixed(1)},${g.sy(g.valAt(2, i)).toFixed(1)}`;
+  }
+  for (let i = g.visEnd; i >= g.visStart; i -= 1) {
+    areaD += `L${g.sx(g.valAt(0, i)).toFixed(1)},${g.sy(g.valAt(1, i)).toFixed(1)}`;
+  }
+  return [lmn("path", { d: `${areaD}Z`, fill: accent, opacity: 0.22 }), ...buildLineSvg(g, accent)];
+}
+
+/**
+ * Paint Canvas 2D shaded area polygon + midline stroke.
+ * @param {CanvasRenderingContext2D} c
+ * @param {any} g
+ * @param {string} accent
+ * @param {number} stride
+ */
+export function paintAreaCanvas(c, g, accent, stride) {
+  c.fillStyle = accent;
+  c.globalAlpha = 0.22;
+  c.beginPath();
+  let lastVisited = g.visStart;
+  for (let i = g.visStart; i <= g.visEnd; i += stride) {
+    lastVisited = i;
+    const px = g.sx(g.valAt(0, i));
+    const py = g.sy(g.valAt(2, i));
+    if (i === g.visStart) c.moveTo(px, py);
+    else c.lineTo(px, py);
+  }
+  for (let i = lastVisited; i >= g.visStart; i -= stride) {
+    c.lineTo(g.sx(g.valAt(0, i)), g.sy(g.valAt(1, i)));
+  }
+  c.closePath();
+  c.fill();
+  c.globalAlpha = 1;
+  paintLineCanvas(c, g, accent, stride);
 }

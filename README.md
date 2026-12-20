@@ -1,4 +1,4 @@
-# <img src="./assets/lmnop-icon.svg" width="28" height="28" valign="middle" alt=""> lmnop `v0.6.0`
+# <img src="./assets/lmnop-icon.svg" width="28" height="28" valign="middle" alt=""> lmnop `v0.6.1`
 
 [![CI](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml/badge.svg)](https://github.com/gunawanwijaya/lmnop/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/lmnop)](https://www.npmjs.com/package/lmnop)
@@ -11,7 +11,7 @@
 
 Zero-dependency, zero-VDOM web stack built on native platform primitives (`<template>`, `DOMParser`, `CustomElements`, `EventTarget`, `AbortSignal.any`, `AbortSignal.timeout`, `ResizeObserver`, `IntersectionObserver`, `queueMicrotask`, and TypedArrays).
 
-This root README is the **at-a-glance checkpoint for `v0.6.0`**. Full specifications, API contracts, usage rules, pitfalls, performance invariants, and fail-fast error tables live in the three paired product manuals under `docs/`.
+This root README is the **at-a-glance checkpoint for `v0.6.1`**. Full specifications, API contracts, usage rules, pitfalls, performance invariants, and fail-fast error tables live in the three paired product manuals under `docs/`.
 
 ---
 
@@ -161,7 +161,7 @@ Import `lmnop/layar/layar.css` and `lmnop/davis/davis.css` for base layout and `
 
 ---
 
-## Bundle Size Budgets (`v0.6.0`)
+## Bundle Size Budgets (`v0.6.1`)
 
 Auto-synced by `npm run sync` (full coverage & benchmark ledger in [`QUALITY.md`](./QUALITY.md)):
 
@@ -178,9 +178,9 @@ Auto-synced by `npm run sync` (full coverage & benchmark ledger in [`QUALITY.md`
 | `lmnop/layar` (`src/layar/layar.js`)         |  `41,432 B` | `15,276 B` | **`13,731 B`** | `189,451 B` | `<= 14,500 B` |
 | `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `36,456 B` | `13,443 B` | **`12,089 B`** | `165,355 B` | `<= 14,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,930 B` |  `2,266 B` |  **`2,063 B`** |  `24,150 B` |  `<= 2,600 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `101,906 B` | `34,925 B` | **`30,823 B`** | `437,100 B` | `<= 36,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `102,578 B` | `35,072 B` | **`30,968 B`** | `439,658 B` | `<= 36,000 B` |
 | `lmnop/davis/da` (`src/davis/da/da.js`)      |  `38,443 B` | `13,181 B` | **`11,878 B`** | `175,021 B` | `<= 14,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,943 B` | `22,935 B` | **`20,183 B`** | `273,400 B` | `<= 24,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `65,609 B` | `23,086 B` | **`20,404 B`** | `275,911 B` | `<= 24,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |   `7,224 B` |  `1,930 B` |  **`1,702 B`** |  `17,219 B` |  `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |   `2,681 B` |  `1,090 B` |    **`921 B`** |   `5,731 B` |  `<= 1,400 B` |
 <!-- /bench-size.md -->
@@ -205,7 +205,8 @@ Enforced `.exert.jsonl` gates: **`X01`** zero-dep two-layer DAG, **`X02`** brows
 
 ## Release Checkpoint & Next (`v0.7.0` Direction)
 
-- **`v0.6.0` (current):** Hardened fail-fast validation across all 6 modules, `O(1)` `AbortSignal` multiplexing in `op/scheduler`, cached Canvas LOD theme/style probes in `vis/graph`, hoisted tiling reflows in `lay`, and unified SPA showcase in `examples/`.
+- **`v0.6.1` (current):** Decoupled `davis/vis` via direct renderer driver injection (`_mount.js`) with zero import cycles so leaf subpaths (`spark`, `line`, `area`, `bar`, `candle`) tree-shake unused renderers, cached per-chart `--vis-*` theme probes in `_paint.js`, and removed per-sample scratch allocations and redundant `col.js` imports in `da/ring` & `da/align`.
+- **`v0.6.0`:** Hardened fail-fast validation across all 6 modules, `O(1)` `AbortSignal` multiplexing in `op/scheduler`, cached Canvas LOD theme/style probes in `vis/graph`, hoisted tiling reflows in `lay`, and unified SPA showcase in `examples/`.
 - **Planned `v0.7.0` cut:** Plain `<div>` hosts replacing `<lay-ar>`/`<da-vis>` with donut `@scope` stylesheets, first-class `axes: false` & per-series `series: SeriesStyle[]` on `vis.line`, `gapPolicy: "hold-dashed" | "band"`, built-in `lay:dragstart`/`lay:dragend` pressure handshakes, and `storageKey` persistence.
 
 ---

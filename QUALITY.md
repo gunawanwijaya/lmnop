@@ -37,31 +37,31 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 ## 3. Browser V8 Coverage (CDP)
 
 <!-- unit-cover-cdp.md -->
-| File                      |      Line % |   Branch % |     Funcs % | Uncovered Lines |
-| :------------------------ | ----------: | ---------: | ----------: | :-------------- |
-| `src/davis/vis/area.js`   |     100.00% |    100.00% |     100.00% | —               |
-| `src/davis/vis/bar.js`    |     100.00% |     96.30% |     100.00% | —               |
-| `src/davis/vis/candle.js` |     100.00% |    100.00% |     100.00% | —               |
-| `src/davis/vis/cursor.js` |     100.00% |    100.00% |     100.00% | —               |
-| `src/davis/vis/geo.js`    |     100.00% |     98.85% |     100.00% | —               |
-| `src/davis/vis/gov.js`    |     100.00% |     95.00% |     100.00% | —               |
-| `src/davis/vis/graph.js`  |     100.00% |     95.09% |     100.00% | —               |
-| `src/davis/vis/line.js`   |     100.00% |     96.55% |     100.00% | —               |
-| `src/davis/vis/part.js`   |     100.00% |     97.18% |     100.00% | —               |
-| `src/davis/vis/spark.js`  |     100.00% |    100.00% |     100.00% | —               |
-| `src/davis/vis/store.js`  |     100.00% |     95.40% |     100.00% | —               |
-| `src/davis/vis/vis.js`    |     100.00% |     98.95% |     100.00% | —               |
-| `src/davis/vis/xy.js`     |     100.00% |     93.87% |     100.00% | —               |
-| `src/layar/lay/lay.js`    |     100.00% |    100.00% |     100.00% | —               |
-| `src/layar/lay/pane.js`   |     100.00% |    100.00% |     100.00% | —               |
-| `src/layar/lay/split.js`  |     100.00% |     93.33% |     100.00% | —               |
-| `src/layar/lay/stage.js`  |     100.00% |     96.67% |     100.00% | —               |
-| `src/lmn/dom.js`          |     100.00% |     94.80% |     100.00% | —               |
-| `src/lmn/gesture.js`      |     100.00% |     96.59% |     100.00% | —               |
-| `src/lmn/hints.js`        |     100.00% |     96.00% |     100.00% | —               |
-| `src/lmn/lmn.js`          |     100.00% |    100.00% |     100.00% | —               |
-| `src/op/scheduler.js`     |     100.00% |     96.84% |     100.00% | —               |
-| **all cdp files**         | **100.00%** | **96.11%** | **100.00%** | —               |
+| File                      |     Line % |   Branch % |     Funcs % | Uncovered Lines |
+| :------------------------ | ---------: | ---------: | ----------: | :-------------- |
+| `src/davis/vis/area.js`   |    100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/bar.js`    |    100.00% |     96.30% |     100.00% | —               |
+| `src/davis/vis/candle.js` |    100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/cursor.js` |    100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/geo.js`    |    100.00% |     98.85% |     100.00% | —               |
+| `src/davis/vis/gov.js`    |    100.00% |     95.00% |     100.00% | —               |
+| `src/davis/vis/graph.js`  |    100.00% |     95.09% |     100.00% | —               |
+| `src/davis/vis/line.js`   |    100.00% |     96.55% |     100.00% | —               |
+| `src/davis/vis/part.js`   |     99.65% |     96.50% |     100.00% | 351             |
+| `src/davis/vis/spark.js`  |    100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/store.js`  |    100.00% |     95.40% |     100.00% | —               |
+| `src/davis/vis/vis.js`    |    100.00% |    100.00% |     100.00% | —               |
+| `src/davis/vis/xy.js`     |    100.00% |     93.87% |     100.00% | —               |
+| `src/layar/lay/lay.js`    |    100.00% |    100.00% |     100.00% | —               |
+| `src/layar/lay/pane.js`   |    100.00% |    100.00% |     100.00% | —               |
+| `src/layar/lay/split.js`  |    100.00% |     93.33% |     100.00% | —               |
+| `src/layar/lay/stage.js`  |    100.00% |     96.67% |     100.00% | —               |
+| `src/lmn/dom.js`          |    100.00% |     94.80% |     100.00% | —               |
+| `src/lmn/gesture.js`      |    100.00% |     96.59% |     100.00% | —               |
+| `src/lmn/hints.js`        |    100.00% |     96.00% |     100.00% | —               |
+| `src/lmn/lmn.js`          |    100.00% |    100.00% |     100.00% | —               |
+| `src/op/scheduler.js`     |    100.00% |     96.84% |     100.00% | —               |
+| **all cdp files**         | **99.98%** | **95.79%** | **100.00%** | —               |
 <!-- /unit-cover-cdp.md -->
 
 ## 4. Bundle Size Budgets
@@ -79,9 +79,9 @@ Single-file quality ledger for `lmnop` (`src/`, `layar/`, `davis/`), auto-synced
 | `lmnop/layar` (`src/layar/layar.js`)         |  `41,432 B` | `15,276 B` | **`13,731 B`** | `189,451 B` | `<= 14,500 B` |
 | `lmnop/layar/lay` (`src/layar/lay/lay.js`)   |  `36,456 B` | `13,443 B` | **`12,089 B`** | `165,355 B` | `<= 14,000 B` |
 | `lmnop/layar/ar` (`src/layar/ar/ar.js`)      |   `4,930 B` |  `2,266 B` |  **`2,063 B`** |  `24,150 B` |  `<= 2,600 B` |
-| `lmnop/davis` (`src/davis/davis.js`)         | `101,906 B` | `34,925 B` | **`30,823 B`** | `437,100 B` | `<= 36,000 B` |
+| `lmnop/davis` (`src/davis/davis.js`)         | `102,578 B` | `35,072 B` | **`30,968 B`** | `439,658 B` | `<= 36,000 B` |
 | `lmnop/davis/da` (`src/davis/da/da.js`)      |  `38,443 B` | `13,181 B` | **`11,878 B`** | `175,021 B` | `<= 14,000 B` |
-| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `64,943 B` | `22,935 B` | **`20,183 B`** | `273,400 B` | `<= 24,000 B` |
+| `lmnop/davis/vis` (`src/davis/vis/vis.js`)   |  `65,609 B` | `23,086 B` | **`20,404 B`** | `275,911 B` | `<= 24,000 B` |
 | `layar.css` (`src/layar/layar.css`)          |   `7,224 B` |  `1,930 B` |  **`1,702 B`** |  `17,219 B` |  `<= 2,500 B` |
 | `davis.css` (`src/davis/davis.css`)          |   `2,681 B` |  `1,090 B` |    **`921 B`** |   `5,731 B` |  `<= 1,400 B` |
 <!-- /bench-size.md -->

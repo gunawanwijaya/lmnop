@@ -1,6 +1,6 @@
 // @ts-check
 import { lmn } from "../../lmn/lmn.js";
-import { mountVisMode } from "./_shared.js";
+import { mountVis } from "./_mount.js";
 
 /**
  * @param {any} g
@@ -109,6 +109,11 @@ export function paintCandleCanvas(c, g, th, ink, stride) {
   }
 }
 
+const CANDLE_DRIVER = {
+  candleSvg: buildCandleSvg,
+  candleCanvas: paintCandleCanvas,
+};
+
 /**
  * Mount a `<da-vis>` OHLC candlestick visual.
  * @param {unknown} input
@@ -116,5 +121,5 @@ export function paintCandleCanvas(c, g, th, ink, stride) {
  * @returns {import("../davis.d.ts").Visual}
  */
 export function candle(input, opts = {}) {
-  return mountVisMode("candle", input, opts);
+  return mountVis("candle", input, opts, CANDLE_DRIVER);
 }

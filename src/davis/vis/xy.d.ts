@@ -65,3 +65,17 @@ export declare function computeXyViewport(p: {
 export declare function buildXySvg(g: any): Element[];
 /** @param {CanvasRenderingContext2D} c @param {any} g */
 export declare function paintXyCanvas(c: CanvasRenderingContext2D, g: any): void;
+export declare function buildLineSvg(g: any, accent: string): Element[];
+export declare function paintLineCanvas(
+  c: CanvasRenderingContext2D,
+  g: any,
+  accent: string,
+  stride: number,
+): void;
+export declare function buildAreaSvg(g: any, accent: string): Element[];
+export declare function paintAreaCanvas(
+  c: CanvasRenderingContext2D,
+  g: any,
+  accent: string,
+  stride: number,
+): void;

@@ -1,7 +1,7 @@
 // @ts-check
 import { fail } from "../../_shared.js";
 import { createTimeNormalizer } from "./_shared.js";
-import { FRAME_TAG } from "./col.js";
+import { FRAME_TAG } from "./frame.js";
 
 /**
  * Create a monotonic circular streaming buffer with Float64 origin anchoring + Float32 deltas.
@@ -22,6 +22,7 @@ export function ring(capacity, cols = ["t", "y"], opts = {}) {
 
   const buffers = Array.from({ length: D }, () => new Float32Array(cap));
   const origins = new Float64Array(D);
+  const scratch = new Float64Array(D - 1);
   let anchored = false;
   let head = 0;
   let count = 0;
@@ -43,7 +44,7 @@ export function ring(capacity, cols = ["t", "y"], opts = {}) {
     }
   };
 
-  /** @param {number} ms @param {readonly number[]} vals */
+  /** @param {number} ms @param {ArrayLike<number>} vals */
   const writeSlot = (ms, vals) => {
     if (!anchored) {
       origins[0] = ms;
@@ -90,24 +91,23 @@ export function ring(capacity, cols = ["t", "y"], opts = {}) {
       if (!Number.isFinite(ms)) return;
       // Drop backward clock skew / duplicate replay timestamps silently
       if (count > 0 && ms < lastT) return;
-      const vals = new Array(D - 1);
-      for (let i = 0; i < D - 1; i += 1) vals[i] = toNum(values[i]);
+      for (let i = 0; i < D - 1; i += 1) scratch[i] = toNum(values[i]);
       health = "live";
-      writeSlot(ms, vals);
+      writeSlot(ms, scratch);
     },
     gap(t) {
       const ms = norm.toMs(t);
       if (!Number.isFinite(ms)) return;
-      const nans = new Array(D - 1).fill(Number.NaN);
+      scratch.fill(Number.NaN);
       health = "gap";
-      writeSlot(Math.max(ms, lastT), nans);
+      writeSlot(Math.max(ms, lastT), scratch);
     },
     stale(t) {
       const ms = norm.toMs(t);
       if (!Number.isFinite(ms)) return;
-      const nans = new Array(D - 1).fill(Number.NaN);
+      scratch.fill(Number.NaN);
       health = "stale";
-      writeSlot(Math.max(ms, lastT), nans);
+      writeSlot(Math.max(ms, lastT), scratch);
     },
     toFrame() {
       const N = count;

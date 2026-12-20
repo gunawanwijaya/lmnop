@@ -2,7 +2,6 @@
 
 import { gesture } from "../../lmn/gesture.js";
 import { features as hintsFeatures } from "../../lmn/hints.js";
-import { hitTestGeo } from "./geo.js";
 import { bumpTouchClock, promoteToInteractive, schedulePaint } from "./gov.js";
 import { fmtNum } from "./store.js";
 
@@ -191,7 +190,9 @@ export function bindChartInteraction(ctx) {
           const c = cEl.getContext("2d");
           if (!c) return;
           const hitRadius = hintsFeatures().coarsePointer ? 22 : 12;
-          const hit = hitTestGeo(c, st.geoTargets, localX, localY, hitRadius);
+          const hit = st.driver.geoHit
+            ? st.driver.geoHit(c, st.geoTargets, localX, localY, hitRadius)
+            : null;
           const nextId = hit ? hit.featId : -1;
           if (nextId === st.geoHoverFeatId) return;
           st.geoHoverFeatId = nextId;
